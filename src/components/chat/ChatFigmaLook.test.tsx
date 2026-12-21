@@ -243,3 +243,48 @@ describe("the main chat's top bar (styles)", () => {
     expect(all.filter((r) => /\.lead-chip\b|\.chat-open\b/.test(r.selector))).toEqual([]);
   });
 });
+
+describe("an answer's steps (T3 Code's work log)", () => {
+  // the calls of a written answer fold into one line, "N steps", where the first was; a click opens them. A refused call
+  // and one kept for your OK stay as rows of their own. While the answer is written the fold is open.
+  const call = (id: string, tool: string, result: unknown, isError = false) =>
+    msg(id, "tool", null, T, { toolName: `mcp__hersir__${tool}`, tool: { id, input: {}, result, isError } });
+  const kept = "memory_append wasn't run: this chat used mcp__chrome-devtools__new_page, a tool from outside Hersir. Hersir keeps the call for the user to approve with one click. Tell them in a sentence what it does.";
+  const head = (n: string, open: boolean) => `<button type="button" class="steps-head" aria-expanded="${open}">${n}<svg`;
+
+  it("folds a written answer's calls into one closed line where the first was, no rows", () => {
+    const html = answer([msg("a1", "assistant", "I'll check the board first."), call("t1", "list_tasks", { count: 4 }), call("t2", "check_board", {}), msg("a2", "assistant", "Four cards are open.")]);
+    expect(html).toContain(head("2 steps", false));
+    expect(html).not.toContain("tool-card");
+    const at = html.indexOf("steps-fold");
+    expect(html.indexOf("I&#x27;ll check the board first.")).toBeLessThan(at);
+    expect(html.indexOf("Four cards are open.")).toBeGreaterThan(at);
+  });
+
+  it("says 1 step for one call", () => {
+    expect(answer([call("t1", "list_tasks", { count: 4 }), msg("a2", "assistant", "Done.")])).toContain(head("1 step", false));
+  });
+
+  it("keeps a refused call and one kept for your OK as rows of their own, outside the fold", () => {
+    const refused = call("t3", "update_task", "Only the user takes this hold off, on the card.", true);
+    const html = answer([call("t1", "list_tasks", { count: 4 }), refused, call("t4", "memory_append", kept, true), msg("a2", "assistant", "Done.")]);
+    expect(html).toContain(head("1 step", false));
+    expect(html).toContain('class="tool-card error"');
+    expect(html).toContain('class="tool-card waiting"');
+    expect(html.match(/class="tool-card /g)).toHaveLength(2);
+    expect(answer([refused, msg("a2", "assistant", "Done.")])).not.toContain("steps-fold");
+  });
+
+  it("is open while the answer is written", () => {
+    const html = answer([call("t1", "list_tasks", { count: 4 }), call("t2", "check_board", undefined)], <div className="chat-working" />);
+    expect(html).toContain(head("2 steps", true));
+    expect(html.match(/class="tool-card /g)).toHaveLength(2);
+  });
+
+  it("is a quiet line: --text-3, 26 high, its arrow turns when open", () => {
+    const h = decl(".steps-head");
+    expect([h.get("color"), h.get("min-height"), h.get("background")]).toEqual(["var(--text-3)", "26px", "transparent"]);
+    expect(decl(".steps-head:hover").get("color")).toBe("var(--text-2)");
+    expect(decl('.steps-head[aria-expanded="true"] .icon').get("transform")).toBe("rotate(90deg)");
+  });
+});

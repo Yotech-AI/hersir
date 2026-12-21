@@ -7791,8 +7791,12 @@ export async function coordinatorsProbe() {
   heads()[heads().length - 1]?.click();
   const tabName = () => textOf(q('.coordinator-tab[aria-selected="true"] .name'));
   const conv = () => q(".coord-chat");
-  const opened = !!(await waitFor(() => (tabName() === "KADE Coordinator" && textOf(conv()).includes("Check the KADE board")
-    && textOf(conv()).includes("KADE has three open cards.") && (conv()?.querySelectorAll(".tool-card").length ?? 0) >= 2 ? true : null), 8000));
+  // a written answer's calls are folded into one line (T3 Code's work log): a click opens each fold
+  const opened = !!(await waitFor(() => {
+    conv()?.querySelector<HTMLElement>('.steps-head[aria-expanded="false"]')?.click();
+    return tabName() === "KADE Coordinator" && textOf(conv()).includes("Check the KADE board")
+      && textOf(conv()).includes("KADE has three open cards.") && (conv()?.querySelectorAll(".tool-card").length ?? 0) >= 2 ? true : null;
+  }, 8000));
   out.tab = { opened, name: tabName(), tool_rows: conv()?.querySelectorAll(".tool-card").length ?? 0, text: textOf(conv()).slice(0, 300) };
 
   // 5. a message there that hangs: Stop and its own working line show in its conversation, the main chat has no working line;

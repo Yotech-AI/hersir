@@ -274,9 +274,10 @@ describe("cards made without a pick", () => {
   });
 
   it("another project's card in the same answer stays a tool card, without the pick", async () => {
+    // drawn while the answer is written: a written one folds its steps into one line (ChatFigmaLook.test.tsx)
     known("SITE-51", "Pricing page with three plans");
     await show(() => <M.MessageGroup g={group([said("Made both."), made("SITE-51", "Pricing page with three plans", OPUS_HIGH),
-      made("WEB-7", "Checkout", undefined, "shop")])} />);
+      made("WEB-7", "Checkout", undefined, "shop")])} live={<i />} />);
     expect(all("made-line")).toHaveLength(1);
     expect(all("made-pick").map(text)).toEqual(["Opus 5.5 · High, this card only"]);
     expect(all("tool-card").filter((f) => !cls("made-line")(f))).toHaveLength(1);

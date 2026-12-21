@@ -750,6 +750,12 @@ label.ask-row.ask-own { cursor: text; }
 .tool-card .tc-more[aria-expanded="true"] .icon { transform: rotate(90deg); }
 .tool-card.error .tc-state { color: var(--danger); }
 
+/* T3 Code's work log: an answer's steps folded into one quiet line, "3 steps"; open, their rows under it */
+.steps-fold { display: flex; flex-direction: column; gap: 2px; max-width: calc(560px * var(--chat-scale, 1)); font-size: var(--fs-sm); }
+.steps-head { display: inline-flex; align-self: flex-start; align-items: center; gap: 4px; min-height: 26px; padding: 0 2px; border: 0; border-radius: var(--radius); background: transparent; color: var(--text-3); font: inherit; cursor: pointer; }
+.steps-head:hover { color: var(--text-2); }
+.steps-head[aria-expanded="true"] .icon { transform: rotate(90deg); }
+
 /* GA-312: a call Hersir kept for your OK (it waits under the answer): its clock and its line in --needs. */
 .tool-card.waiting .tc-state, .tool-card.waiting .tc-verb { color: var(--needs); }
 .tool-card .tc-error { padding: 0 8px 4px 26px; color: var(--danger); overflow-wrap: anywhere; }

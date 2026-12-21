@@ -360,6 +360,10 @@ describe("HT's Coordinator's conversation beside the chat", () => {
     expect(all_).toContain("From the Chief:");
     expect(all_).toContain("Export to CSV");
     expect(all_).toContain("Done: HT-1.");
+    // its finished answer's two calls are folded into one line (T3 Code's work log); a click opens them
+    expect(all("tool-card"), "folded").toHaveLength(0);
+    expect(text(one("steps-head"))).toBe("2 steps");
+    await click(one("steps-head"));
     expect(all("tool-card"), "its two tool rows").toHaveLength(2);
     expect(all("tc-verb").map(text)).toEqual(["Opened project", expect.any(String)]);
     // no head inside its own conversation: these are its thread's own messages, not the main chat's copies

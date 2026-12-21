@@ -328,7 +328,8 @@ describe("an old answer's block: the numbers of that moment, with 'then'", () =>
 
 describe("a call that didn't end well stays a tool card", () => {
   it("still running: 'Looked at the progress of shop-web', running", async () => {
-    await show(() => <M.MessageGroup g={group([progress(FRAME, NOW, { tool: { input: { project: "shop-web" } } })])} />);
+    // drawn while the answer is written: a written one folds its steps into one line (ChatFigmaLook.test.tsx)
+    await show(() => <M.MessageGroup g={group([progress(FRAME, NOW, { tool: { input: { project: "shop-web" } } })])} live={<i />} />);
     expect(all("progress-block")).toHaveLength(0);
     const card = one("tool-card")!;
     expect([card.props.className, text(one("tc-verb", kids(card))), text(one("tc-label", kids(card)))]).toEqual(["tool-card running", "Looked at the progress of", "shop-web"]);
@@ -341,7 +342,8 @@ describe("a call that didn't end well stays a tool card", () => {
   });
 
   it("another server's show_progress is its tool card", async () => {
-    await show(() => <M.MessageGroup g={group([progress(FRAME, NOW, { toolName: "mcp__otus__show_progress" })])} />);
+    // drawn while the answer is written: a written one folds its steps into one line (ChatFigmaLook.test.tsx)
+    await show(() => <M.MessageGroup g={group([progress(FRAME, NOW, { toolName: "mcp__otus__show_progress" })])} live={<i />} />);
     expect([all("progress-block").length, all("tool-card").length]).toEqual([0, 1]);
   });
 });

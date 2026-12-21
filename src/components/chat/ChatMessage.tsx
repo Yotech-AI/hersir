@@ -181,14 +181,38 @@ function SummaryGroup({ g, live }: { g: Group; live?: React.ReactNode }) {
 /** The Chief's answer: its text and tool calls, with create_task calls that follow each other folded into one block (HT-29),
  *  the pull requests of the cards it links under it, then its row of buttons. HT-30: a show_progress call shows as the progress block.
  *  HT-39: no head; once it is written, Copy and the time under it (AnswerFoot). */
+/** A step of an answer: a tool call that ran or is running. A refused one, one kept for your OK, a progress block and a
+ *  Coordinator's question stay rows of their own. */
+const isStep = (m: ChatMessage, coordinator?: string) =>
+  m.role === "tool" && !progressOf(m) && !(coordinator && askedCall(m)) && ["ok", "running"].includes(toolCard(m).state);
+
+/** T3 Code's work log: an answer's steps fold into one line, "3 steps", where the first was. Open while the answer is
+ *  written and closed once it is, unless you clicked it. */
+function StepsFold({ steps, live }: { steps: ChatMessage[]; live: boolean }) {
+  const [shown, setShown] = useState<boolean | null>(null);
+  const open = shown ?? live;
+  return (
+    <div className="steps-fold">
+      <button type="button" className="steps-head" aria-expanded={open} onClick={() => setShown(!open)}>
+        {`${steps.length} ${steps.length === 1 ? "step" : "steps"}`}<ChevronRight className="icon sm" />
+      </button>
+      {open && steps.map((m) => <ToolCard key={m.id} m={m} />)}
+    </div>
+  );
+}
+
 function AgentGroup({ g, live, after, youId }: { g: Group; live?: React.ReactNode; after?: React.ReactNode; youId?: string }) {
   const parts = useMemo(() => foldCardsMade(g.items), [g.items]);
+  // the calls drawn as rows: a card made is in its block
+  const steps = useMemo(() => parts.flatMap((p) => (p.kind === "message" && isStep(p.m, g.coordinator) ? [p.m] : [])), [parts, g.coordinator]);
   const linked = useMemo(() => linkedCards(g.items.filter((m) => m.role !== "tool").map((m) => m.bodyMd ?? "").join("\n")), [g.items]);
   return (
     <div className={`chat-group agent${g.coordinator ? " coordinator" : ""}`}>
       <div className="chat-body">
         {g.coordinator && <CoordinatorHead projectKey={g.coordinator} />}
         {parts.map((p) => p.kind === "made" ? <CardsMade key={p.key} cards={p.cards} />
+          : p.m.id === steps[0]?.id ? <StepsFold key="steps" steps={steps} live={!!live} />
+          : steps.some((s) => s.id === p.m.id) ? null
           : p.m.role === "tool" ? <ToolOrBlock key={p.m.id} m={p.m} coordinator={g.coordinator} />
           : <AgentText key={p.m.id} md={p.m.bodyMd ?? ""} item={p.m.item} id={p.m.id} who={p.m.item ? messageAsker(p.m) : undefined} />)}
         {live}
