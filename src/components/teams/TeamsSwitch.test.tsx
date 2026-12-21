@@ -73,9 +73,20 @@ describe("HT-142's Teams places and the switch", () => {
     expect(sidebar).toContain("{!host && teamsHere() && <Suspense fallback={null}><OutboxLine />");
     const hooks = read("../../lib/useTeams.ts");
     // every hook the screens read returns nothing while the switch is off
-    for (const fn of ["useWorkspaceProjectIds", "useSharedOf", "useTeamTags", "useViewOnly", "useWaitingTakes", "useClaims"]) {
+    // HT-171: and a card's refused changes (the deleted card, the secret comment)
+    for (const fn of ["useWorkspaceProjectIds", "useSharedOf", "useTeamTags", "useViewOnly", "useWaitingTakes", "useClaims", "useCardRefusals"]) {
       const body = hooks.slice(hooks.indexOf(`export function ${fn}`), hooks.indexOf("\n}\n", hooks.indexOf(`export function ${fn}`)));
       expect(body, fn).toMatch(/teamsHere\(\)/);
     }
+    // HT-171: Teams' notices (removed, a viewer now) above the page only when teamsHere(); the store, which raises them,
+    // starts only then too
+    const app = read("../../App.tsx");
+    expect(app).toContain("return teamsHere() && t.notices.length > 0 ? <Suspense fallback={null}><TeamsNotices /></Suspense> : null;");
+    expect(app).toContain("<TeamsNoticesSlot />");
+    expect(hooks).toContain("if (started || !teamsHere()) return;");
+    // the card page's TC02 and a teammate's run come from those hooks and SharedRun, which shows only for a shared card
+    const page = read("../../pages/TaskPage.tsx");
+    expect(page).toContain("const refusals = useCardRefusals(of ? task?.id ?? id : null);");
+    expect(page).toContain("{team && of && !archived ? <SharedRun");
   });
 });

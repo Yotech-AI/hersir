@@ -115,7 +115,8 @@ describe("a shared card's Agent run (SharedRun)", () => {
 
   it("waits for your Take: assigned to you, nobody holds it: the gold dot, Assigned to you, which of your agents start it, and the gold Take", () => {
     h.claim = null;
-    h.queue = [null, false, "Frontend"]; // err, busy, the agent suggestAgent named
+    // HT-171: the card's run summaries (none: nobody holds it), err, busy, the agent suggestAgent named
+    h.queue = [[], null, false, "Frontend"];
     const html = run(task({ assigneeId: "m-you", assigneeName: "Jeffrey" }));
     expect(text(html)).toContain("Assigned to you Your agents start it on this computer: Frontend, on To do.");
     expect(text(html)).toContain("Nobody runs it before you take it.");

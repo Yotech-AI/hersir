@@ -428,7 +428,10 @@ describe("the notice after an unexpected end (GA-282)", () => {
     expect(islands).toHaveLength(1);
     const kids = ([] as ReactNode[]).concat(islands[0]!.props.children).filter(Boolean) as ReactElement[];
     const names = kids.map((k) => (k.type === Suspense ? "Suspense" : typeof k.type === "function" ? k.type.name : String(k.type)));
-    expect(names).toEqual(["UnexpectedEnd", "Suspense"]);
+    // HT-171: Teams' notices (TeamsNoticesSlot: nothing with the Teams switch off or while none waits) between it and the page
+    expect(names).toEqual(["UnexpectedEnd", "TeamsNoticesSlot", "Suspense"]);
+    expect(kids[1]!.key).toBeNull();
+    expect(kids[1]!.props).toEqual({});
     expect(kids[0]!.key).toBeNull();
     expect(kids[0]!.props).toEqual({});
     expect(placed(tree).get("UnexpectedEnd")).toBe(false);
