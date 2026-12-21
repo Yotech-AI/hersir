@@ -68,6 +68,12 @@ class FakeNode {
   }
   removeEventListener(type: string, f: (e: unknown) => void) { this.listeners.set(type, (this.listeners.get(type) ?? []).filter((l) => l.f !== f)); }
   contains(n: FakeNode | null) { for (let x = n; x; x = x.parentNode) if (x === this) return true; return false; }
+  /** Only a class (".xterm"); any other selector finds nothing. */
+  closest(sel: string): FakeNode | null {
+    const c = /^\.([\w-]+)$/.exec(sel)?.[1];
+    for (let x: FakeNode | null = this; c && x; x = x.parentNode) if ((x.getAttribute("class") ?? "").split(" ").includes(c)) return x;
+    return null;
+  }
   scrollIntoView() {}
   scrollTo() {}
   focus() {}
@@ -106,7 +112,7 @@ vi.stubGlobal("cancelAnimationFrame", cAF);
 
 /** An event at `target`, through the listeners on the way as a browser calls them (capture down, then bubble up). `more`:
  *  a key's `key` and its modifiers. Returns whether a handler prevented its default. */
-function fire(target: FakeNode, type: string, more: Partial<{ key: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean }> = {}) {
+function fire(target: FakeNode, type: string, more: Partial<{ key: string; code: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean }> = {}) {
   const path: FakeNode[] = [];
   for (let x: FakeNode | null = target; x; x = x.parentNode) path.push(x);
   let stopped = false;
@@ -221,10 +227,11 @@ const click = async (n: FakeNode | undefined) => {
   await act(async () => { fire(n, "click"); });
   await settle();
 };
-const key = async (n: FakeNode | undefined, k: string, mods: Partial<{ ctrlKey: boolean; altKey: boolean; metaKey: boolean }> = {}) => {
+const key = async (n: FakeNode | undefined, k: string, mods: Partial<{ ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean }> = {}) => {
   if (!n) throw new Error("no row");
   let prevented = false;
-  await act(async () => { prevented = fire(n, "keydown", { key: k, ...mods }); });
+  // where the key is, as the browser says it: a digit's is Digit1…
+  await act(async () => { prevented = fire(n, "keydown", { key: k, code: /^\d$/.test(k) ? `Digit${k}` : k, ...mods }); });
   await settle();
   return prevented;
 };
@@ -457,6 +464,47 @@ describe("the sheet above the text box (Claude's): the waiting ask of the main c
     expect(h.answered).toEqual([]);
     await key(body, "2");
     expect(h.answered).toEqual([[ID, "SQLite"]]);
+  });
+
+  // T3 Code's ⌥1, as Ctrl+1 (Cmd+1 on macOS): Alt+1 to Alt+4 are the side panel's (ChatSide.tsx)
+  it("Ctrl+1 to Ctrl+9 send that answer, also while you type in the text box; its rows show those keys", async () => {
+    await sheet();
+    expect(answerRows().map((r) => one("ask-n", r)?.textContent)).toEqual(["Ctrl+1", "Ctrl+2", "Ctrl+3"]);
+    expect(answerRows()[0]!.getAttribute("aria-keyshortcuts")).toBe("Control+1 1");
+    for (const mods of [{ altKey: true }, { metaKey: true }, { ctrlKey: true, shiftKey: true }, { ctrlKey: true, altKey: true }]) {
+      expect(await key(one("the-box"), "1", mods), JSON.stringify(mods)).toBe(false);
+    }
+    expect(h.answered).toEqual([]);
+    expect(await key(one("the-box"), "2", { ctrlKey: true })).toBe(true);
+    expect(h.answered).toEqual([[ID, "SQLite"]]);
+  });
+
+  it("on macOS they are Cmd+1 to Cmd+9 (⌘1), and Ctrl+1 does nothing", async () => {
+    const was = globalThis.navigator;
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) AppleWebKit/605.1.15" });
+    try {
+      await sheet();
+      expect(answerRows().map((r) => one("ask-n", r)?.textContent)).toEqual(["⌘1", "⌘2", "⌘3"]);
+      expect(answerRows()[0]!.getAttribute("aria-keyshortcuts")).toBe("Meta+1 1");
+      await key(one("the-box"), "1", { ctrlKey: true });
+      expect(h.answered).toEqual([]);
+      await key(one("the-box"), "1", { metaKey: true });
+      expect(h.answered).toEqual([[ID, "Postgres"]]);
+    } finally { vi.stubGlobal("navigator", was); }
+  });
+
+  it("in a terminal Ctrl+1 goes to the shell, not to the sheet", async () => {
+    await mount(<><div className="xterm"><input className="term-in" aria-label="Terminal" /></div>
+      <AskContext.Provider value={{ onAnswer: (id, text) => { h.answered.push([id, text]); return Promise.resolve(); } }}>
+        <AskBlock id={ID} who="The Chief asks" seed={SEED} text={TEXT} sheet more={0} /></AskContext.Provider></>);
+    expect(await key(one("term-in"), "1", { ctrlKey: true })).toBe(false);
+    expect(h.answered).toEqual([]);
+  });
+
+  it("in the chat, a block's rows show the number alone: it works with the focus on a row", async () => {
+    await mount(<AskBlock id={ID} who="The Chief asks" seed={SEED} text={TEXT} />);
+    expect(answerRows().map((r) => one("ask-n", r)?.textContent)).toEqual(["1", "2", "3"]);
+    expect(answerRows()[0]!.getAttribute("aria-keyshortcuts")).toBe("1");
   });
 
   it("the chevron folds it to its head, so the chat shows above it, and opens it again", async () => {

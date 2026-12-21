@@ -17,8 +17,10 @@
 //   click on the line opens it again, to read. It reads its state again when the chat changes (chatItem), so an ask
 //   answered elsewhere, or closed by its asker, folds by itself.
 // - The sheet (`sheet`, Claude's): the main chat's waiting ask, above the text box. It has no row to type in: as in T3 Code,
-//   your own answer goes in the chat's text box (ChatThread). 1 to 9 send an answer while you aren't typing, and a chevron
-//   folds it to its head. In the chat, that ask is one line instead (AskContext's `docked`), so it shows once.
+//   your own answer goes in the chat's text box (ChatThread). Ctrl+1 to Ctrl+9 (Cmd on macOS) send an answer from anywhere
+//   but a terminal, also while you type: T3 Code's ⌥1, but Alt+1 to Alt+4 are the side panel's (ChatSide.tsx). Its rows show
+//   those keys. 1 to 9 alone send one while you aren't typing, and a chevron folds it to its head. In the chat, that ask is
+//   one line instead (AskContext's `docked`), so it shows once.
 import { createContext, memo, useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronRight, ChevronUp, CircleHelp, EyeOff, LoaderCircle, PenLine, ShieldCheck, X } from "lucide-react";
 import { chatItem, dismissItem, mainChat, sendChat } from "../../api";
@@ -26,6 +28,7 @@ import { go } from "../../router";
 import { askLabel } from "../../lib/chatLabels";
 import { askState, FOCUS_BOX_EVENT, foldLine, isPick, TYPE_OWN } from "../../lib/asks";
 import { blockAttr } from "../../lib/waiting";
+import { isMac } from "../../lib/keys";
 import { useData } from "../../lib/useData";
 import { usePending } from "../../lib/usePending";
 import type { ChatAsk, ChatItem, WaitingLink } from "../../types";
@@ -114,22 +117,30 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
     e.preventDefault();
     send(n);
   };
-  // the sheet: 1 to 9 anywhere but where you type (a row's own key handler has already taken one pressed on it)
+  // the sheet: Ctrl+1 to Ctrl+9 (Cmd on macOS) anywhere but a terminal, read by where the key is (Digit1…); 1 to 9 alone
+  // anywhere but where you type (a row's own key handler has already taken one pressed on it)
   const sendNow = useRef(send);
   sendNow.current = send;
   const keysOn = sheet && waits && !shut;
   useEffect(() => {
     if (!keysOn) return;
     const on = (e: globalThis.KeyboardEvent) => {
-      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !/^[1-9]$/.test(e.key) || typing(e.target)) return;
+      if (e.defaultPrevented || e.altKey || e.shiftKey || (e.target as Element | null)?.closest?.(".xterm")) return;
+      const mod = isMac() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+      const digit = mod ? /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1]
+        : !e.ctrlKey && !e.metaKey && !typing(e.target) && /^[1-9]$/.test(e.key) ? e.key : undefined;
+      if (!digit) return;
       e.preventDefault();
-      sendNow.current(Number(e.key) - 1);
+      sendNow.current(Number(digit) - 1);
     };
     document.addEventListener("keydown", on);
     return () => document.removeEventListener("keydown", on);
   }, [keysOn]);
 
   const Icon = a.kind === "approval" ? ShieldCheck : CircleHelp;
+  // a row's key: the sheet's works while you type (Ctrl+1, ⌘1 on macOS), a block's in the chat with the focus on a row (1)
+  const keyOf = (n: number) => (sheet ? `${isMac() ? "⌘" : "Ctrl+"}${n + 1}` : String(n + 1));
+  const shortcut = (n: number) => (sheet ? `${isMac() ? "Meta" : "Control"}+${n + 1} ${n + 1}` : String(n + 1));
   const label = askLabel(a);
   const attr = placed ? { [blockAttr]: placed.at } : {};
   const title = a.title?.trim();
@@ -191,10 +202,10 @@ export const AskBlock = memo(function AskBlock({ id, who, seed, text, links, at,
             const picked = !busy && !waits && given === ans;
             return (
               <button key={n} type="button" className={`ask-row${busy ? " sending" : picked ? " picked" : ""}`} disabled={!waits || (pending.busy !== null && !busy)}
-                aria-busy={busy || undefined} aria-keyshortcuts={n < 9 ? String(n + 1) : undefined} title={waits ? "Sends this answer" : undefined}
+                aria-busy={busy || undefined} aria-keyshortcuts={n < 9 ? shortcut(n) : undefined} title={waits ? "Sends this answer" : undefined}
                 onClick={() => send(n)}>
                 <span className="ask-radio" aria-hidden />
-                <span className="ask-n" aria-hidden>{n + 1}</span>
+                <span className="ask-n" aria-hidden>{n < 9 ? keyOf(n) : n + 1}</span>
                 <span className="ask-words">{busy ? "Sending…" : ans}</span>
                 {isPick(a.recommended, n) && <span className="badge outline ask-pick">Recommended</span>}
               </button>
