@@ -430,7 +430,8 @@ pub fn ensure_on(repo: &Path, base_dir: &Path, identifier: &str, branch: &str, d
 /// moves to `base_dir/<identifier>` and switches to the card's branch (made from `start` when the card has none yet).
 /// Then nothing of the finished card is left (`git clean -dx`: untracked and ignored files go) except the paths in
 /// `keep`, relative to the worktree: the copied folders and the installed dependencies, such as node_modules/ and
-/// target/. Refuses a worktree with uncommitted changes or untracked files, or with a nested repository
+/// target/. Refuses a worktree with uncommitted work (`work_files`; HT-168: Hersir's scratch and a change of a file's
+/// mode alone don't count, and are undone first, `tidy`), or with a nested repository
 /// (`nested_repositories`, GA-350) or a submodule whose folder name isn't valid UTF-8 (`NOT_UTF8_SUBMODULE`, GA-357)
 /// or isn't in NFC (`TWO_WAY_SUBMODULE`, GA-361), and puts it back when switching fails.
 /// On a new card's branch (`branch_name`); `reuse_on` takes the card's own.
@@ -460,12 +461,15 @@ pub fn reuse_on(repo: &Path, from: &Path, base_dir: &Path, identifier: &str, bra
         // GA-361: isn't in NFC (`TWO_WAY_SUBMODULE`), found in the index before any other git there; a nested repository
         // is still said after uncommitted changes, as before
         let nested = nested_repositories(from).map_err(|e| name_said(&from.display().to_string(), e))?;
-        if uncommitted(from)? > 0 {
+        if !work_files(from)?.is_empty() {
             return Err(AgentError::Git(format!("{} has uncommitted changes", from.display())));
         }
         if !nested.is_empty() {
             return Err(AgentError::Git(format!("{} has {}, whose own settings git could run", from.display(), nested_said(&nested))));
         }
+        // HT-168: the finished card's scratch goes, and a file whose mode alone changed gets its mode back, so neither comes
+        // along into the new card's commits
+        tidy(from)?;
         let head = git(from, &["rev-parse", "HEAD"])?;
         std::fs::create_dir_all(base_dir)?;
         git(repo, &["worktree", "move", &from.to_string_lossy(), &path.to_string_lossy()])?;
@@ -1506,7 +1510,8 @@ impl Removal {
 /// Removes a card's worktree and, with `delete_branch`, its branch. One function for every clean-up: after a card's
 /// pull request is merged, and Settings → Data for the worktrees of finished cards.
 /// - The worktree is the one that has `branch` checked out. Only one inside `worktrees_dir` (Gizai's own folder) is
-///   removed, and never by force: git keeps one with uncommitted changes or untracked files. One whose folder is
+///   removed, and never by force: git keeps one with uncommitted changes or untracked files. HT-168: when nothing but
+///   Hersir's scratch (`SCRATCH`) and changes of a file's mode alone are uncommitted, those go first (`tidy`). One whose folder is
 ///   already gone only leaves git's list. Its runs' temp folder in `temp_base()` goes with it (`remove_run_temp`).
 ///   One whose git folder a run changed stays (`git_folder_problem`, GA-322): git's check for uncommitted changes there
 ///   would read its settings from where the run pointed it. So does one with a nested repository
@@ -1553,6 +1558,11 @@ pub fn remove_card_worktree_within(repo: &Path, worktrees_dir: &Path, temp_base:
                 // before GA-434 left in its temp folder (`older_temp_base`)
                 let temp = run_temp_in(temp_base, &wt);
                 let older = older_temp_base(temp_base).map(|base| (run_temp_in(&base, &wt), base));
+                // HT-168: with nothing but Hersir's scratch and changes of a file's mode alone uncommitted, those go first, so
+                // git's own check finds the worktree clean; with work there it stays as it is, and git keeps it
+                if wt.exists() {
+                    let _ = tidy(&wt);
+                }
                 match remove_worktree_within(repo, &wt, limit) {
                     Ok(()) => {
                         // only throwaway files: one that can't go doesn't undo the worktree's removal
@@ -1756,6 +1766,11 @@ pub fn uncommitted_files(dir: &Path) -> Result<Vec<UncommittedFile>, AgentError>
 /// The files of `git status --porcelain -z` output: "XY path", each followed by a NUL, and after a rename or copy its
 /// old path as one more field.
 pub fn parse_status(out: &str) -> Vec<UncommittedFile> {
+    status_entries(out).into_iter().map(|(_, f)| f).collect()
+}
+
+/// `parse_status`, each file with whether it is untracked ("??"), not added.
+fn status_entries(out: &str) -> Vec<(bool, UncommittedFile)> {
     let mut files = vec![];
     let mut fields = out.split('\0');
     while let Some(entry) = fields.next() {
@@ -1772,9 +1787,186 @@ pub fn parse_status(out: &str) -> Vec<UncommittedFile> {
             _ if xy.contains('D') => FileChangeKind::Deleted,
             _ => FileChangeKind::Changed,
         };
-        files.push(UncommittedFile { path: path.to_string(), change });
+        files.push((xy == "??", UncommittedFile { path: path.to_string(), change }));
     }
     files
+}
+
+/// HT-168: Hersir's scratch patterns, the one list: names Hersir's own agents give their temporary output (test logs,
+/// JSON reports, screenshots, build caches). An untracked file or folder that matches one doesn't keep a worktree
+/// (`work_files`), and goes with it (`tidy`). Read as a .gitignore line without a slash in the middle: it matches a
+/// file's or folder's name at any depth, one that ends in `/` only a folder's, and `*` stands for any characters.
+/// - `.qa-*`: QA's test output and reports (`.qa-full-suite-1.txt`, `.qa-fix10.json`, `.qa-shots/`);
+/// - `.gizai-tmp*`: files a run named after its temp folder (`.gizai-tmp-run1.txt`, `.gizai-tmp-suite.txt`), and that
+///   folder itself;
+/// - `qa-screenshots-*/` and `.qa-shots/`: screenshot folders (`qa-screenshots-APPI-8/`);
+/// - `*.tsbuildinfo`: TypeScript's build cache (`tsconfig.tsbuildinfo`);
+/// - `.playwright-mcp/`: the folder the Playwright MCP server saves an agent's screenshots and logs in.
+pub const SCRATCH: [&str; 6] = [".qa-*", ".gizai-tmp*", "qa-screenshots-*/", ".qa-shots/", "*.tsbuildinfo", ".playwright-mcp/"];
+
+/// HT-168: whether the untracked `path` (relative to the checkout, a folder ending in `/`, as git status gives it) is
+/// Hersir's scratch: it, or a folder it is in, matches a pattern of `SCRATCH`.
+pub fn is_scratch(path: &str) -> bool {
+    let folder = path.ends_with('/');
+    let names: Vec<&str> = path.split('/').filter(|n| !n.is_empty()).collect();
+    names.iter().enumerate().any(|(i, name)| {
+        let is_folder = folder || i + 1 < names.len();
+        SCRATCH.iter().any(|p| match p.strip_suffix('/') {
+            Some(p) => is_folder && wildcard(p, name),
+            None => wildcard(p, name),
+        })
+    })
+}
+
+/// Whether `name` matches `pattern`, where `*` stands for any characters (none included) and the rest is as written.
+fn wildcard(pattern: &str, name: &str) -> bool {
+    let mut parts = pattern.split('*');
+    let first = parts.next().unwrap_or("");
+    let Some(mut rest) = name.strip_prefix(first) else { return false };
+    let parts: Vec<&str> = parts.collect();
+    let Some((last, middle)) = parts.split_last() else { return rest.is_empty() };
+    for part in middle {
+        match rest.find(part) {
+            Some(at) => rest = &rest[at + part.len()..],
+            None => return false,
+        }
+    }
+    rest.len() >= last.len() && rest.ends_with(last)
+}
+
+/// HT-168: a checkout's uncommitted changes, sorted for the keep rules (`work_files`, `tidy`).
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Sorted {
+    /// What keeps the checkout: every change `git -c core.fileMode=false status` sees, but untracked scratch.
+    work: Vec<UncommittedFile>,
+    /// Untracked scratch to delete, relative to the checkout: a file or folder that matches `SCRATCH`, and the files of an
+    /// untracked folder of other files whose names match (all of them, or with some work beside them).
+    scratch: Vec<String>,
+}
+
+/// HT-168: the files whose uncommitted changes keep the checkout at `dir`: the one rule for the keep rules of every
+/// removal (Hersir's own, Remove all finished, the cap's, after a merge), the take-over by a new card and Settings →
+/// Data's list. It leaves out what isn't work:
+/// - a tracked file whose mode alone changed (100755 → 100644): git status as `git -c core.fileMode=false status` sees it;
+/// - an untracked file or folder that is Hersir's scratch (`SCRATCH`), and an untracked folder whose files all are;
+/// - ignored files, as git status does.
+///
+/// Every other change keeps it: a modified, deleted or renamed tracked file, a staged change (a staged change of mode
+/// too), any other untracked file. In git status's order, an untracked folder as one entry ending in `/`; submodules
+/// left out (`IGNORE_SUBMODULES`).
+pub fn work_files(dir: &Path) -> Result<Vec<UncommittedFile>, AgentError> {
+    Ok(sort_changes(dir)?.work)
+}
+
+/// `work_files`, with the scratch beside the work.
+fn sort_changes(dir: &Path) -> Result<Sorted, AgentError> {
+    let out = git(dir, &["-c", "core.fileMode=false", "status", "--porcelain", "-z", "--untracked-files=normal", IGNORE_SUBMODULES])?;
+    let mut sorted = Sorted::default();
+    for (untracked, file) in status_entries(&out) {
+        if !untracked {
+            sorted.work.push(file);
+        } else if is_scratch(&file.path) {
+            sorted.scratch.push(file.path);
+        } else if file.path.ends_with('/') {
+            // git shows a folder of untracked files as one entry: it is scratch when each file in it is
+            let inside = untracked_in(dir, &file.path)?;
+            let (scratch, work): (Vec<String>, Vec<String>) = inside.into_iter().partition(|p| is_scratch(p));
+            sorted.scratch.extend(scratch);
+            if !work.is_empty() {
+                sorted.work.push(file);
+            }
+        } else {
+            sorted.work.push(file);
+        }
+    }
+    Ok(sorted)
+}
+
+/// The untracked files (not ignored ones) in the untracked folder `folder` of the checkout at `dir`, relative to the
+/// checkout; a nested repository there as its folder, ending in `/`, as git lists it without looking inside.
+fn untracked_in(dir: &Path, folder: &str) -> Result<Vec<String>, AgentError> {
+    let out = git(dir, &["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--", folder])?;
+    Ok(out.split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect())
+}
+
+/// HT-168: the tracked files of the checkout at `dir` whose mode alone changed (100755 → 100644, content the same): what
+/// git status shows changed and `git -c core.fileMode=false status` doesn't. None on a system or in a repository where
+/// git doesn't look at modes (Windows, `core.fileMode` false).
+fn mode_only(dir: &Path) -> Result<Vec<String>, AgentError> {
+    let tracked = |out: &str| status_entries(out).into_iter().filter(|(untracked, _)| !untracked).map(|(_, f)| f.path);
+    let with_modes = git(dir, &["status", "--porcelain", "-z", "--untracked-files=no", IGNORE_SUBMODULES])?;
+    let without = git(dir, &["-c", "core.fileMode=false", "status", "--porcelain", "-z", "--untracked-files=no", IGNORE_SUBMODULES])?;
+    let without: std::collections::HashSet<String> = tracked(&without).collect();
+    Ok(tracked(&with_modes).filter(|p| !without.contains(p)).collect())
+}
+
+/// HT-168: makes the checkout at `dir` clean for git when only what isn't work is uncommitted there (`work_files` is
+/// empty): it deletes the untracked scratch (`SCRATCH`; never through a link, and a folder emptied by it goes too) and
+/// puts back the mode of each file whose mode alone changed (`git checkout` from the index, whose content is the same).
+/// Then git's own check before a removal or a take-over finds nothing. With work there it does nothing and returns
+/// false: a worktree that stays is left as it is. Returns true when nothing but scratch and mode changes was there.
+pub fn tidy(dir: &Path) -> Result<bool, AgentError> {
+    let sorted = sort_changes(dir)?;
+    if !sorted.work.is_empty() {
+        return Ok(false);
+    }
+    restore_modes(dir)?;
+    delete_scratch(dir, &sorted.scratch)?;
+    Ok(true)
+}
+
+/// HT-168: Remove anyway's first step, after you confirmed: deletes the untracked scratch of the checkout at `dir`
+/// (`SCRATCH`), also beside work, so git's stash gets only the files Settings → Data named. Returns how many entries it
+/// deleted.
+pub fn clear_scratch(dir: &Path) -> Result<usize, AgentError> {
+    let sorted = sort_changes(dir)?;
+    delete_scratch(dir, &sorted.scratch)?;
+    Ok(sorted.scratch.len())
+}
+
+/// `git checkout` of the files whose mode alone changed (`mode_only`), a hundred at a time.
+fn restore_modes(dir: &Path) -> Result<(), AgentError> {
+    let paths = mode_only(dir)?;
+    for chunk in paths.chunks(100) {
+        let mut args = vec!["--literal-pathspecs", "checkout", "--quiet", "--"];
+        args.extend(chunk.iter().map(String::as_str));
+        git(dir, &args)?;
+    }
+    Ok(())
+}
+
+/// Deletes the untracked scratch `paths` (relative to the checkout at `dir`, from git status): a folder with all it
+/// holds, a file or link as itself (`remove_link`), then each folder above it that it left empty, up to the checkout.
+/// A path that leaves the checkout (`..`, a root) is skipped. Goes on past what it can't delete, and returns the first
+/// error.
+fn delete_scratch(dir: &Path, paths: &[String]) -> Result<(), AgentError> {
+    use std::path::Component;
+    let mut first: Option<std::io::Error> = None;
+    for p in paths {
+        let rel = Path::new(p.trim_end_matches('/'));
+        if rel.as_os_str().is_empty() || !rel.components().all(|c| matches!(c, Component::Normal(_))) {
+            continue;
+        }
+        let path = dir.join(rel);
+        let done = match std::fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+            Ok(m) if m.is_dir() => std::fs::remove_dir_all(&path),
+            Ok(_) => remove_link(&path),
+        };
+        if let Err(e) = done {
+            first.get_or_insert(e);
+            continue;
+        }
+        let mut up = rel.parent();
+        while let Some(folder) = up.filter(|f| !f.as_os_str().is_empty()) {
+            if std::fs::remove_dir(dir.join(folder)).is_err() {
+                break;
+            }
+            up = folder.parent();
+        }
+    }
+    first.map_or(Ok(()), |e| Err(e.into()))
 }
 
 /// Puts every uncommitted change in the checkout at `dir`, untracked files included (not ignored ones), in git's stash
