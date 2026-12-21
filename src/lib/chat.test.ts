@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyDraft, chatRunsOn, dayLabel, groupMessages, highlight, hitAuthor, RECENT_MAX, snippet, startsDay, timeOfDay, toolCard, toolKind, toolName, withSnapshot,
-  type DraftChange, type LiveDraft } from "./chat";
+import { applyDraft, chatRunsOn, dayLabel, groupMessages, highlight, hitAuthor, RECENT_MAX, snippet, startsDay, timeOfDay, toolCard, toolKind, toolName, turnIn, turnsOf,
+  withSnapshot, type DraftChange, type Group, type LiveDraft } from "./chat";
 import type { ChatMessage } from "../types";
 
 const base: ChatMessage = { id: "m", threadId: "t", role: "tool", authorId: "a", authorName: "Team Lead", bodyMd: null, runId: "r", toolName: null, tool: null, createdAt: 1_000_000 };
@@ -272,5 +272,41 @@ describe("who wrote a message that Earlier chats found", () => {
     expect(hitAuthor({ role: "user", authorName: "Jeffrey" })).toBe("You");
     expect(hitAuthor({ role: "agent", authorName: "Kees" })).toBe("Kees");
     expect(hitAuthor({ role: "agent", authorName: null })).toBe("Chief");
+  });
+});
+
+// T3 Code's turn map (TurnMap.tsx): a turn per group of your messages, with your words and the start of the answer after it
+describe("the chat's turns", () => {
+  let n = 0;
+  const m = (role: string, bodyMd: string, more: Partial<ChatMessage> = {}): ChatMessage => ({ id: `t${++n}`, threadId: "c1", role, bodyMd, createdAt: n, ...more });
+  const g = (side: Group["side"], ...items: ChatMessage[]): Group => ({ side, key: items[0]!.id, at: items[0]!.createdAt, items });
+  const groups: Group[] = [
+    g("system", m("system", "Hersir moved this chat.")),
+    g("user", m("user", "What's **left** on [Kade](hersir:project/KADE)?"), m("user", "Before Friday.")),
+    g("agent", m("agent", "I'll look."), m("tool", "Called list_tasks", { toolName: "mcp__hersir__list_tasks" }), m("agent", "## Four cards\n\n- `KADE-1` export")),
+    g("user", m("user", "Split it")),
+    g("system", m("system", "Stopped.")),
+    g("user", m("user", "Go on")),
+    g("agent", m("agent", "Done.")),
+  ];
+
+  it("is one per group of yours, with its place, its words and the start of the answer after it, as plain lines", () => {
+    expect(turnsOf(groups)).toEqual([
+      { at: 1, key: groups[1]!.key, you: "What's left on Kade? Before Friday.", answer: "I'll look. Four cards KADE-1 export" },
+      { at: 3, key: groups[3]!.key, you: "Split it", answer: "" },
+      { at: 5, key: groups[5]!.key, you: "Go on", answer: "Done." },
+    ]);
+  });
+
+  it("cuts long words to a line", () => {
+    const [t] = turnsOf([g("user", m("user", "word ".repeat(60))), g("agent", m("agent", "answer ".repeat(60)))]);
+    expect(t!.you.length).toBeLessThanOrEqual(81);
+    expect(t!.you.endsWith("…")).toBe(true);
+    expect(t!.answer.length).toBeLessThanOrEqual(161);
+  });
+
+  it("the turn in view: the last that starts at or above the group in view, else the first", () => {
+    const turns = turnsOf(groups);
+    expect([0, 1, 2, 3, 4, 5, 6].map((first) => turnIn(turns, first))).toEqual([0, 0, 0, 1, 1, 2, 2]);
   });
 });

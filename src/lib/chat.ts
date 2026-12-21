@@ -251,6 +251,31 @@ export function snippet(body: string, query: string, max = 140): string {
   return `${from > 0 ? "…" : ""}${text.slice(from, to)}${to < text.length ? "…" : ""}`;
 }
 
+/** T3 Code's turn map (TurnMap.tsx): a group of your messages, by its place among the groups (`at`) and its key; your words
+ *  and the start of the answer after it, before your next group (none yet: ""), each as one plain line. */
+export type Turn = { at: number; key: string; you: string; answer: string };
+
+/** The chat's turns, in order. */
+export function turnsOf(groups: readonly Group[]): Turn[] {
+  const out: Turn[] = [];
+  groups.forEach((g, i) => {
+    if (g.side !== "user") return;
+    let answer = "";
+    for (let j = i + 1; j < groups.length && groups[j]!.side !== "user" && !answer; j++) {
+      if (groups[j]!.side === "agent") answer = groups[j]!.items.filter((m) => m.role !== "tool").map((m) => m.bodyMd ?? "").join("\n").trim();
+    }
+    out.push({ at: i, key: g.key, you: snippet(g.items.map((m) => m.bodyMd ?? "").join("\n"), "", 80), answer: snippet(answer, "", 160) });
+  });
+  return out;
+}
+
+/** The turn the view is in: the last that starts at or above `group`, the group in view; before any, the first. */
+export function turnIn(turns: readonly Turn[], group: number): number {
+  let at = 0;
+  turns.forEach((t, i) => { if (t.at <= group) at = i; });
+  return at;
+}
+
 /** `text` in parts, the matches of `query` (case ignored) marked, to highlight them. */
 export function highlight(text: string, query: string): { text: string; hit: boolean }[] {
   const re = searchPattern(query, "gi");

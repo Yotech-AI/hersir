@@ -22,7 +22,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { answerChatOn, sendChat, setAgentStatus, setChiefRunsOn, setCoordinatorsRunsOn, stopChat, threadRunsOn, coordinatorsRunsOn } from "../../api";
 import { loadChatClis } from "../../lib/chatClis";
 import { go, href } from "../../router";
-import { dayLabel, fromClaudeDesktop, groupMessages, startsDay, SUGGESTIONS, type Group } from "../../lib/chat";
+import { dayLabel, fromClaudeDesktop, groupMessages, startsDay, SUGGESTIONS, turnIn, turnsOf, type Group } from "../../lib/chat";
 import { chatSideKey, setChatCards } from "../../lib/chatSide";
 import { chatCards, chatHolds } from "../../lib/chatPages";
 import { clearDraft } from "../../lib/drafts";
@@ -35,6 +35,7 @@ import type { ChatCli, ChatMessage, ChatThread as Thread, Member, RunsOn } from 
 import { MarkdownView } from "../MarkdownView";
 import type { EditorHandle } from "../MarkdownEditor";
 import { MessageGroup, RESUME, endsStopped } from "./ChatMessage";
+import { TurnMap } from "./TurnMap";
 import { PendingActions } from "./PendingActions";
 import { RunsOnPanel } from "./RunsOnPanel";
 import { useHeldCards } from "./useHeldCards";
@@ -348,6 +349,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   const groups = useMemo(() => groupMessages(messages), [messages]);
   const groupsNow = useRef(groups);
   groupsNow.current = groups;
+  const turns = useMemo(() => turnsOf(groups), [groups]);
   // HT-82: the asks whose blocks are under the chat's last answer, right above Waiting for you, which leaves them out; the
   // pill still counts them, and its up and down go to their blocks there (AskContext's `place`)
   const lastAsks = useMemo(() => (readOnly ? [] : lastAnswerAsks(groups)), [groups, readOnly]);
@@ -586,6 +588,11 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   const landedTop = landed ? sightTop(landed) : null;
   if (landedTop !== null) virt.scrollOffset = Math.max(0, landedTop);
   const rows = virt.getVirtualItems();
+  // T3 Code's turn map: the turn of the group at the middle of the view (the last one when the chat ends above it); a dash
+  // goes to its turn, at the top of the view
+  const middle = (virt.scrollOffset ?? 0) + (virt.scrollRect?.height ?? 0) / 2;
+  const inView = rows.find((r) => r.end > middle)?.index ?? rows[rows.length - 1]?.index ?? 0;
+  const toTurn = (at: number) => { keptAt.current = null; anchor.current = null; follow.unpin(); virt.scrollToIndex(at, { align: "start" }); };
   const below = rows.length ? virt.getTotalSize() - (rows[rows.length - 1]!.end - above) : 0;
 
   return (
@@ -666,6 +673,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
           <WaitingForYou list={listedWaits} step={waitAt} you={youId} onAnswer={answerItem} onHide={hiding.hide} skip={skipAsks} />
         </div>
       </div>
+      <TurnMap turns={turns} current={turnIn(turns, inView)} onGo={toTurn} />
       {readOnly && sendError && (
         <div className="chat-composer"><div className="chat-col"><div className="chat-banner bad" role="alert">{sendError}</div></div></div>
       )}
