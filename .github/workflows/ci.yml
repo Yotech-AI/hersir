@@ -128,9 +128,10 @@ jobs:
           # The container ubuntu-24.04 runs in on the self-hosted runner (docs/CI.md): Ubuntu 24.04, pinned by digest,
           # which its first step fills with what the job needs, limited to 4 CPUs and 6 GB as every Yotech-AI job on
           # yotech-ci is. --init reaps the processes a test leaves behind, as systemd does on GitHub's runner. /cache,
-          # HT-144's cache folder (it stays where it was when the job moved to yotech-ci), keeps Rust, cargo's downloads
-          # and target/ (in /cache/target, which the checkout's target/ links to), and npm's and apt's downloads from run
-          # to run, capped at 20 GB by the job's last steps.
+          # HT-144's cache folder (it stays where it was when the job moved to yotech-ci), keeps Rust, cargo's
+          # downloads, each runner's target/ (in /cache/target-<runner name>, which the checkout's target/ links to) and
+          # npm's and apt's downloads from run to run, capped at 30 GB for all the runners by the job's last steps. The
+          # three runners with the label yotech-ci (yotech-ci, yotech-ci-2, yotech-ci-3) share it.
           - os: ubuntu-24.04
             container:
               image: ubuntu:24.04@sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a
@@ -178,7 +179,7 @@ jobs:
         run: |
           set -euxo pipefail
           export DEBIAN_FRONTEND=noninteractive
-          mkdir -p /cache/apt/partial "$CARGO_HOME" "$RUSTUP_HOME" /cache/target "$npm_config_cache"
+          mkdir -p /cache/apt/partial "$CARGO_HOME" "$RUSTUP_HOME" "$npm_config_cache"
           apt-get update
           apt-get install -y --no-install-recommends -o Dir::Cache::Archives=/cache/apt ca-certificates software-properties-common
           # Git from the git-core PPA, as on GitHub's ubuntu-24.04: Ubuntu's own (2.43) says nothing when another process
@@ -393,28 +394,37 @@ jobs:
           $head = git -C "$env:LOCALAPPDATA\hersir-src" rev-parse HEAD
           if ($head -ne $env:GITHUB_SHA) { "hersir-src is at $head, not at $env:GITHUB_SHA"; exit 1 }
 
-      # On the self-hosted runner the build stays in /cache/target from run to run, and the checkout's target/ is a link
-      # to it: the tests look for the build where cargo puts it without CARGO_TARGET_DIR, in the checkout's own target/
-      # (target/debug/hersir-mcp). Not a mount there: the next run's checkout cleans the folder (git clean -ffdx), which
-      # would empty a mount, but it removes only the link. target/ in .gitignore matches a folder, not a link, so /target
-      # goes in .git/info/exclude too.
+      # On the self-hosted runner the build stays in this runner's own folder in the cache, /cache/target-<runner name>,
+      # from run to run, and the checkout's target/ is a link to it: the tests look for the build where cargo puts it
+      # without CARGO_TARGET_DIR, in the checkout's own target/ (target/debug/hersir-mcp). Not a mount there: the next
+      # run's checkout cleans the folder (git clean -ffdx), which would empty a mount, but it removes only the link.
+      # target/ in .gitignore matches a folder, not a link, so /target goes in .git/info/exclude too.
+      # A folder per runner (HT-163): the three runners share /cache, and every checkout is /__w/hersir/hersir in its
+      # container, so in one shared folder cargo took the crates another runner was building at the same time, for
+      # another commit, as fresh. A runner runs one job at a time, so no two jobs ever build in one folder.
       - name: The checkout's target/ in the cache
         if: steps.run.outputs.test == 'true' && runner.environment == 'self-hosted'
         shell: bash
+        env:
+          CACHE_TARGET: /cache/target-${{ runner.name }}
         run: |
           set -euxo pipefail
-          mkdir -p /cache/target
+          mkdir -p "$CACHE_TARGET"
           rm -rf "$GITHUB_WORKSPACE/target"
-          ln -s /cache/target "$GITHUB_WORKSPACE/target"
+          ln -s "$CACHE_TARGET" "$GITHUB_WORKSPACE/target"
           mkdir -p "$GITHUB_WORKSPACE/.git/info"
           grep -qxF /target "$GITHUB_WORKSPACE/.git/info/exclude" || echo /target >> "$GITHUB_WORKSPACE/.git/info/exclude"
 
       # On the self-hosted runner, what root made in the container so far (the checkout, Rust, the git settings in HOME,
-      # the link above) goes to ci, which runs npm and cargo below (AS_USER).
+      # the link above, this runner's target folder) goes to ci, which runs npm and cargo below (AS_USER). Not all of
+      # /cache: another runner may be building in its own target folder now, and chown -R fails on a file removed
+      # under it.
       - name: The tests' user owns the checkout and the cache
         if: steps.run.outputs.test == 'true' && runner.environment == 'self-hosted'
         shell: bash
-        run: chown -hR ci:ci "$GITHUB_WORKSPACE" "$HOME" /cache
+        env:
+          CACHE_TARGET: /cache/target-${{ runner.name }}
+        run: chown -hR ci:ci "$GITHUB_WORKSPACE" "$HOME" "$CARGO_HOME" "$RUSTUP_HOME" "$npm_config_cache" "$CACHE_TARGET"
 
       # On the self-hosted runner, the most memory the kernel couldn't drop, from here to the job's end. memory.peak (The
       # container's memory peak) counts the page cache too: the files the kernel keeps in memory, and drops first when the
@@ -481,24 +491,34 @@ jobs:
           echo "Swap peak: $(($(cat /sys/fs/cgroup/memory.swap.peak 2>/dev/null || echo 0) / 1024 / 1024)) MB."
           grep -E '^(oom|oom_kill) ' /sys/fs/cgroup/memory.events
 
-      # The self-hosted runner's cache stays at most 20 GB: over it, target/ is emptied, and Rust and the downloads
-      # (cargo's, npm's and apt's) stay. Also after a failed or cancelled run.
-      - name: Keep the cache at most 20 GB
+      # The self-hosted runners' cache stays at most 30 GB, for all of them together: over it, this runner's own target
+      # folder is emptied, never another runner's, which may be building now, and Rust and the downloads (cargo's, npm's
+      # and apt's) stay. Also after a failed or cancelled run. du can't read every file of a folder another runner's
+      # build changes, and still gives the total. The old shared /cache/target, from before a folder per runner
+      # (HT-163), goes once nothing in it changed for an hour: until then a run on the old ci.yml may still build there.
+      - name: Keep the cache at most 30 GB
         if: always() && runner.environment == 'self-hosted'
         continue-on-error: true
         shell: bash
+        env:
+          CACHE_TARGET: /cache/target-${{ runner.name }}
         run: |
-          du -sh /cache/* || true
-          size="$(du -sk /cache | cut -f1)"
-          echo "The cache holds $((size / 1024)) MB of its $((20 * 1024)) MB."
-          if [ "$size" -gt $((20 * 1024 * 1024)) ]; then
+          if [ -d /cache/target ] && [ -z "$(find /cache/target -mmin -60 -print -quit 2>/dev/null)" ]; then
             rm -rf /cache/target
-            echo "Over 20 GB: target/ is emptied, and the next run builds everything again."
+            echo "The old shared /cache/target is gone: each runner builds in a folder of its own."
+          fi
+          du -sh /cache/* 2>/dev/null || true
+          size="$(du -sk /cache 2>/dev/null | cut -f1)" || true
+          echo "The cache holds $((size / 1024)) MB of its $((30 * 1024)) MB, for every runner together."
+          if [ "$size" -gt $((30 * 1024 * 1024)) ]; then
+            rm -rf "$CACHE_TARGET"
+            echo "Over 30 GB: $CACHE_TARGET, this runner's own target folder, is emptied, and its next run builds everything again."
           fi
 
       # The container runs as root. This gives what root made in the runner's work folder (the checkout's leftovers, the
-      # runner's temp files, Node in the tool cache) and the cache back to the runner's own user, also after a failed or
-      # cancelled run, so nothing under ~/actions-runner/hersir needs sudo.
+      # runner's temp files, Node in the tool cache) and the cache, every runner's target folder with it, back to the
+      # runner's own user, also after a failed or cancelled run, so nothing under ~/actions-runner/hersir needs sudo.
+      # The three runners run as that one user, so this changes nothing in a folder another runner is building in.
       - name: Give the runner's files back to its user
         if: always() && runner.environment == 'self-hosted'
         continue-on-error: true
