@@ -17,6 +17,7 @@ relays them, and this page has them as they are now.
 | The connection to Reverb (the doorbell) | `src-tauri/src/remote/doorbell.rs` |
 | Pairing, `remote_devices` and `remote_hosts`; a signed-in phone's request (HT-148) | `src-tauri/src/remote/pairing.rs` |
 | The computer's question about a phone's request: *Add iPhone to PC?* with the two numbers (HT-148) | `src/components/PairRequest.tsx` |
+| *Connect a phone*: the QR code that renews itself, the `HP-` line, *Phone connected* (HT-174) | `src/components/PairDialog.tsx` |
 | The phone's pairing: P1 to P6, the two numbers, the QR link (HT-148) | `src/web/pair.ts`, `src/web/pairing.ts`, `src/web/screens.tsx`, `src/web/main.ts` |
 | The sessions, calls and what ends them | `src-tauri/src/remote/noise.rs` |
 | What a host runs for a device: the allowlist, the two forms' fields, `remote_log` | `src-tauri/src/remote/dispatch.rs` |
@@ -39,6 +40,38 @@ Only while it is on does a host join its devices' channels and answer their sess
 While it is on, Hersir asks the system to keep the computer awake (not its screen): systemd-inhibit's idle and sleep
 locks over D-Bus on Linux, an IOKit assertion on macOS, `SetThreadExecutionState` on Windows (the `keepawake` crate).
 `remote_keep_awake` turns that off; without it, it is on for a computer without a battery and off on a laptop.
+
+## Connect a phone: a QR code that renews itself (HT-174)
+
+Settings → Hersir Cloud → Use from other devices → **Connect a phone** (*Add a device* before HT-174,
+`src/components/PairDialog.tsx`) is how a phone pairs by scanning, and how another computer pairs by typing the code:
+
+1. The host asks Hersir Cloud for a slot (`remote_pair_start`: `POST /pairings`, 5 minutes), and the dialog shows its QR
+   code, *Open app.hersir.dev on your phone and tap Connect a computer, or scan this with your phone's camera.* and, as
+   a smaller line, *Another computer? Type this code there: HP-…*.
+2. **The slot renews itself.** The pairing carries `renewAt`: 30 seconds before its `expiresAt`, or a quarter of what
+   was left of a shorter slot, and never sooner than a second after it was made (`pairing::renew_at`). Then the dialog
+   asks for a new one (`remote_pair_renew`, on `HOST_ONLY`). While nobody joined the pairing (its time over counts as
+   nobody), the new slot takes its place and the old one is cancelled (`DELETE /pairings/{id}`), as *Show a new code*
+   does; the window never shows *This code has expired.* while it is open. A device that joined it before or while the
+   new slot was asked for keeps it: the answer is that pairing as it is, and the new slot is cancelled again. A pairing
+   no longer offered is `That pairing has ended: show a new code.`. A slot that couldn't be had is asked for again 5
+   seconds later, and only when the one on screen ran out meanwhile does the dialog say why, with *Show a new code*.
+   Closing the dialog cancels the slot, as before.
+3. **A phone of the account is kept at once.** A device that joins with `kind: "web"` and a MAC that matches the secret
+   was in front of this computer (the secret is only on its screen), and Hersir Cloud lets only a device of the same
+   account join (`PairingController::find`: `403 not_yours` otherwise; an expired or used pairing is `404`). So the host
+   confirms the pairing (`POST /pairings/{id}/confirm`, `both_ways: false`) and keeps the phone in `remote_devices`
+   (`full`) with no *Add*, as *Add* would (`pairing::keep_phone`). The status's pairing has `connected: true` and the
+   phone in `joined`, and the dialog shows **Phone connected**, *iPhone can now use PC.*, and closes by itself after 3
+   seconds. Closing it only lets the pairing go here (`remote_pair_cancel`): one that kept a phone is never cancelled on
+   Hersir Cloud. When Hersir Cloud no longer has the pairing, it ended (`That pairing has ended: show a new code.`); any
+   other refusal of the confirmation leaves the question *Add iPhone to PC?*, whose *Add* tries again.
+4. A MAC that doesn't match ends the pairing, as before. **A desktop** that joins with the typed `HP-` code still gets
+   *Add MacBook to PC?* (`remote_pair_answer`), and the two pair both ways.
+
+A signed-in phone that picks this computer from its list (HT-148, below) is still asked about with the two numbers: that
+stays, as the phone's fallback.
 
 ## A signed-in phone: pick a computer, check two numbers (HT-148)
 
@@ -103,8 +136,8 @@ is gone.
 
 ## The code
 
-The QR link and the code are how two computers pair, and how a phone that isn't signed in yet pairs after it scans the
-link (HT-148: a signed-in phone picks the computer instead, above, and the PWA has no field to type the code any more).
+The QR link and the code are how a phone pairs by scanning *Connect a phone* (HT-174, above; a signed-in phone may pick
+the computer from its list instead, HT-148), and how two computers pair. The PWA has no field to type the code.
 
 A host shows `HP-` and 40 characters in ten groups of four, of the recovery code's alphabet
 (`0123456789ABCDEFGHJKMNPQRSTVWXYZ`; typed O counts as 0, I and L as 1):
@@ -129,7 +162,8 @@ lowercase, keys are their raw 32 bytes.
 - The host's (`POST /pairings/{id}/confirm`): `"host"`, the pairing id, the host's id, the device's id, the host's
   X25519 and Ed25519 keys, the device's X25519 and Ed25519 keys, and one byte: 1 when it pairs both ways, else 0.
 
-A host checks the device's MAC before it asks *Add MacBook to PC?*; one that doesn't match ends the pairing. A device
+A host checks the device's MAC before it asks *Add MacBook to PC?*, or before it keeps a phone at once (HT-174); one that
+doesn't match ends the pairing. A device
 checks the host's MAC with both ways and without, which tells it whether the host is its device too; one that matches
 neither removes the pairs the server made. Two desktops always pair both ways, each `full` (GA-381: the host no longer
 offers *Board and chat only*, so a new device is `full`; `board` stays in `dispatch.rs` for the phone app).
@@ -186,10 +220,11 @@ again.". *Files* below says how a blob is sealed.
   404 until one did), and at once when the doorbell joins the account's channel again, as a device asks every 3 seconds
   for the host's answer (`GET /pairings/{id}/confirmation`): `pairing.joined` and `pairing.confirmed` are hints, and one
   sent while the connection to Reverb was away is lost (GA-383). Whichever finds the device first, the event or the
-  asking, reads it and checks its MAC; the other then does nothing, so the host asks *Add MacBook to PC?* once. When the
-  asking found it and the event didn't come within 5 seconds after, Hersir's log says `hersir: a pairing's device was
-  found by asking Hersir Cloud; its pairing.joined event didn't come.` The asking stops when the pairing ends: a device
-  found, *Add* or *Cancel*, a new code, its 5 minutes over, the switch turned off, or Hersir quitting.
+  asking, reads it and checks its MAC; the other then does nothing, so the host asks *Add MacBook to PC?* (or keeps a
+  phone, HT-174) once. When the asking found it and the event didn't come within 5 seconds after, Hersir's log says
+  `hersir: a pairing's device was found by asking Hersir Cloud; its pairing.joined event didn't come.` The asking stops
+  when the pairing ends: a device found, *Add* or *Cancel*, a new code or a new slot in its place (HT-174), its 5
+  minutes over, the switch turned off, or Hersir quitting.
 - **A device** starts a session when a paired host is online with its switch on (presence), after pairing, on *Check
   again* and on a call; a handshake without an answer in 10 seconds shows the host offline. After a `bye` it waits a
   minute before it starts one by itself; a call starts one at once.
@@ -585,7 +620,8 @@ runner of the test's own. A test that sets its own `notify` wraps it in `remote:
 hear its events, and a device shows a host with `remote::forward::select`. The fake can change a
 byte of, replay, swap, drop or change the `p` and `of` of the next `client-m` (`tamper_next`, `Tamper::Part`), close a
 device's connections (`disconnect`), end a pairing's 5 minutes (`expire_pairing`) or make new ones shorter
-(`set_pairing_length`, which the host's own clock sees too), put another key in the next join or
+(`set_pairing_length`, which the host's own clock sees too, and so its `renewAt`), say whether a pairing was cancelled
+(`pairing_cancelled`, HT-174: the slot a new one replaced), put another key in the next join or
 confirmation (`replace_next_join_key`, `replace_next_confirm_key`), give the next blob the id of the one before it
 (`repeat_next_blob_id`), send the server's events of a name to no one (`drop_events`, such as `pairing.joined`), pair a
 host with a device without the pairing's calls (`add_pair`, for a web device no Hersir plays), list the phones' requests

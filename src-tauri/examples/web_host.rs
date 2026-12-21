@@ -37,7 +37,7 @@
 //!   `device`: `id`, `deviceId`, `name`, `numbers`, `expiresAt`), 404 while there is none; `GET /pair/requests`: the
 //!   fake's requests so far.
 //!
-//! And does what a test asks (`POST`, GA-397): `/pair/start` (PC's Add a device, with the QR link's `hash`), `/pair/add`
+//! And does what a test asks (`POST`, GA-397): `/pair/start` (PC's Connect a phone, with the QR link's `hash`), `/pair/add`
 //! (`?scope=board|full`), `/pair/refuse`, `/pair/expire`, `/pair/swap-host-key`, `/remove?device=<id>` (PC removes it) and
 //! `/revoke?device=<id>` (the account page removes it). HT-148: `/pair/request/answer?accept=true|false[&device=<id>]`
 //! (waits 30 s at most for a phone's request, then Add or Not this phone on PC), `/pair/request/expire` (the fake ends the
@@ -364,9 +364,10 @@ mod harness {
     }
 
     /// GA-397: what a test asks PC or the fake to do (`POST` on the control port), for the PWA's sign-in and pairing:
-    /// - `/pair/start`: PC's Add a device: `{ pairingId, qr, code, expiresAt, hash }` (`hash`: the QR link's part after
-    ///   `#`, for the PWA's own address: `<the PWA>/pair#<hash>`);
-    /// - `/pair/add?scope=board|full`: waits (30 s at most) for a device to join PC's pairing, then PC adds it;
+    /// - `/pair/start`: PC's Connect a phone: `{ pairingId, qr, code, expiresAt, hash }` (`hash`: the QR link's part
+    ///   after `#`, for the PWA's own address: `<the PWA>/pair#<hash>`);
+    /// - `/pair/add?scope=board|full`: waits (30 s at most) for a device to join PC's pairing, then PC adds it (HT-174: a
+    ///   phone with the right code is kept at once, `full`, so for a phone this only waits for that);
     /// - `/pair/refuse`: PC's Cancel on the device that joined;
     /// - `/pair/expire`: the pairing's 5 minutes end now on the fake;
     /// - `/pair/swap-host-key`: the fake puts its own key in PC's next confirmation, so the device's check fails;
