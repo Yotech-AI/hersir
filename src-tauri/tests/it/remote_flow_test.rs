@@ -412,13 +412,16 @@ fn a_host_that_quits_shows_offline_and_a_call_is_refused_at_once_with_nothing_qu
     refused_at_once(&f, &pc, &mac);
     refused_at_once(&f, &pc, &mac);
 
-    // PC comes back: the refused calls were never sent, and a new call works at once
+    // PC comes back: the refused calls were never sent, and a new call works at once. HT-176: a host that comes back is
+    // connected at once (no pause after its bye), so MacBook's new session is its handshake (n 0) and the directory call
+    // every new session sends (n 1); the two refused calls would have been n 2 and 3.
     let mark = f.relayed().len();
     remote::start(&pc.st);
     until("PC is back", 30, || (f.online(&pc.id) && host(&mac, &pc.id).state != "offline").then_some(()));
     std::thread::sleep(Duration::from_secs(2));
     let after: Vec<_> = f.relayed().into_iter().skip(mark).filter(|r| r.from == mac.id).collect();
-    assert!(after.iter().all(|r| r.data["n"] == 0), "at most a new handshake from MacBook, no call: {after:?}");
+    assert!(after.iter().all(|r| r.data["n"] == 0 || r.data["n"] == 1), "a new handshake and its directory call from MacBook, no refused call: {after:?}");
+    assert!(after.iter().filter(|r| r.data["n"] == 1).count() <= 1, "one directory call: {after:?}");
     assert_eq!(call(&mac, &pc).unwrap_err(), UNKNOWN);
     assert_eq!(state_is(&mac, &pc.id, "connected", 5).offline_since, None);
 }

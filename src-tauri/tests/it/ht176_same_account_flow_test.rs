@@ -388,12 +388,17 @@ fn device_added_and_device_removed_update_the_lists_without_a_restart() {
     until("Linux PC lists Laptop as a device", 10, || device_of(&pc, &laptop.id));
     until("Linux PC lists Laptop as a computer", 10, || host_of(&pc, &laptop.id));
     until("MacBook lists Laptop as a computer", 10, || host_of(&mac, &laptop.id));
-    let heard = pc.heard.lock().unwrap().clone();
-    assert!(heard.iter().any(|(e, v)| *e == "remote-changed" && v["devices"].as_array().unwrap().iter().any(|d| d["id"] == laptop.id.as_str())),
-            "Linux PC's window hears it");
-    let heard = mac.heard.lock().unwrap().clone();
-    assert!(heard.iter().any(|(e, v)| *e == "hosts-changed" && v.as_array().unwrap().iter().any(|h| h["id"] == laptop.id.as_str())),
-            "MacBook's rail hears it");
+    // the event goes out just after the list changes
+    until("Linux PC's window hears it", 5, || {
+        pc.heard.lock().unwrap().iter()
+            .any(|(e, v)| *e == "remote-changed" && v["devices"].as_array().unwrap().iter().any(|d| d["id"] == laptop.id.as_str()))
+            .then_some(())
+    });
+    until("MacBook's rail hears it", 5, || {
+        mac.heard.lock().unwrap().iter()
+            .any(|(e, v)| *e == "hosts-changed" && v.as_array().unwrap().iter().any(|h| h["id"] == laptop.id.as_str()))
+            .then_some(())
+    });
 
     // removed on the account page: gone from both lists within seconds
     f.remove_device(&laptop.id, false);
