@@ -423,6 +423,9 @@ remote_commands! {
     write take_card = workspaces::take_card [st] (task_id: String);
     write release_card = workspaces::release_card [st] (task_id: String);
     read card_claim = workspaces::card_claim [st] (task_id: String);
+    // HT-142: a workspace's shared projects for Open on this computer, and a shared card's refused description
+    read workspace_projects = workspaces::workspace_projects [st] (workspace_id: String);
+    read card_conflict = workspaces::card_conflict [st] (task_id: String);
     // Files: list and remove (as they are)
     read list_files = commands::list_files [st] (owner_type: String, owner_id: String);
     write remove_file = commands::remove_file [app st] (id: String);

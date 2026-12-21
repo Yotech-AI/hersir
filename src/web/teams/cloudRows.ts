@@ -19,7 +19,7 @@ export type FeedChange = {
   cols: Row | null;
 };
 /** A member of the workspace (`GET /workspaces/{ws}/members`): the actor id of them in every copy. */
-export type WsMember = { memberId: string; name: string };
+export type WsMember = { memberId: string; name: string; role?: string };
 /** A change this tab saw, with when it saw it and the row before it: a card's activity. */
 export type Seen = { at: number; change: FeedChange; before: Row | null };
 

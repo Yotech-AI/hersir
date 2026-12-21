@@ -148,6 +148,16 @@ pub struct WsMember {
     pub joined_at: Option<Value>,
 }
 
+/// HT-142: a project the workspace shares, as `GET /workspaces/{ws}/projects` lists it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ListedProject {
+    pub project_id: String,
+    pub key: String,
+    /// The member who shares it.
+    pub shared_by: Option<String>,
+}
+
 /// One signed daily head of a workspace's audit log (`GET /workspaces/{ws}/audit/heads`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -227,6 +237,12 @@ impl Api {
     /// `DELETE /workspaces/{ws}/projects/{project_id}`: stops sharing it.
     pub fn unshare_project(&self, ws: &str, project_id: &str) -> Result<()> {
         self.send("DELETE", &format!("{}/projects/{}", ws_path(ws), pct(project_id.trim())), None).map(drop)
+    }
+
+    /// HT-142: `GET /workspaces/{ws}/projects`: the projects the workspace shares now (HT-138's call, which app.hersir.dev's
+    /// board reads too): each one's id and key.
+    pub fn listed_projects(&self, ws: &str) -> Result<Vec<ListedProject>> {
+        self.send("GET", &format!("{}/projects", ws_path(ws)), None).and_then(parse)
     }
 
     /// `GET /workspaces/{ws}/projects/{project_id}/rows`: a shared project's rows as Hersir Cloud has them.

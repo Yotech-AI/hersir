@@ -605,6 +605,44 @@ pub fn outbox(db: &Db) -> Result<Vec<OutboxItem>> {
     })
 }
 
+/// HT-142: a card's description or acceptance criteria that Hersir Cloud refused because someone changed it meanwhile
+/// (`409 version`, research 3.3): the refused change, which field, your text, and the refusal's sentence ("Ana Ruiz
+/// changed this while you wrote. Yours is kept."). The card here has the server's text again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardConflict {
+    pub id: String,
+    /// `descriptionMd` or `acceptanceMd`.
+    pub field: String,
+    pub mine: String,
+    pub message: String,
+}
+
+/// The oldest refused `409 version` change of the card's long texts that still waits for a choice, or None.
+pub fn card_conflict(db: &Db, task_id: &str) -> Result<Option<CardConflict>> {
+    db.read(|c| {
+        let mut st = c.prepare(
+            "SELECT id, cols_json, refused_json FROM cloud_outbox WHERE sent_at IS NULL AND tbl = 'tasks' AND row_id = ?1 \
+             AND refused_json IS NOT NULL ORDER BY seq",
+        )?;
+        let rows: Vec<(String, Option<String>, String)> = st.query_map([task_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (id, cols, refused) in rows {
+            let Ok(refusal) = serde_json::from_str::<Refusal>(&refused) else { continue };
+            if refusal.error != "version" {
+                continue;
+            }
+            let cols: Value = cols.and_then(|c| serde_json::from_str(&c).ok()).unwrap_or(Value::Null);
+            for (col, field) in [("description_md", "descriptionMd"), ("acceptance_md", "acceptanceMd")] {
+                if let Some(mine) = cols.get(col).and_then(Value::as_str) {
+                    return Ok(Some(CardConflict { id, field: field.into(), mine: mine.to_string(), message: refusal.message }));
+                }
+            }
+        }
+        Ok(None)
+    })
+}
+
 /// "Changed HT-12 Sign-in page", "Added a comment on HT-12": a change in words, from the rows as they are now.
 fn what(c: &Connection, ch: &Change) -> Result<String> {
     let verb = match ch.op.as_str() {

@@ -1092,6 +1092,8 @@ pub fn run(background: bool) {
             workspaces::open_shared_project, workspaces::members,
             // HT-140: Take and claims
             workspaces::take_card, workspaces::release_card, workspaces::card_claim,
+            // HT-142: Open on this computer's list, and a description conflict
+            workspaces::workspace_projects, workspaces::card_conflict,
             keychain::keychain_status, keychain::keychain_try_again,
             remote::remote_status, remote::remote_set, remote::remote_pair_start, remote::remote_pair_answer,
             remote::remote_pair_cancel, remote::remote_pair_request_answer, remote::remote_remove_device,

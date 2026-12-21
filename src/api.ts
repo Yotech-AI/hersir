@@ -572,6 +572,11 @@ export const takeCard = (taskId: string) => invoke<T.CardClaim>("take_card", { t
 export const releaseCard = (taskId: string) => invoke<void>("release_card", { taskId });
 /** HT-140: whose the shared card's claim is, as this computer knows it; null when nothing is known (or the card isn't shared). */
 export const cardClaim = (taskId: string) => invoke<T.CardClaim | null>("card_claim", { taskId });
+/** HT-142: the projects the workspace shares, each with its columns and repository, for Open on this computer. */
+export const workspaceProjects = (workspaceId: string) => invoke<T.WorkspaceProject[]>("workspace_projects", { workspaceId });
+/** HT-142: the shared card's description or acceptance criteria that Hersir Cloud refused because someone changed it
+ *  meanwhile, with your text (Use mine, Keep theirs); null when there is none. */
+export const cardConflict = (taskId: string) => invoke<T.CardConflict | null>("card_conflict", { taskId });
 /** The workspaces, one opened or closed here, a share or a role changed: ask `workspaces` and `sharedProjects` again. */
 export const onWorkspacesChanged = (cb: () => void): Promise<UnlistenFn> => listen<null>("workspaces-changed", () => cb());
 /** The outbox changed: its items. */
