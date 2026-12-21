@@ -20,9 +20,18 @@
 //   here on a made-up memory.stat: it keeps the highest anon+shmem+kernel, not the latest, with its time and processes,
 //   and The container's memory peak prints that file.
 // - docs/CI.md, RELEASING.md and AGENTS.md say yotech-ci and 6 GB.
+// HT-163: three runners have the label yotech-ci (yotech-ci, yotech-ci-2, yotech-ci-3) and share /cache. In one shared
+//   /cache/target a pull request's cargo took main's crates, built at the same time by another runner at the same path
+//   in its container, as fresh. So each runner builds in /cache/target-<runner name>:
+// - the link, the chown to ci and the cap name that folder; no other step makes or uses /cache/target. The link's
+//   script runs for two runners: each checkout's build lands in its own runner's folder.
+// - The cap is 30 GB for /cache as a whole. Its script runs on a small cache: over the cap it empties only this runner's
+//   folder, never another's, also when du can't read another runner's folder; the old /cache/target goes once nothing
+//   in it changed for an hour, and stays while a run on the old ci.yml may still build there.
+// - docs/CI.md names the three runners, the folder per runner and the 30 GB cap.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -476,17 +485,26 @@ describe("ci.yml: ubuntu-24.04 on the runner yotech-ci in the pinned container, 
   const lastAt = steps.findIndex((s) => s.includes("cargo test --workspace --no-fail-fast"));
   const after = steps.slice(lastAt + 1);
   const named = (name) => after.find((s) => s.includes(`- name: ${name}\n`));
+  const CAP = "Keep the cache at most 30 GB";
 
-  it("ends with the memory peak, the 20 GB cap and root's files going back, also after a failed or cancelled run", () => {
-    expect(after.map((s) => s.match(/- name: (.*)/)[1])).toEqual(["The container's memory peak", "Keep the cache at most 20 GB", "Give the runner's files back to its user"]);
+  // HT-163: this runner's own target folder, in a step's env.
+  const OWN = "/cache/target-${{ runner.name }}";
+  const envOf = (s, k) => s?.match(new RegExp(`\\n {8}env:\\n(?: {10}.*\\n)*? {10}${k}: (.*)\\n`))?.[1];
+  // The chown to ci: the checkout, HOME, Rust, cargo's and npm's downloads and this runner's own target folder. Not all
+  // of /cache: another runner may be building in its own folder, and chown -R fails on a file removed under it.
+  const TO_CI = 'chown -hR ci:ci "$GITHUB_WORKSPACE" "$HOME" "$CARGO_HOME" "$RUSTUP_HOME" "$npm_config_cache" "$CACHE_TARGET"';
+
+  it("ends with the memory peak, the 30 GB cap and root's files going back, also after a failed or cancelled run", () => {
+    expect(after.map((s) => s.match(/- name: (.*)/)[1])).toEqual(["The container's memory peak", CAP, "Give the runner's files back to its user"]);
     for (const s of after) {
       expect(s).toMatch(/\n {8}if: always\(\) && runner\.environment == 'self-hosted'\n/);
       expect(s).toMatch(/\n {8}continue-on-error: true\n/);
     }
   });
 
-  it("gives _work and the cache back to the runner's user", () => {
+  it("gives _work and the cache, with every runner's target folder in it, back to the runner's user", () => {
     expect(named("Give the runner's files back to its user")).toContain('run: chown -hR "$(stat -c %u:%g "$RUNNER_TEMP")" "$(dirname "$RUNNER_TEMP")" /cache');
+    expect(OWN.startsWith("/cache/")).toBe(true);
   });
 
   // HT-159: the memory the kernel couldn't drop, watched from npm ci to the job's end.
@@ -498,7 +516,7 @@ describe("ci.yml: ubuntu-24.04 on the runner yotech-ci in the pinned container, 
     expect(watcher).toBeTruthy();
     expect(watcher).toMatch(/\n {8}if: steps\.run\.outputs\.test == 'true' && runner\.environment == 'self-hosted'\n/);
     const at = steps.indexOf(watcher);
-    expect(steps[at - 1]).toContain('chown -hR ci:ci "$GITHUB_WORKSPACE" "$HOME" /cache');
+    expect(steps[at - 1]).toContain(`run: ${TO_CI}`);
     expect(steps[at + 1]).toContain("- run: ${{ env.AS_USER }} npm ci\n");
     const script = scriptOf(watcher);
     expect(script).toContain("export CGROUP=/sys/fs/cgroup OUT=/tmp/memory-kept-peak");
@@ -556,128 +574,213 @@ kill "$w"`, "bash", dir, stat(2000), stat(300)]);
     }
   });
 
-  // The cap's script, with /cache in a folder here and the cap at 1 MB instead of 20 GB.
+  // The cap's script, with /cache in a folder here, the cap at 1 MB instead of 30 GB, and this runner's own folder as
+  // the step's env names it, for the runner yotech-ci-2. `old` files go in with a time an hour and a half ago (folders
+  // too), as an old shared /cache/target nobody builds in any more; `locked` folders can't be read, as du finds another
+  // runner's folder while that runner's build changes it.
+  const HOUR = 60 * 60;
   const capScript = () => {
-    const s = named("Keep the cache at most 20 GB");
+    const s = named(CAP);
     const body = s.slice(s.indexOf("run: |\n") + 7).split("\n").map((l) => l.slice(10)).join("\n");
-    expect(body).toContain("$((20 * 1024 * 1024))");
+    expect(body).toContain("$((30 * 1024 * 1024))");
     return body;
   };
-  function cap(files) {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "ht144-cache-")));
+  function cap(files, { runner = "yotech-ci-2", old = [], locked = [] } = {}) {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "ht163-cache-")));
     try {
       for (const [path, size] of Object.entries(files)) {
         mkdirSync(join(dir, path, ".."), { recursive: true });
         writeFileSync(join(dir, path), randomBytes(size));
       }
-      const script = capScript().replaceAll("/cache", dir).replace("$((20 * 1024 * 1024))", "$((1024))");
-      const r = run("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script]);
-      const left = Object.fromEntries(["target", ...Object.keys(files).filter((p) => !p.startsWith("target/"))].map((p) => [p, existsSync(join(dir, p))]));
-      return { code: r.status, out: r.stdout + r.stderr, left };
+      const then = Date.now() / 1000 - 1.5 * HOUR;
+      for (const path of old) {
+        // The file, then each folder up to the cache, so nothing in it looks changed within the hour.
+        for (let p = path; p !== "."; p = join(p, "..")) utimesSync(join(dir, p), then, then);
+      }
+      for (const path of locked) chmodSync(join(dir, path), 0o000);
+      const own = envOf(named(CAP), "CACHE_TARGET").replace("${{ runner.name }}", runner).replaceAll("/cache", dir);
+      const script = capScript().replaceAll("/cache", dir).replace("$((30 * 1024 * 1024))", "$((1024))");
+      const r = run("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], { env: { PATH: process.env.PATH, CACHE_TARGET: own } });
+      for (const path of locked) chmodSync(join(dir, path), 0o755);
+      const tops = [...new Set(Object.keys(files).map((p) => p.split("/")[0]))];
+      const left = Object.fromEntries(tops.map((p) => [p, existsSync(join(dir, p))]));
+      return { code: r.status, out: r.stdout + r.stderr, left, dir };
     } finally {
+      for (const path of locked) if (existsSync(join(dir, path))) chmodSync(join(dir, path), 0o755);
       rmSync(dir, { recursive: true, force: true });
     }
   }
+  const BIG = 2 * 1024 * 1024;
+  const SMALL = 4096;
+  const downloads = { "cargo/registry/crate": SMALL, "rustup/toolchain": SMALL, "npm/pkg": SMALL, "apt/pkg.deb": SMALL };
 
-  it.skipIf(!unix)("empties target/ over the cap and keeps Rust and the downloads (bash, Unix only)", () => {
-    const r = cap({ "target/debug/big": 2 * 1024 * 1024, "cargo/registry/crate": 4096, "rustup/toolchain": 4096, "npm/pkg": 4096 });
-    expect(r.code, r.out).toBe(0);
-    expect(r.out).toContain("Over 20 GB: target/ is emptied");
-    expect(r.left).toEqual({ target: false, "cargo/registry/crate": true, "rustup/toolchain": true, "npm/pkg": true });
+  it("names this runner's own target folder, /cache/target-<runner name>, in the cap", () => {
+    expect(envOf(named(CAP), "CACHE_TARGET")).toBe(OWN);
+    expect(capScript()).toContain('rm -rf "$CACHE_TARGET"');
   });
 
-  it.skipIf(!unix)("leaves target/ alone under the cap (bash, Unix only)", () => {
-    const r = cap({ "target/debug/small": 64 * 1024, "cargo/registry/crate": 4096 });
+  it.skipIf(!unix)("over 30 GB empties only this runner's own target folder, and keeps the other runners' folders, Rust and the downloads (bash, Unix only)", () => {
+    const r = cap({ "target-yotech-ci-2/debug/big": BIG, "target-yotech-ci/debug/a": SMALL, "target-yotech-ci-3/debug/b": SMALL, ...downloads });
     expect(r.code, r.out).toBe(0);
-    expect(r.out).not.toContain("Over 20 GB");
-    expect(r.out).toMatch(/The cache holds \d+ MB of its 20480 MB\./);
+    expect(r.out).toContain(`Over 30 GB: ${r.dir}/target-yotech-ci-2, this runner's own target folder, is emptied`);
+    expect(r.left).toEqual({ "target-yotech-ci-2": false, "target-yotech-ci": true, "target-yotech-ci-3": true, cargo: true, rustup: true, npm: true, apt: true });
   });
 
-  // ---- Round 2: the checkout's target/ is a link to /cache/target ----
+  it.skipIf(!unix)("never empties another runner's folder, also when that one takes the cache over 30 GB (bash, Unix only)", () => {
+    const r = cap({ "target-yotech-ci-2/debug/small": SMALL, "target-yotech-ci-3/debug/big": BIG, ...downloads });
+    expect(r.code, r.out).toBe(0);
+    expect(r.left["target-yotech-ci-3"]).toBe(true);
+    expect(r.left["target-yotech-ci-2"]).toBe(false);
+  });
+
+  it.skipIf(!unix)("still empties its own folder over 30 GB when du can't read another runner's folder (bash, Unix only)", () => {
+    // As non-root a folder without rights stands in for files another runner's build removes under du. Root reads it
+    // anyway; the cap must then do the same.
+    const r = cap({ "target-yotech-ci-2/debug/big": BIG, "target-yotech-ci/debug/a": SMALL, ...downloads }, { locked: ["target-yotech-ci/debug"] });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("Over 30 GB: ");
+    expect(r.left["target-yotech-ci-2"]).toBe(false);
+    expect(r.left["target-yotech-ci"]).toBe(true);
+  });
+
+  it.skipIf(!unix)("leaves every folder alone under the cap, and says the cap is for /cache as a whole (bash, Unix only)", () => {
+    const r = cap({ "target-yotech-ci-2/debug/small": 64 * 1024, "target-yotech-ci/debug/a": SMALL, ...downloads });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).not.toContain("Over 30 GB");
+    expect(r.out).toMatch(/The cache holds \d+ MB of its 30720 MB, for every runner together\./);
+    expect(Object.values(r.left).every(Boolean)).toBe(true);
+  });
+
+  it.skipIf(!unix)("removes the old shared /cache/target once nothing in it changed for an hour, also under the cap (bash, Unix only)", () => {
+    const r = cap({ "target/debug/deps/libold.rlib": SMALL, "target-yotech-ci-2/debug/small": SMALL, ...downloads }, { old: ["target/debug/deps/libold.rlib"] });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain(`The old shared ${r.dir}/target is gone: each runner builds in a folder of its own.`);
+    expect(r.left.target).toBe(false);
+    expect(r.left["target-yotech-ci-2"]).toBe(true);
+  });
+
+  it.skipIf(!unix)("keeps the old shared /cache/target while a run on the old ci.yml may still build in it (bash, Unix only)", () => {
+    const r = cap({ "target/debug/deps/libold.rlib": SMALL, "target/debug/deps/libnew.rlib": SMALL, ...downloads }, { old: ["target/debug/deps/libold.rlib"] });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).not.toContain("is gone");
+    expect(r.left.target).toBe(true);
+  });
+
+  // ---- Round 2: the checkout's target/ is a link to the build in /cache ----
+  // HT-163: to this runner's own folder, /cache/target-<runner name>, as three runners share /cache.
 
   const all = test.text.split(/\n(?= {6}- )/).filter((s) => /^ {6}- /.test(s));
   const at = (pred) => all.findIndex(pred);
   const LINK = "The checkout's target/ in the cache";
+  const TO_CI_STEP = "The tests' user owns the checkout and the cache";
   const link = () => all.find((s) => s.includes(`- name: ${LINK}\n`));
+  const codeOf = (s) => s.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
 
-  it("links the checkout's target/ to /cache/target on the runner only, after the checkout and before npm, cargo and the chown to ci", () => {
+  it("links the checkout's target/ to this runner's own folder, /cache/target-<runner name>, on the runner only, after the checkout and before npm, cargo and the chown to ci", () => {
     const step = link();
     expect(step, "the link step").toBeTruthy();
     expect(step).toMatch(/\n {8}if: steps\.run\.outputs\.test == 'true' && runner\.environment == 'self-hosted'\n/);
+    expect(envOf(step, "CACHE_TARGET")).toBe(OWN);
     const i = at((s) => s.includes(`- name: ${LINK}\n`));
     expect(i).toBeGreaterThan(at((s) => /- uses: actions\/checkout@/.test(s)));
-    expect(i).toBeLessThan(at((s) => s.includes("- name: The tests' user owns the checkout and the cache\n")));
+    expect(i).toBeLessThan(at((s) => s.includes(`- name: ${TO_CI_STEP}\n`)));
     for (const cmd of ["npm ci", "cargo build --workspace", "cargo test --workspace --no-fail-fast"]) {
       expect(i, cmd).toBeLessThan(at((s) => s.includes(`- run: \${{ env.AS_USER }} ${cmd}\n`)));
     }
     // No step before the link builds with cargo, so nothing lands in a target/ the link then removes.
-    expect(all.slice(0, i).filter((s) => /\bcargo (build|test)\b/.test(s.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n")))).toEqual([]);
-    // The cap and the clean-up still act on /cache/target, the link's target, and chown -R doesn't follow the link.
-    expect(named("Keep the cache at most 20 GB")).toContain("rm -rf /cache/target");
-    expect(test.text).toContain('run: chown -hR ci:ci "$GITHUB_WORKSPACE" "$HOME" /cache');
+    expect(all.slice(0, i).filter((s) => /\bcargo (build|test)\b/.test(codeOf(s)))).toEqual([]);
+    // The cap and the chown to ci act on the same folder, the link's target; chown -R doesn't follow the link.
+    expect(envOf(named(CAP), "CACHE_TARGET")).toBe(OWN);
+    const toCi = all.find((s) => s.includes(`- name: ${TO_CI_STEP}\n`));
+    expect(envOf(toCi, "CACHE_TARGET")).toBe(OWN);
+    expect(toCi).toContain(`run: ${TO_CI}\n`);
   });
 
-  // The link step's script, run with bash in a scratch git repository standing in for the checkout, with /cache in a
-  // folder here. It runs as each run would: once, again, and again after the next run's checkout cleans (git clean -ffdx).
-  it.skipIf(!unix)("builds land in /cache/target through the checkout's target/, and the next checkout's clean removes only the link (bash and git, Unix only)", () => {
+  it("makes and uses no shared /cache/target: only the cap names it, to remove the old one", () => {
+    const shared = all.filter((s) => /\/cache\/target(?![-\w])/.test(codeOf(s))).map((s) => s.match(/- (?:name|run|uses): (.*)/)[1]);
+    expect(shared).toEqual([CAP]);
+    expect(codeOf(test.text.slice(0, test.text.indexOf("\n    steps:\n")))).not.toMatch(/\/cache\/target(?![-\w])/);
+  });
+
+  // The link step's script, run with bash in scratch git repositories standing in for two runners' checkouts (on the
+  // runners both are /__w/hersir/hersir in their containers), with /cache in a folder here and the step's CACHE_TARGET
+  // for each runner. It runs as each run would: once, again, and again after the next run's checkout cleans
+  // (git clean -ffdx).
+  it.skipIf(!unix)("builds land in this runner's own folder through the checkout's target/, never in another runner's, and the next checkout's clean removes only the link (bash and git, Unix only)", () => {
     const body = (() => {
       const s = link();
       return s.slice(s.indexOf("run: |\n") + 7).split("\n").map((l) => l.slice(10)).join("\n");
     })();
-    expect(body).toContain('ln -s /cache/target "$GITHUB_WORKSPACE/target"');
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "ht144-link-")));
+    expect(body).toContain('ln -s "$CACHE_TARGET" "$GITHUB_WORKSPACE/target"');
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "ht163-link-")));
     try {
       const cache = join(dir, "cache");
-      const ws = join(dir, "ws");
       mkdirSync(cache);
-      mkdirSync(ws);
-      const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GITHUB_WORKSPACE: ws };
-      const git = (...args) => {
-        const r = run("git", ["-c", "user.name=QA", "-c", "user.email=qa@invalid", ...args], { cwd: ws, env });
-        expect(r.status, r.stderr).toBe(0);
-        return r.stdout;
+      const own = (runner) => envOf(link(), "CACHE_TARGET").replace("${{ runner.name }}", runner).replaceAll("/cache", cache);
+      const checkout = (name) => {
+        const ws = join(dir, name);
+        mkdirSync(ws);
+        const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GITHUB_WORKSPACE: ws };
+        const git = (...args) => {
+          const r = run("git", ["-c", "user.name=QA", "-c", "user.email=qa@invalid", ...args], { cwd: ws, env });
+          expect(r.status, r.stderr).toBe(0);
+          return r.stdout;
+        };
+        const step = (runner) => {
+          const r = run("bash", ["--noprofile", "--norc", "-c", body.replaceAll("/cache", cache)], { env: { ...env, CACHE_TARGET: own(runner) } });
+          expect(r.status, r.stdout + r.stderr).toBe(0);
+        };
+        git("init", "-q");
+        writeFileSync(join(ws, ".gitignore"), read(".gitignore"));
+        writeFileSync(join(ws, "Cargo.toml"), "[workspace]\n");
+        git("add", ".");
+        git("commit", "-qm", "the checkout");
+        return { ws, git, step };
       };
-      const step = () => {
-        const r = run("bash", ["--noprofile", "--norc", "-c", body.replaceAll("/cache", cache)], { env });
-        expect(r.status, r.stdout + r.stderr).toBe(0);
-      };
-      git("init", "-q");
-      writeFileSync(join(ws, ".gitignore"), read(".gitignore"));
-      writeFileSync(join(ws, "Cargo.toml"), "[workspace]\n");
-      git("add", ".");
-      git("commit", "-qm", "the checkout");
+      const { ws, git, step } = checkout("ws");
       // A target/ folder left in the checkout goes; the link takes its place.
       mkdirSync(join(ws, "target/debug"), { recursive: true });
       writeFileSync(join(ws, "target/debug/stale"), "old");
 
-      step();
+      step("yotech-ci");
       expect(lstatSync(join(ws, "target")).isSymbolicLink()).toBe(true);
-      expect(realpathSync(join(ws, "target"))).toBe(join(cache, "target"));
-      expect(existsSync(join(cache, "target/debug/stale"))).toBe(false);
-      // What cargo builds in the checkout's target/ is in the cache, where the tests find it.
+      expect(realpathSync(join(ws, "target"))).toBe(join(cache, "target-yotech-ci"));
+      expect(existsSync(join(cache, "target-yotech-ci/debug/stale"))).toBe(false);
+      // What cargo builds in the checkout's target/ is in this runner's folder, where the tests find it.
       mkdirSync(join(ws, "target/debug"), { recursive: true });
       writeFileSync(join(ws, "target/debug/hersir-mcp"), "the shim");
-      expect(readFileSync(join(cache, "target/debug/hersir-mcp"), "utf8")).toBe("the shim");
+      expect(readFileSync(join(cache, "target-yotech-ci/debug/hersir-mcp"), "utf8")).toBe("the shim");
       expect(git("status", "--porcelain")).toBe("");
 
+      // Another runner's checkout, at the same time: its build lands in its own folder and sees none of the first's.
+      const other = checkout("ws-2");
+      other.step("yotech-ci-2");
+      expect(realpathSync(join(other.ws, "target"))).toBe(join(cache, "target-yotech-ci-2"));
+      expect(existsSync(join(other.ws, "target/debug/hersir-mcp"))).toBe(false);
+      mkdirSync(join(other.ws, "target/debug"), { recursive: true });
+      writeFileSync(join(other.ws, "target/debug/hersir-mcp"), "main's shim");
+      expect(readFileSync(join(ws, "target/debug/hersir-mcp"), "utf8")).toBe("the shim");
+      expect(existsSync(join(cache, "target"))).toBe(false);
+
       // Again (a second step run in the same checkout): one link, one exclude line.
-      step();
+      step("yotech-ci");
       expect(readFileSync(join(ws, ".git/info/exclude"), "utf8").split("\n").filter((l) => l === "/target")).toEqual(["/target"]);
       expect(git("status", "--porcelain")).toBe("");
 
       // The next run's checkout cleans: only the link goes, the build stays in the cache.
       git("clean", "-ffdx");
       expect(lstatExists(join(ws, "target"))).toBe(false);
-      expect(readFileSync(join(cache, "target/debug/hersir-mcp"), "utf8")).toBe("the shim");
-      step();
+      expect(readFileSync(join(cache, "target-yotech-ci/debug/hersir-mcp"), "utf8")).toBe("the shim");
+      step("yotech-ci");
       expect(readFileSync(join(ws, "target/debug/hersir-mcp"), "utf8")).toBe("the shim");
 
-      // Over the cap the cache's target/ is emptied; the next run's step makes it again, so cargo has a folder.
-      rmSync(join(cache, "target"), { recursive: true, force: true });
+      // Over the cap this runner's folder is emptied; its next run's step makes it again, so cargo has a folder.
+      rmSync(join(cache, "target-yotech-ci"), { recursive: true, force: true });
       git("clean", "-ffdx");
-      step();
-      expect(lstatSync(join(cache, "target")).isDirectory()).toBe(true);
-      expect(realpathSync(join(ws, "target"))).toBe(join(cache, "target"));
+      step("yotech-ci");
+      expect(lstatSync(join(cache, "target-yotech-ci")).isDirectory()).toBe(true);
+      expect(realpathSync(join(ws, "target"))).toBe(join(cache, "target-yotech-ci"));
+      expect(readFileSync(join(cache, "target-yotech-ci-2/debug/hersir-mcp"), "utf8")).toBe("main's shim");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -826,6 +929,15 @@ describe("one run per branch, every action pinned, and the docs", () => {
     expect(doc).toContain("systemctl status actions.runner.Yotech-AI.yotech-ci.service");
     expect(doc).toContain("`runs-on` becomes `${{ needs.plan.outputs.main != '' && 'ubuntu-24.04' || matrix.os }}` again");
     for (const f of ["release-builds.yml", "deploy-web.yml", "install.yml", "one-line.yml"]) expect(doc).toContain(f);
+  });
+
+  it("docs/CI.md names the three runners, a target folder for each and why, and the 30 GB cap", () => {
+    const doc = read("docs/CI.md");
+    expect(doc).toContain("`yotech-ci`, `yotech-ci-2` and `yotech-ci-3`");
+    expect(doc).toContain("`target-<runner name>/`");
+    expect(doc).toContain("HT-163");
+    expect(doc).toContain("- **At most 30 GB:**");
+    expect(doc).not.toMatch(/\b20 GB\b/);
   });
 
   it("RELEASING.md links to it and AGENTS.md says it in its CI section", () => {
