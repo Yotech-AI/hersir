@@ -339,8 +339,12 @@ fn every_host_only_command_is_refused_with_its_sentence_before_its_arguments_are
     }
     assert!(dispatch::device_log(&h.st, MAC).unwrap().is_empty(), "a refusal isn't a write");
     // the terminal, the editor, what widens what agents may run, the updater, Hersir Cloud, Use from other devices
-    for cmd in ["terminal_open", "editor_write", "update_agent", "save_agent_cli_tools", "start_update", "cloud_sign_out", "remote_set", "host_pair"] {
+    for cmd in ["terminal_open", "editor_write", "update_agent", "save_agent_cli_tools", "start_update", "cloud_sign_out", "remote_set"] {
         assert!(dispatch::HOST_ONLY.contains(&cmd), "{cmd}");
+    }
+    // HT-176: pairing's commands are gone, from both lists
+    for cmd in ["remote_pair_start", "remote_pair_answer", "remote_pair_cancel", "remote_pair_request_answer", "host_pair"] {
+        assert!(!dispatch::HOST_ONLY.contains(&cmd) && !dispatch::ALLOWED.contains(&cmd), "{cmd}");
     }
 }
 
