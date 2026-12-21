@@ -34,6 +34,7 @@ mod ht127_one_item_test;
 mod ht108_codex_run_test;
 mod ht16_permission_prompt_test;
 mod ht162_save_changed_copies_test;
+mod ht168_scratch_test;
 mod ht61_steps_test;
 mod ht63_user_lines_test;
 mod ht19_own_setup_test;

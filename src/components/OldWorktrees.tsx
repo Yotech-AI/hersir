@@ -2,20 +2,20 @@ import { useEffect, useState } from "react";
 import { cancelWorktreeRemoval, listOldWorktrees, sccacheHint, startWorktreeRemoval, worktreeRemoval } from "../api";
 import type { OldWorktree, WorktreeRemoval } from "../types";
 import { formatBytes } from "../lib/format";
-import { REMOVE_NOTE, SCCACHE_HINT, byProject, overCapLine, progressLine, projectLine, rowFacts } from "../lib/worktrees";
+import { REMOVE_NOTE, SCCACHE_HINT, anywayLine, byProject, overCapLine, progressLine, projectLine, rowFacts, staysLine } from "../lib/worktrees";
 
 /** How many of a worktree's uncommitted files show under its row. */
 const SHOWN = 10;
 /** How often the page asks how far a removal got while it runs. */
 const POLL_MS = 1000;
 
-const changes = (n: number) => `${n} uncommitted ${n === 1 ? "change" : "changes"}`;
-
 /** Settings → Data (HT-116): every card's worktree by project, with the disk use per project and in total, and whether a
  *  project has more than `cap` (Worktrees per project). Remove asks first, then runs in the background: the progress shows
- *  here ("Removed 12 of 95 · 34 GB freed"), you can leave the page meanwhile, and it ends with a result per worktree. For
- *  a worktree with uncommitted changes or commits that aren't pushed it asks to Remove anyway, which puts the changes in
- *  git's stash first; the commits stay on its branch. HT-162: Stop, while it runs, ends it after the worktree it is on.
+ *  here ("Removed 12 of 95 · 34 GB freed"), you can leave the page meanwhile, and it ends with a result per worktree.
+ *  HT-168: a row lists the files that keep its worktree (agents' scratch files and mode changes don't). For one with such
+ *  files and every commit pushed, Remove asks to Remove anyway, naming the files, which go into git's stash first; one
+ *  with commits that aren't pushed says it stays, with no Remove anyway. HT-162: Stop, while it runs, ends it after the
+ *  worktree it is on.
  *  HT-166: above the list, a line to install sccache when a project has Rust code and sccache is missing. */
 export function OldWorktrees({ cap }: { cap?: number } = {}) {
   const [list, setList] = useState<OldWorktree[] | null>(null);
@@ -23,7 +23,8 @@ export function OldWorktrees({ cap }: { cap?: number } = {}) {
   const [msg, setMsg] = useState<string | null>(null);
   /** The cards whose worktrees wait for your confirmation. */
   const [asking, setAsking] = useState<string[] | null>(null);
-  /** The card whose worktree with uncommitted changes (or unpushed commits) waits for Remove anyway. */
+  /** The card whose worktree with uncommitted changes waits for Remove anyway, or (HT-168) with unpushed commits says
+   *  why it stays. */
   const [anyway, setAnyway] = useState<string | null>(null);
   /** The removal running now, or the last one that ended since Hersir started. */
   const [job, setJob] = useState<WorktreeRemoval | null>(null);
@@ -118,11 +119,14 @@ export function OldWorktrees({ cap }: { cap?: number } = {}) {
           )}
         </div>
       )}
-      {anywayFor ? (
+      {anywayFor && (anywayFor.unpushed ?? 0) > 0 ? (
+        <div className="ow-confirm" role="alertdialog" aria-label="A worktree that stays">
+          <span>{staysLine(anywayFor)}</span>
+          <span className="ow-actions"><button className="btn ghost sm" onClick={() => setAnyway(null)}>OK</button></span>
+        </div>
+      ) : anywayFor ? (
         <div className="ow-confirm" role="alertdialog" aria-label="Remove a worktree with work only here">
-          <span>{anywayFor.identifier} has {[anywayFor.uncommitted > 0 ? changes(anywayFor.uncommitted) : null,
-            (anywayFor.unpushed ?? 0) > 0 ? (anywayFor.unpushed === 1 ? "1 commit that isn't pushed" : `${anywayFor.unpushed} commits that aren't pushed`) : null]
-            .filter(Boolean).join(" and ")}. Remove it anyway? Hersir puts uncommitted changes in git's stash first, and commits stay on its branch, so nothing is lost.</span>
+          <span>{anywayLine(anywayFor)}</span>
           <span className="ow-actions"><button className="btn ghost sm" onClick={() => setAnyway(null)}>Keep</button>
             <button className="btn danger sm" disabled={running} onClick={() => remove([anywayFor.taskId], true)}>Remove anyway</button></span>
         </div>
