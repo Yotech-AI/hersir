@@ -4,12 +4,15 @@
 // once: `workspaces-changed` reads the workspaces, the shared projects and the workspaces' projects again, `outbox-changed`
 // brings the outbox, `claims-changed` reads that card's claim again, `rows-changed` on actors reads the members again.
 // Nothing is read while TEAMS_ON is off, and on app.hersir.dev (the web board has its own, src/web/teams/cloud.ts).
+//
+// HT-171: the notices of HT-134's TC06 and TC07, kept until you close them: you were removed from a workspace
+// (`workspace-removed`), or your role in one became Viewer (seen as the workspaces are read again).
 import { useEffect, useMemo, useState } from "react";
 import {
-  cardClaim, listTasks, members as readMembers, youId as readYouId, onClaimsChanged, onOutboxChanged, onRowsChanged, onWorkspacesChanged, outbox, sharedProjects,
-  workspaceProjects, workspaces,
+  cardClaim, listTasks, members as readMembers, youId as readYouId, onClaimsChanged, onOutboxChanged, onRowsChanged, onWorkspaceRemoved, onWorkspacesChanged,
+  outbox, sharedProjects, workspaceProjects, workspaces,
 } from "../api";
-import type { CardClaim, OutboxItem, SharedProject, Task, Workspace, WorkspaceMember, WorkspaceProject } from "../types";
+import type { CardClaim, OutboxEntry, SharedProject, Task, Workspace, WorkspaceMember, WorkspaceProject } from "../types";
 import type { TeamTag } from "../components/Board";
 import { mayWrite, takenTag, TEAMS_ON } from "./teams";
 import { useData } from "./useData";
@@ -18,11 +21,14 @@ import { isWebApp } from "./webApp";
 /** Signed out, Hersir Cloud out of reach, or fine. */
 export type CloudState = "ok" | "signed_out" | "offline";
 
+/** HT-171: a notice Hersir tells you once (TC06: removed; TC07: you're a viewer now), until you close it. */
+export type TeamsNotice = { id: string; kind: "removed" | "viewer"; workspace: string; workspaceId: string | null };
+
 type State = {
   /** null until first read. */
   workspaces: Workspace[] | null;
   shared: SharedProject[];
-  outbox: OutboxItem[];
+  outbox: OutboxEntry[];
   cloud: CloudState;
   error: string | null;
   members: Map<string, WorkspaceMember[]>;
@@ -31,9 +37,13 @@ type State = {
   claims: Map<string, CardClaim | null>;
   /** You on this computer (`youId`), for a card assigned to you here before its change went up. */
   you: string | null;
+  /** HT-171: what Hersir tells you once, oldest first. */
+  notices: TeamsNotice[];
 };
 
-let state: State = { workspaces: null, shared: [], outbox: [], cloud: "ok", error: null, members: new Map(), projects: new Map(), claims: new Map(), you: null };
+let state: State = { workspaces: null, shared: [], outbox: [], cloud: "ok", error: null, members: new Map(), projects: new Map(), claims: new Map(), you: null,
+  notices: [] };
+let noticeSeq = 0;
 const listeners = new Set<() => void>();
 let started = false;
 let version = 0;
@@ -43,9 +53,24 @@ const set = (next: Partial<State>) => { state = { ...state, ...next }; version++
 /** Whether Teams shows here at all: the switch is on and this is the desktop. */
 export const teamsHere = () => TEAMS_ON && !isWebApp();
 
+/** HT-171: a notice once; the same one again isn't added while it shows. */
+function tell(kind: TeamsNotice["kind"], workspace: string, workspaceId: string | null) {
+  if (state.notices.some((n) => n.kind === kind && n.workspace === workspace)) return;
+  set({ notices: [...state.notices, { id: `n${++noticeSeq}`, kind, workspace, workspaceId }] });
+}
+/** Closes a notice (its OK, or its button). */
+export function dismissNotice(id: string) {
+  if (state.notices.some((n) => n.id === id)) set({ notices: state.notices.filter((n) => n.id !== id) });
+}
+
 function readWorkspaces() {
   quiet(() => workspaces().then((w) => {
     const list = w ?? [];
+    // HT-171 (TC07): a role that wrote and now only reads
+    for (const x of list) {
+      const was = state.workspaces?.find((y) => y.id === x.id);
+      if (was && mayWrite(was.role) && x.role === "viewer") tell("viewer", x.name, x.id);
+    }
     set({ workspaces: list, cloud: "ok", error: null });
     // the open workspaces' members and projects
     for (const x of list.filter((x) => x.openHere)) { readMembersOf(x.id); readProjectsOf(x.id); }
@@ -76,6 +101,8 @@ function start() {
   readWorkspaces();
   readOutbox();
   quiet(() => onWorkspacesChanged(readWorkspaces));
+  // HT-171 (TC06): you were removed from a workspace
+  quiet(() => onWorkspaceRemoved((name) => { if (name) tell("removed", name, null); }));
   quiet(() => onOutboxChanged((items) => set({ outbox: items })));
   quiet(() => onClaimsChanged((taskId) => {
     if (taskId) { if (state.claims.has(taskId)) readClaim(taskId); return; }
@@ -130,6 +157,13 @@ export function useSharedOf(projectId: string | null | undefined): SharedOf | nu
     const w = p && t.workspaces?.find((x) => x.id === p.workspaceId);
     return p && w ? { workspace: w, mode: p.mode } : null;
   }, [t, projectId]);
+}
+
+/** HT-171: the changes of this card Hersir Cloud or the secret check refused, oldest first (TC02's deleted card, TC05's
+ *  comment that looks like a secret): empty with TEAMS_ON off. */
+export function useCardRefusals(taskId: string | null | undefined): OutboxEntry[] {
+  const t = useTeams();
+  return useMemo(() => (teamsHere() && taskId ? t.outbox.filter((i) => i.refused !== null && i.taskId === taskId) : []), [t.outbox, taskId]);
 }
 
 /** The workspace's members (null while they're read). */

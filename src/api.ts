@@ -556,16 +556,17 @@ export const shareProject = (projectId: string, workspaceId: string) => invoke<v
 export const unshareProject = (projectId: string) => invoke<void>("unshare_project", { projectId });
 export const sharedProjects = () => invoke<T.SharedProject[]>("shared_projects");
 /** What hasn't gone to Hersir Cloud: changes waiting, and refused ones with why. */
-export const outbox = () => invoke<T.OutboxItem[]>("outbox");
+export const outbox = () => invoke<T.OutboxEntry[]>("outbox");
 /** Try again: a refused change waits to be sent again. */
 export const outboxRetry = (id: string) => invoke<void>("outbox_retry", { id });
 /** Drop: a refused change is never sent; the row stays as it is here. */
 export const outboxDrop = (id: string) => invoke<void>("outbox_drop", { id });
 /** HT-139: opens a workspace's shared project on this computer, as a copy: `folder` is your clone of its repository,
  *  `columns` the agents that work each of its columns (column id → agent ids). Refused while a project here has its key
- *  (HOST_ONLY: it downloads data to this computer). */
-export const openSharedProject = (workspaceId: string, projectId: string, folder: string, columns: Record<string, string[]>) =>
-  invoke<void>("open_shared_project", { workspaceId, projectId, folder, columns });
+ *  (HOST_ONLY: it downloads data to this computer). HT-171: `auto`, the column ids whose agents start its cards by
+ *  themselves here (Starts cards by itself); refused for a column that takes no agents, has none picked or no next column. */
+export const openSharedProject = (workspaceId: string, projectId: string, folder: string, columns: Record<string, string[]>, auto: string[] = []) =>
+  invoke<void>("open_shared_project", { workspaceId, projectId, folder, columns, auto });
 /** HT-139: the workspace's members, each a person actor here (`actorId` is the member id on every copy); `isYou` marks yours. */
 export const members = (workspaceId: string) => invoke<T.WorkspaceMember[]>("members", { workspaceId });
 /** HT-140: Take: this computer claims the shared card on Hersir Cloud, and its agents may run it; only the computer that took
@@ -580,15 +581,21 @@ export const workspaceProjects = (workspaceId: string) => invoke<T.WorkspaceProj
 /** HT-142: the shared card's description or acceptance criteria that Hersir Cloud refused because someone changed it
  *  meanwhile, with your text (Use mine, Keep theirs); null when there is none. */
 export const cardConflict = (taskId: string) => invoke<T.CardConflict | null>("card_conflict", { taskId });
+/** HT-171: a shared card's run summaries, newest first: a teammate's run comes from Hersir Cloud's rows (ALLOWED: it only
+ *  reads). */
+export const cardRunSummaries = (taskId: string) => invoke<T.RunSummary[]>("card_run_summaries", { taskId });
 /** The workspaces, one opened or closed here, a share or a role changed: ask `workspaces` and `sharedProjects` again. */
 export const onWorkspacesChanged = (cb: () => void): Promise<UnlistenFn> => listen<null>("workspaces-changed", () => cb());
 /** The outbox changed: its items. */
-export const onOutboxChanged = (cb: (items: T.OutboxItem[]) => void): Promise<UnlistenFn> =>
-  listen<T.OutboxItem[]>("outbox-changed", (m) => cb(m.payload));
+export const onOutboxChanged = (cb: (items: T.OutboxEntry[]) => void): Promise<UnlistenFn> =>
+  listen<T.OutboxEntry[]>("outbox-changed", (m) => cb(m.payload));
 /** HT-140: a shared card was taken or released, or its claim changed (here or on another computer): the card's id, null for
  *  several. Ask `cardClaim` again. */
 export const onClaimsChanged = (cb: (taskId: string | null) => void): Promise<UnlistenFn> =>
   listen<string | null>("claims-changed", (m) => cb(m.payload));
+/** HT-171: you were removed from a workspace: its name (TC06, "You were removed from Yotech"). */
+export const onWorkspaceRemoved = (cb: (name: string) => void): Promise<UnlistenFn> =>
+  listen<{ name: string }>("workspace-removed", (m) => cb(m.payload?.name ?? ""));
 
 // ---- Hersir on your other computers (GA-328; research 5.8, Hersir's commands for the remote screens) ----
 // On a host: Use from other devices, its devices and pairing. On a device: the hosts in the rail, the window's workspace
