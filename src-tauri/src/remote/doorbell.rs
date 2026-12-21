@@ -5,7 +5,8 @@
 //! minute); meanwhile every other device counts as offline. HT-176: each time it connects, the account's devices are read
 //! (`account::refresh`) before the sessions' channels and presence are joined, and again on `device.added` and
 //! `device.removed`: the server's events are hints that a connection that was away misses. A computer signed out
-//! meanwhile (its token ran out: a 401) leaves Reverb within a second, so it isn't left listed as online.
+//! meanwhile (its token ran out: a 401) leaves Reverb within a second, so it isn't left listed as online; one removed from
+//! the account is signed out when it connects again and Hersir Cloud refuses its account's channel with a 401.
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -203,20 +204,25 @@ fn join(st: &AppState, sock: &mut Socket, channel: &str) -> Result<(), CloudErro
     sock.subscribe(channel, Some(&auth))
 }
 
+/// A refusal of one of the account's channels as the reason the connection ends. A 401 (this computer was removed from
+/// the account, or its token ran out) signs it out first (`cloud::refused`), so the doorbell waits for a sign-in instead
+/// of joining again and again.
+fn refused(st: &AppState, e: CloudError) -> String {
+    match e {
+        e @ (CloudError::SignedOut(_) | CloudError::Removed(_)) => crate::cloud::refused(st, e),
+        e => e.to_string(),
+    }
+}
+
 /// One connection, until it drops or the doorbell stops.
 fn connected(st: &AppState, account: &str, sock: &mut Socket, stop: &AtomicBool) -> Result<(), String> {
     let me = st.db.device_id().to_string();
-    // signing in sets the switch off on Hersir Cloud: it hears this computer's again
-    if is_on(st)
-        && let Ok(s) = crate::cloud::signed(st)
-        && let Err(e) = s.api.update_device(&gizai_cloud_client::api::DeviceChanges { remote_on: Some(true), ..Default::default() })
-    {
-        eprintln!("hersir: telling Hersir Cloud that Use from other devices is on failed: {e}");
-    }
     let presence = format!("presence-account.{account}");
-    join(st, sock, &format!("private-account.{account}")).map_err(|e| e.to_string())?;
+    join(st, sock, &format!("private-account.{account}")).map_err(|e| refused(st, e))?;
     // HT-176: the account's devices as Hersir Cloud has them now (a device.added sent while this connection was away is
-    // lost), before their channels are joined
+    // lost), before their channels are joined. The same read tells Hersir Cloud this computer's switch when its list
+    // differs (signing in sets it off there; `cloud::tell_device`), before presence shows it to the others; a connect
+    // with nothing changed sends no PUT (GA-386).
     reconcile(st);
     // a host's sessions' channels before presence, so a device that sees it come finds it listening
     if is_on(st) {
@@ -229,7 +235,7 @@ fn connected(st: &AppState, account: &str, sock: &mut Socket, stop: &AtomicBool)
         // the ones reconcile asked to join were just joined
         lock(&st.remote.live).outbox.retain(|o| !matches!(o, Out::Subscribe(c) if now_joined.contains(c)));
     }
-    join(st, sock, &presence).map_err(|e| e.to_string())?;
+    join(st, sock, &presence).map_err(|e| refused(st, e))?;
     // HT-136: the channels of the workspaces open here (a refusal: removed from it meanwhile, which the sender finds)
     for w in gizai_core::cloud_share::open_workspaces(&st.db).unwrap_or_default() {
         if let Err(e) = join(st, sock, &workspace_channel(&w.id)) {
@@ -267,7 +273,7 @@ fn connected(st: &AppState, account: &str, sock: &mut Socket, stop: &AtomicBool)
                 Out::Frame { channel, frame } => held.push((channel, frame)),
                 Out::Presence => {
                     sock.unsubscribe(&presence).map_err(|e| e.to_string())?;
-                    join(st, sock, &presence).map_err(|e| e.to_string())?;
+                    join(st, sock, &presence).map_err(|e| refused(st, e))?;
                 }
                 Out::Workspace(ch, true) => {
                     if joined.remove(&ch) {
@@ -359,7 +365,10 @@ fn event(st: &AppState, me: &str, account: &str, sock: &mut Socket, e: Event, jo
                 {
                     let mut live = lock(&st.remote.live);
                     live.offline_since.remove(&id);
-                    live.online.insert(id, member(&info));
+                    // a host that had left (it quit, or signed out and in again) is back: no pause after its bye
+                    if live.online.insert(id.clone(), member(&info)).is_none() {
+                        noise::came_back(&mut live, &id);
+                    }
                 }
                 // HT-176: a device of the account this computer doesn't know yet (its device.added was lost)
                 if new {
@@ -450,8 +459,8 @@ fn member(info: &Value) -> Member {
 
 /// Reads the account's devices again (`account::refresh`, HT-176): a device gone from the account is removed here and its
 /// session ended, a new one is trusted, the computers take their names (GA-386), and Hersir Cloud hears this computer's
-/// name and version when either differs from what it has (`cloud::tell_device`). This runs each time the doorbell
-/// connects, every 5 minutes, and on Check again; a test calls it for the 5 minutes' one.
+/// name and version, and its switch, when they differ from what it has (`cloud::tell_device`). This runs each time the
+/// doorbell connects, every 5 minutes, and on Check again; a test calls it for the 5 minutes' one.
 pub fn reconcile(st: &AppState) {
     account::refresh(st);
 }

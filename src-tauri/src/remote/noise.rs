@@ -390,6 +390,15 @@ pub(crate) fn connect(st: &AppState, host_id: &str, force: bool) {
     doorbell::send(&mut live, &channel, vec![first]);
 }
 
+/// A host joined presence after it had left it (it quit and started again, or signed out and in again): the pause after
+/// its `bye` (`quit`: 60 seconds) or a failure is over, so `presence_moved` starts a session with it at once. A host that
+/// is still there keeps its pause (*Disconnect*).
+pub(crate) fn came_back(live: &mut super::Live, host_id: &str) {
+    if let Some(ds) = live.device_sessions.get_mut(host_id) {
+        ds.retry_at = None;
+    }
+}
+
 /// Presence moved, the account's devices changed or a mark went: every host that is online with its switch on gets a
 /// session.
 pub(crate) fn presence_moved(st: &AppState) {

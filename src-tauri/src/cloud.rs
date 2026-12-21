@@ -927,28 +927,41 @@ pub fn set_name(st: &AppState, name: &str) -> Result<CloudStatus, String> {
 
 /// Tells Hersir Cloud this computer's name and version (`PUT /devices/me` with both) when either differs from what it
 /// has: this computer's entry in `devices` (`GET /devices`) when that was read, else what Hersir Cloud last took
-/// (`cloud_device_sent`). Nothing is sent when nothing differs. At start (`tell_at_start`) and on each reconcile of
-/// Remote (`remote::doorbell::reconcile`: when it connects, every 5 minutes and on Check again), so a new version after an
-/// update, and a name Hersir Cloud couldn't hear when it was saved, reach it.
+/// (`cloud_device_sent`). HT-176: *Use from other devices* (`remote_on`) goes along when the entry's differs from this
+/// computer's switch (signing in sets it off on Hersir Cloud; a switch turned off while Hersir Cloud couldn't be reached),
+/// and with a name and version sent at start, when the entry wasn't read. Nothing is sent when nothing differs. At start
+/// (`tell_at_start`) and on each reconcile of Remote (`remote::doorbell::reconcile`: when it connects, every 5 minutes and
+/// on Check again), so a new version after an update, and a name Hersir Cloud couldn't hear when it was saved, reach it.
 pub(crate) fn tell_device(st: &AppState, api: &Api, account: &str, devices: Option<&[Device]>) {
     let server = st.cloud.config().server;
     let me = st.db.device_id().to_ascii_lowercase();
     let now = DeviceSent { account: account.to_string(), server, name: computer_name(st), app_version: env!("CARGO_PKG_VERSION").to_string() };
-    let theirs = match devices {
+    let on = crate::remote::is_on(st);
+    // what Hersir Cloud has: name and version, and its switch when the entry was read
+    let (theirs, their_on) = match devices {
         Some(all) => match all.iter().find(|d| d.this || d.id.eq_ignore_ascii_case(&me)) {
-            Some(d) => Some((d.name.clone(), d.app_version.clone())),
+            Some(d) => (Some((d.name.clone(), d.app_version.clone())), Some(d.remote_on)),
             // signed out or removed meanwhile: its next call says so
             None => return,
         },
-        None => device_sent(st).filter(|d| d.account == now.account && d.server == now.server).map(|d| (d.name, d.app_version)),
+        None => (device_sent(st).filter(|d| d.account == now.account && d.server == now.server).map(|d| (d.name, d.app_version)), None),
     };
-    if theirs.as_ref().is_some_and(|(name, version)| *name == now.name && *version == now.app_version) {
+    let named = theirs.as_ref().is_some_and(|(name, version)| *name == now.name && *version == now.app_version);
+    let switched = their_on.is_none_or(|o| o == on);
+    if named && switched {
         if devices.is_some() && device_sent(st).as_ref() != Some(&now) {
             set_device_sent(st, &now);
         }
         return;
     }
-    let change = DeviceChanges { name: Some(now.name.clone()), app_version: Some(now.app_version.clone()), ..Default::default() };
+    let mut change = DeviceChanges::default();
+    if !named {
+        change.name = Some(now.name.clone());
+        change.app_version = Some(now.app_version.clone());
+    }
+    if their_on != Some(on) {
+        change.remote_on = Some(on);
+    }
     match api.update_device(&change) {
         Ok(_) => set_device_sent(st, &now),
         Err(e @ (CloudError::SignedOut(_) | CloudError::Removed(_))) => {
