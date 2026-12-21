@@ -828,7 +828,8 @@ export type RemoteStatus = { on: boolean; keepAwake: boolean; signedIn: boolean;
   devices: RemoteDevice[];                       // the account's other devices, not removed
   problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string } };
 export type RemoteAction = { at: number; cmd: string; target: string | null };
-export type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed";
+// HT-178: `signed_out`, on app.hersir.dev only: a computer the account lists as signed out or removed
+export type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed" | "signed_out";
 export type HostProject = { id: string; key: string; name: string; color: string | null; repoUrl: string | null };
 // `inbox`: how many things wait for you on that computer (HT-13: its waiting(); the field keeps its old name, which other
 // computers send)

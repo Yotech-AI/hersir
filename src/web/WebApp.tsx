@@ -26,7 +26,9 @@
 // and card page; Hersir Cloud's rows answer their reads (teams/cloud.ts). Only with TEAMS_ON.
 //
 // At 600px and wider the desktop's layout stays, with ☰ and the computer chip in its side tools: ☰ opens the same side menu,
-// the chip Switch computer. GA-400: Settings (#/settings, S6 and S7: notifications and this phone). HT-154: N1, Settings →
+// the chip Switch computer. HT-178: signed in means connected: Switch computer lists every computer of the account and is
+// only a switcher (the account's list is read again as it opens), and the side menu has every computer's projects
+// together, each with its computer's label (Projects.tsx). GA-400: Settings (#/settings, S6 and S7: notifications and this phone). HT-154: N1, Settings →
 // Notifications (#/settings/notifications, with Back to Settings): the switches per kind the computer the chip shows has
 // for this phone.
 //
@@ -56,6 +58,7 @@ import { usePhoneLayout, useVisualViewport } from "../components/phone/usePhone"
 import { useKeptChat } from "../components/phone/outbox";
 import type { WaitsFor } from "../components/chat/ChatThread";
 import { AsleepBand, HostChip, NoConnection, OfflineBand, SwitchComputer } from "./screens";
+import { AllProjects } from "./Projects";
 import { Icon } from "./Icon";
 import { NotificationKinds, WebSettings, type SettingsModel } from "./WebSettings";
 import type { WebDevice } from "./device";
@@ -77,11 +80,12 @@ export function OnComputer() {
   );
 }
 
-/** `retry`: new sessions with the computers. `note`: a sentence for the web app's banner (a file that couldn't go up, a
- *  computer that removed this phone), and its way to close. `online`: whether the phone has network. `onPair`: S3.
- *  `settings`: what Settings works with (GA-400); without it #/settings is a place for a computer. */
-export function WebApp({ retry, note, closeNote, online = true, onPair = () => {}, settings = null, device = null }: {
-  retry: () => Promise<void>; note: string | null; closeNote: () => void; online?: boolean; onPair?: () => void; settings?: SettingsModel | null;
+/** `retry`: new sessions with the computers. `refresh` (HT-178): the account's computers read again (Switch computer
+ *  opens). `note`: a sentence for the web app's banner (a file that couldn't go up, an old pairing link), and its way to
+ *  close. `online`: whether the phone has network. `settings`: what Settings works with (GA-400); without it #/settings
+ *  is a place for a computer. */
+export function WebApp({ retry, refresh = () => {}, note, closeNote, online = true, settings = null, device = null }: {
+  retry: () => Promise<void>; refresh?: () => void; note: string | null; closeNote: () => void; online?: boolean; settings?: SettingsModel | null;
   /** HT-137: the signed-in device, for the account's and the workspaces' calls to Hersir Cloud. */
   device?: WebDevice | null;
 }) {
@@ -124,6 +128,16 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
     && (!online || asleep || shown.state === "connecting");
   const waitsFor: WaitsFor | null = !keepChat ? null : !online ? "connection" : "computer";
   const closeSheet = () => setSheet(null);
+  // HT-178: Switch computer shows each computer as the account has it now
+  const openComputers = () => { refresh(); setSheet("computers"); };
+  // HT-178: a project of any computer: that computer, then its board on a phone (its chat at 600px and wider, where the
+  // board opens on the computer)
+  const openProject = (hostId: string, projectId: string) => {
+    closeSheet();
+    if (hostId !== ws.selected) void select(hostId);
+    location.hash = phone ? `#/board/project/${encodeURIComponent(projectId)}` : "#/chat";
+  };
+  const projectsMenu = <AllProjects hosts={ws.hosts} onPick={openProject} />;
   const banner = note && (
     <div className="error-banner" role="alert"><span>{note}</span>
       <button type="button" className="btn ghost sm icon-only" aria-label="Close" title="Close" onClick={closeNote}><Icon icon={X} /></button></div>
@@ -136,9 +150,9 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
   const sheets = (
     <>
       {sheet === "menu" && <SideMenu you={settings ? settings.account ?? settings.phone : null} ask={ask} inSettings={inSettings} onClose={closeSheet}
-        extra={teamsMenu} />}
+        extra={<>{teamsMenu}{projectsMenu}</>} />}
       {sheet === "computers" && (
-        <SwitchComputer hosts={ws.hosts} selected={ws.selected} onPair={onPair} onClose={closeSheet}
+        <SwitchComputer hosts={ws.hosts} selected={ws.selected} onClose={closeSheet}
           onPick={(id) => { if (away) location.hash = "#/chat"; if (id !== ws.selected) void select(id); }}
           workspaces={TEAMS_ON && device ? switcherWorkspaces(teams.list ?? [], wsPlace?.id ?? null, () => setMaking(true)) : null} />
       )}
@@ -150,7 +164,7 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
     ? <NotificationKinds key={shown.id} kinds={settings.kinds} host={shown.name} hostId={shown.id} /> : null;
   const settingsPage = inSettings && settings && (kindsPage
     || <>{device && <AccountRows />}<WebSettings model={settings} hosts={ws.hosts.map((h) => h.name)} host={shown?.name ?? null} /></>);
-  const accountModel = device && { d: device, phone, hosts: ws.hosts.map((h) => h.name), pair: onPair };
+  const accountModel = device && { d: device, phone, hosts: ws.hosts.map((h) => h.name) };
   /** A workspace's page, or why it can't show. */
   const wsInside = wsPlace && device && (currentWs ? <WorkspacePage key={`${currentWs.id}:${wsPlace.place}`} d={device} w={currentWs} place={wsPlace.place} item={wsPlace.item} />
     : <div className="content host-only" role="status"><p>{teams.list === null ? (teams.error ?? "Reading your workspaces…")
@@ -158,7 +172,7 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
   const wsTitle = wsPlace && currentWs ? placesOf(currentWs).find((p) => p.place === wsPlace.place)?.label ?? currentWs.name : "Workspace";
   if (phone) {
     const menu = <MenuButton open={sheet === "menu"} onOpen={() => setSheet("menu")} />;
-    const computer = shown && <ComputerTitle name={shown.name} open={sheet === "computers"} onOpen={() => setSheet("computers")} asleep={asleep} />;
+    const computer = shown && <ComputerTitle name={shown.name} open={sheet === "computers"} onOpen={openComputers} asleep={asleep} />;
     // the place this address is; a new session asks the computer what waits anew
     const place: Place | null = placeOf(route);
     const places = (p: Place) => <PlacesBar key={session} place={p} ask={ask} />;
@@ -169,7 +183,7 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
     );
     // the chat, the same element in each branch that draws it, so it keeps its list, its place and its draft
     const notice = !keepChat || !shown ? null : !online ? <OfflineBand />
-      : asleep ? <AsleepBand host={shown.name} since={shown.offlineSince ?? null} onSwitch={() => setSheet("computers")} /> : null;
+      : asleep ? <AsleepBand host={shown.name} since={shown.offlineSince ?? null} onSwitch={openComputers} /> : null;
     const theChat = shown && (
       <DrawerHost key={chatKey}>
         <PhoneChat id={route.id} item={route.item} at={route.at} archive={route.page === "chats"} menu={menu} computer={computer} places={places("chat")}
@@ -190,27 +204,27 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
           : keepChat ? theChat
           : !online ? (place ? atPlace(place, noConnection) : <><PhoneTopBar left={<BackButton to={route.page === "waiting" ? { page: "waiting" } : undefined} />}
             title={route.page === "chats" ? "Earlier chats" : ""} /><div className="phone-island">{noConnection}</div></>)
-          : place === "waiting" ? atPlace("waiting", cut && shown ? <HostOffline host={shown} onAddComputer={onPair} bar={false} /> : <WaitingList key={session} ask={ask} host={shown?.name ?? null} />)
+          : place === "waiting" ? atPlace("waiting", cut && shown ? <HostOffline host={shown} bar={false} /> : <WaitingList key={session} ask={ask} host={shown?.name ?? null} />)
           // HT-152 (W2): one thing open under Waiting for you, one level down
           : route.page === "waiting" && route.item ? (cut && shown
-            ? <><PhoneTopBar left={<BackButton to={{ page: "waiting" }} />} title={shown.name} /><div className="phone-island"><HostOffline host={shown} onAddComputer={onPair} bar={false} /></div></>
+            ? <><PhoneTopBar left={<BackButton to={{ page: "waiting" }} />} title={shown.name} /><div className="phone-island"><HostOffline host={shown} bar={false} /></div></>
             : <WaitingItem key={`${session}:${route.item}`} id={route.item} ask={ask} />)
           // HT-153 (B1): the board, read-only, with its own top bar (the project picker)
-          : place === "board" ? (cut && shown ? atPlace("board", <HostOffline host={shown} onAddComputer={onPair} bar={false} />)
+          : place === "board" ? (cut && shown ? atPlace("board", <HostOffline host={shown} bar={false} />)
             : <PhoneBoard project={route.project} ask={ask} host={shown?.name ?? null} menu={menu} places={places("board")} />)
           : route.page === "task" && route.id && !route.view && shown ? (cut && !band
-            ? <><PhoneTopBar left={<BackButton />} title={shown.name} /><div className="phone-island"><HostOffline host={shown} onAddComputer={onPair} bar={false} /></div></>
+            ? <><PhoneTopBar left={<BackButton />} title={shown.name} /><div className="phone-island"><HostOffline host={shown} bar={false} /></div></>
             : <PhoneCardPage key={route.id} id={route.id} />)
           : !chat ? <PhoneOnComputer route={route} host={shown?.name ?? null} />
-          : cut && shown && !band ? (place === "chat" ? atPlace("chat", <HostOffline host={shown} onAddComputer={onPair} bar={false} />)
-            : <><PhoneTopBar left={<BackButton />} title={shown.name} /><div className="phone-island"><HostOffline host={shown} onAddComputer={onPair} bar={false} /></div></>)
+          : cut && shown && !band ? (place === "chat" ? atPlace("chat", <HostOffline host={shown} bar={false} />)
+            : <><PhoneTopBar left={<BackButton />} title={shown.name} /><div className="phone-island"><HostOffline host={shown} bar={false} /></div></>)
           : theChat || null}
         {sheets}
       </div>
     );
   }
   if (wsPlace) {
-    const chip = <WsChip w={currentWs} open={sheet === "computers"} onOpen={() => setSheet("computers")} />;
+    const chip = <WsChip w={currentWs} open={sheet === "computers"} onOpen={openComputers} />;
     return (
       <div className={`app web-app${currentWs ? "" : " side-closed"}`}>
         {currentWs && <WorkspaceSide w={currentWs} place={wsPlace.place} item={wsPlace.item} switcher={chip} />}
@@ -222,7 +236,7 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
   }
   if (accountPlace && accountModel) {
     const top = <><MenuButton open={sheet === "menu"} onOpen={() => setSheet("menu")} />
-      {shown && <HostChip host={online ? shown : { ...shown, state: "offline" }} onOpen={() => setSheet("computers")} />}</>;
+      {shown && <HostChip host={online ? shown : { ...shown, state: "offline" }} onOpen={openComputers} />}</>;
     return (
       <div className="app web-app">
         <AccountSide tab={accountPlace.tab} top={top} />
@@ -238,7 +252,7 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
     <div className="app side-closed web-app" style={{ "--side-tools": "88px" } as CSSProperties}>
       <div className="side-tools web-side-tools">
         <MenuButton open={sheet === "menu"} onOpen={() => setSheet("menu")} />
-        {shown && <HostChip host={online ? shown : { ...shown, state: "offline" }} onOpen={() => setSheet("computers")} />}
+        {shown && <HostChip host={online ? shown : { ...shown, state: "offline" }} onOpen={openComputers} />}
       </div>
       <main className="main">{gone && band && shown && <HostBand host={shown} at={band.at} />}
         <div className={`page-island${gone ? " host-gone" : ""}`} inert={gone ? true : undefined}>
@@ -248,7 +262,7 @@ export function WebApp({ retry, note, closeNote, online = true, onPair = () => {
               {kindsPage ? <><a href="#/settings">Settings</a><span className="sep">/</span><span>Notifications</span></> : <span>Settings</span>}</div></div>
               <div className="content">{settingsPage}</div></>
             : !chat ? <OnComputer />
-            : cut && shown && !band ? <HostOffline host={shown} onAddComputer={onPair} />
+            : cut && shown && !band ? <HostOffline host={shown} />
             : !shown ? null
             // HT-150: a new session keeps the chat, which takes what changed since
             : <DrawerHost key={chatKey}><ChatPage id={route.id} item={route.item} archive={route.page === "chats"} youId="" /></DrawerHost>}

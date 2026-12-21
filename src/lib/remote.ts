@@ -46,6 +46,7 @@ export function hostWord(h: Pick<Host, "name" | "state" | "offlineSince">, now: 
     case "remote_off": return "remote use is off";
     case "old_version": return `update Hersir on ${h.name}`;
     case "removed": return "removed this device";
+    case "signed_out": return "signed out";
   }
 }
 
@@ -90,6 +91,8 @@ export function pageOf(h: Host, now: number): { title: string; text: string } {
       text: `Turn it on in Hersir on ${h.name}: Settings → Hersir Cloud → Use from other devices` };
     case "old_version": return { title: `${h.name} runs an older Hersir`, text: `Update Hersir on ${h.name} to use it from here` };
     case "removed": return { title: `This device was removed from ${h.name}`, text: `Sign in to Hersir Cloud here again to use ${h.name}: Settings → Hersir Cloud` };
+    // HT-178: on app.hersir.dev, a computer the account lists as signed out or removed
+    case "signed_out": return { title: `${h.name} is signed out`, text: `Sign in to Hersir on ${h.name} with the same account. It shows up here by itself.` };
     default: return { title: `${h.name} is offline`, text: h.message?.trim() || offlineText(h, now) };
   }
 }
@@ -169,9 +172,6 @@ export function actionWords(a: Pick<RemoteAction, "cmd">): string | null {
 }
 
 // ---- On a device (sheet C) ----
-
-/** The web app's pairing, on a host that removed it (HostOffline's `onAddComputer`); the desktop has none (HT-176). */
-export const ADD_COMPUTER = "Add a computer";
 
 /** The repository note (A1, 3.11): one line per host, then what adding it here means. */
 export function repoNote(list: RepoElsewhere[], now: number): { lines: string[]; after: string } {

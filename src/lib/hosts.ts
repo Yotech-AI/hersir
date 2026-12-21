@@ -57,6 +57,7 @@ function set(next: Partial<State>) {
 function refusalOf(h: Host): string {
   switch (h.state) {
     case "removed": return `This device was removed from ${h.name}.`;
+    case "signed_out": return `${h.name} is signed out. Sign in on that computer.`;
     case "remote_off": return `Remote use is off on ${h.name}.`;
     case "old_version": return `Update Hersir on ${h.name} to do this from here.`;
     default: return offlineRefusal(h.name);

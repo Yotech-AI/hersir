@@ -5,21 +5,26 @@
 // Where it starts (GA-397):
 // - `/callback?code=…&state=…`: back from Hersir Cloud's sign-in (signin.ts): the code is traded, this device registered
 //   and stored, and the address is `/` again at once;
-// - `/pair#p=…&h=…&s=…`: a computer's QR link (pairing.ts): the part after `#` is taken out of the address before anything
-//   else, so no request, history entry or reload carries it; while signing in first it waits in this tab's
-//   sessionStorage only;
-// - then: not signed in → A1; the sign-in ran out → A5; a pairing link → its pairing; no computers yet → P1, Pick a
-//   computer (HT-148: P1 is skipped with one, and P2 shows the two numbers the computer asks with); else the chat of the
-//   computer the chip shows.
+// - `/pair#…`: a computer's QR link from before HT-178: the part after `#` leaves the address before anything else and is
+//   never read; the app opens and says pairing isn't needed any more (`PAIRING_GONE`);
+// - then: not signed in → A1; the sign-in ran out → A5; else the chat of the computer the chip shows.
 //
-// HT-147: a token that ran out or that Hersir Cloud refused (401 `signed_out`) costs no pairing: the device keeps its keys
-// and its computers and shows A5, and signing in again registers the same device (signin.ts, `Kept`), so they're back.
-// Only Sign out forgets them (Settings' S2, then A6), as a device removed on the account page (401 `removed`) does (A1
-// with GA-321's sentence).
+// HT-178, signed in means connected: every computer signed in to the same Hersir Cloud account is there, with no pairing.
+// The account's computers come from `GET /devices` (pair.ts `computers`): at each start (what was kept shows at once, so a
+// reload, a tab opened again or a browser started again is connected before the list is back), on `device.added`,
+// `device.removed` and the account's other `device.` events, every 5 minutes, when the app shows again, when Switch
+// computer opens and on Check again. A session starts with each one that is online with Use from other devices on, with
+// the keys the list has; one asleep shows since when it was last seen, and is asked again when it wakes; one signed out
+// or removed says so in the list. The list and the sessions read the same source, so a computer listed as on is never
+// refused as not signed in. With no computer on the account: one sentence (`NO_COMPUTER`), and no button.
+//
+// HT-147: a token that ran out or that Hersir Cloud refused (401 `signed_out`) costs nothing: the device keeps its keys
+// and shows A5, and signing in again registers the same device (signin.ts, `Kept`). Only Sign out forgets it (Settings'
+// S2, then A6), as a device removed on the account page (401 `removed`) does (A1 with GA-321's sentence).
 //
 // GA-400: the service worker (sw.ts: the app shell offline, and the computers' sealed pushes) is registered first.
 // HT-154: Safari on an iPhone outside the Home Screen says so on A1, which opens I1 (Add to Home Screen) before anything
-// is stored; nothing shows between pairing and the chat any more, or before the chat. HT-172: there, adding to the Home
+// is stored; nothing shows before the chat. HT-172: there, adding to the Home
 // Screen is A1's first step, and signing in the second choice. A sign-in Hersir Cloud refused (`/callback?error=…`)
 // shows its sentence and the one way it started (SignInFailed), not A1 again. HT-173: so does a sign-in that comes back
 // to no sign-in on its way in this browser, or one that never came back within 30 minutes (signin.ts, STALE).
@@ -39,28 +44,20 @@ import { applyAppearance, getAppearance } from "../lib/appearance";
 import { HOST_PARAM, select } from "../lib/hosts";
 import { markWebApp, setFileUploader } from "../lib/webApp";
 import type { Host } from "../types";
-import { APP_VERSION, Client, WATCH, offline, removed, type BlobAnswer } from "./client";
+import { APP_VERSION, Client, NOT_LISTED, WATCH, offline, type BlobAnswer } from "./client";
 import {
-  DEFAULT_SERVER, dropToken, forgetDevice, forgetHost, installFixture, lapsed, loadDevice, saveRegistered, saveSignedInAgain, saveToken,
-  type DeviceFixture, type WebDevice, type WebHost,
+  DEFAULT_SERVER, dropToken, forgetDevice, installFixture, lapsed, loadDevice, saveHost, saveHosts, saveRegistered, saveSignedInAgain, saveToken,
+  type DeviceFixture, type WebDevice,
 } from "./device";
 import type { CloudError } from "./errors";
-import { fromBase64 } from "./noise";
-import {
-  Cancelled, NotPaired, askComputer, cloud, computers, pair, pairedHosts, pairingEnds, signedOut, whoShowed, type Asked, type Computer,
-  type NotPairedWhy,
-} from "./pair";
-import { readLink, type PairingOffer } from "./pairing";
+import { PAIRING_GONE, cloud, computers, directoryProjects, hostOf, signedOut, type Computer } from "./pair";
 import {
   allow, inIosTab, keepStorage, kindsOf, pushState, registerWorker, resubscribe, testNotification, turnOff, type PushKinds,
 } from "./notify";
 import { safeUrl } from "./push";
-import {
-  Asking, CheckNumbers, NoConnection, NotPairedScreen, PairWait, Paired, PickComputer, SignIn, SignInAgain, SignInFailed, SignedOut,
-  type PairingView,
-} from "./screens";
+import { Looking, NoComputer, NoConnection, SignIn, SignInAgain, SignInFailed, SignedOut } from "./screens";
 import { plugin } from "./shims";
-import { STALE, SignInError, base64url, deviceName, dropStaleSignIns, finishSignIn, startSignIn, type SignInVia } from "./signin";
+import { STALE, SignInError, deviceName, dropStaleSignIns, finishSignIn, startSignIn, type SignInVia } from "./signin";
 import { followTheme } from "./theme";
 import { WebApp } from "./WebApp";
 import { forgetOutbox } from "../components/phone/outbox";
@@ -80,19 +77,21 @@ import { cloudAnswer, cloudChanged, cloudClaimChanged, cloudOwns, cloudReconnect
 import { setAnsweredHere } from "../api";
 import { InviteSignedIn, InviteSignedOut } from "./teams/Invite";
 
-// ---- the address first: a pairing link's secret leaves it before anything else runs ----
+// ---- the address first: an old pairing link's secret leaves it before anything else runs ----
 const path = location.pathname.replace(/\/+$/, "") || "/";
 /** HT-137: an invite's token (`/invite#t=<token>`), kept in this tab only while it signs in and joins. */
 const INVITE_KEY = "hersir-invite";
-let offer: PairingOffer | null = null;
 let callback: URLSearchParams | null = null;
+/** HT-178: an old pairing link (`/pair#…`) opened the app: it says pairing isn't needed any more. */
+let oldPairLink = false;
 if (path === "/invite") {
-  // HT-137 (TW31 to TW37): the token leaves the address at once, as a pairing link's secret does; with Teams off, the chat
+  // HT-137 (TW31 to TW37): the token leaves the address at once; with Teams off, the chat
   const t = new URLSearchParams(location.hash.replace(/^#/, "")).get("t");
   if (t && TEAMS_ON) sessionStorage.setItem(INVITE_KEY, t);
   history.replaceState(null, "", TEAMS_ON && t ? "/#/invite" : "/#/chat");
 } else if (path === "/pair") {
-  offer = readLink(location.hash);
+  // its part after `#` is never read, and leaves the address before anything else
+  oldPairLink = true;
   history.replaceState(null, "", "/#/chat");
 } else if (path === "/callback") {
   callback = new URLSearchParams(location.search);
@@ -114,38 +113,23 @@ const FIXTURE: DeviceFixture | null = typeof __HERSIR_WEB_FIXTURE__ !== "undefin
 /** Hersir Cloud: cloud.hersir.dev, or a test build's (HERSIR_WEB_CLOUD, or its fixture's server). */
 const CLOUD: { server: string; socket?: string } = (typeof __HERSIR_WEB_CLOUD__ !== "undefined" && __HERSIR_WEB_CLOUD__)
   || { server: FIXTURE?.server?.replace(/\/+$/, "") || DEFAULT_SERVER, ...(FIXTURE?.socket ? { socket: FIXTURE.socket } : {}) };
-/** A pairing link's pairing while this tab signs in first (this tab only, gone once read). */
-const PAIR_KEY = "hersir-pair";
 /** GA-321's sentence when Hersir Cloud no longer takes this device's token because it was removed on the account page. */
 const REMOVED_FROM_CLOUD = "This device was removed from Hersir Cloud on the account page. Sign in to use it again.";
 /** GA-400: the computers that were off when notifications were turned off, told when they connect again. */
 const PUSH_OFF_LATER = "hersir-push-off-later";
 /** HT-150 (C7): how often the phone asks the computer its chat shows, while it sleeps, whether it woke (and when the PWA
- *  shows again). Hersir Cloud tells a phone nothing about its computers' presence. */
+ *  shows again). */
 const WAKE_EVERY = 30_000;
+/** HT-178: how often the account's computers are read again, besides their `device.` events (as the desktop does). */
+const READ_EVERY = 5 * 60_000;
+/** HT-178: with no computer on the account yet, how often it is asked whether one signed in (its `device.added` may be
+ *  lost). */
+const NONE_EVERY = 15_000;
 /** A device token is renewed in its last 30 days (research 3.4). */
 const RENEW_BEFORE = 30 * 24 * 60 * 60 * 1000;
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const root = createRoot(document.getElementById("root") as HTMLElement);
-
-function stashOffer(o: PairingOffer) {
-  sessionStorage.setItem(PAIR_KEY, JSON.stringify({ p: o.pairingId, h: o.hostId ?? null, s: base64url(o.secret) }));
-}
-
-function takeOffer(): PairingOffer | null {
-  const raw = sessionStorage.getItem(PAIR_KEY);
-  sessionStorage.removeItem(PAIR_KEY);
-  if (!raw) return null;
-  try {
-    const o = JSON.parse(raw) as { p: string; h: string | null; s: string };
-    const secret = fromBase64(o.s.replace(/-/g, "+").replace(/_/g, "/"));
-    if (!secret || typeof o.p !== "string") return null;
-    return { pairingId: o.p, secret, ...(o.h ? { hostId: o.h } : {}) };
-  } catch {
-    return null;
-  }
-}
 
 // ---- the device ----
 let device: WebDevice | null = null;
@@ -159,7 +143,6 @@ if (callback) {
     const kept = await loadDevice().catch(() => null);
     const reg = await finishSignIn(callback, APP_VERSION, kept ?? undefined);
     device = kept && reg.again ? await saveSignedInAgain(kept, reg) : await saveRegistered(reg, CLOUD.socket);
-    offer = takeOffer();
   } catch (e) {
     if (e instanceof SignInError && e.via) signInFailed = { problem: e.message, via: e.via };
     else signInProblem = message(e);
@@ -187,47 +170,55 @@ if (!device && FIXTURE) {
     broken = `This browser's storage can't be used: ${message(e)}`;
   }
 }
-// a link opened before signing in (or in again) waits for it in this tab
-if (offer && (!device || lapsed(device))) stashOffer(offer);
+// HT-178: signed in, the browser is asked to keep this site's storage: the device's keys are its sign-in (research 3.14)
+if (device && !lapsed(device)) keepStorage();
 
-// ---- the app: the client and the window's commands, once there is a computer ----
+// ---- the app: the client and the window's commands, once signed in ----
 type Screen =
   | { kind: "broken"; why: string }
   | { kind: "signin"; problem: string | null }
   | { kind: "again"; problem: string | null }
   | { kind: "failed"; problem: string; via: SignInVia }   // HT-172: Hersir Cloud refused the sign-in
   | { kind: "signedout"; hosts: string[] }
-  | { kind: "pair"; note: string | null }   // P1 (HT-148); with a note (removed from a computer), P1 isn't skipped
-  | { kind: "pairing"; offer: PairingOffer }
+  | { kind: "looking"; problem: string | null }   // HT-178: the account's computers, read the first time
+  | { kind: "none" }   // HT-178: no computer on the account yet
   | { kind: "invite" }
   | { kind: "app" };
 
 let client: Client | null = null;
 let selected = "";
 let showNote: ((s: string | null) => void) | null = null;
-let go: (s: Screen) => void = () => {};
+let shown: Screen["kind"] = "signin";
+let setScreenTo: (s: Screen) => void = () => {};
+const go = (s: Screen) => { shown = s.kind; setScreenTo(s); };
 const offlineSince = new Map<string, number>();
+/** The computers this page had a session with: one of them that goes is asleep since this page found it off. */
+const everUp = new Set<string>();
 
-/** The hosts as the screens know them (GA-321 P3, P12, P13): one that is connecting shows Connecting… until its session
- *  is up, so a computer that is off shows its offline page (P12), and the band (P13) only one that went offline while its
- *  chat was open. A computer that is off says 3.11's text on its page, not the client's "MacBook is offline." again; the
- *  relay's own reason (it can't be reached) still shows. */
-const hostList = (): Host[] => (client?.hosts() ?? []).map((h) => ({
-  id: h.id, name: h.name, state: h.state, offlineSince: offlineSince.get(h.id) ?? null, inbox: 0,
-  projects: [], message: h.state === "offline" && h.message === offline(h.name) ? null : h.message,
-}));
+/** The hosts as the screens know them (GA-321 P3, P12, P13), in the account's order, each with its projects as it last
+ *  told them (HT-178): one that is connecting shows Connecting… until its session is up, so a computer that is off shows
+ *  its offline page (P12), and the band (P13) only one that went offline while its chat was open. A computer that is off
+ *  says 3.11's text on its page, not the client's "MacBook is offline." again; the relay's own reason (it can't be
+ *  reached) still shows. */
+const hostList = (): Host[] => {
+  const d = device;
+  const live = new Map((client?.hosts() ?? []).map((h) => [h.id, h]));
+  return (d?.hosts ?? []).flatMap((w) => {
+    const h = live.get(w.hostId);
+    if (!h) return [];
+    return [{
+      id: h.id, name: h.name, state: h.state, offlineSince: offlineSince.get(h.id) ?? null, inbox: 0, projects: w.projects ?? [],
+      message: h.state === "offline" && h.message === offline(h.name) ? null : h.message,
+    }];
+  });
+};
 
-/** HT-150 (C7): a computer that doesn't answer is asleep since Hersir Cloud last saw it, when that is earlier than the
- *  moment this phone found it off (after the phone was offline itself, that is when it came back). */
-function lastSeen(d: WebDevice, hostId: string) {
-  if (navigator.onLine === false) return;
-  computers(d).then((all) => {
-    const at = all.find((c) => c.id === hostId)?.lastSeenAt;
-    const found = offlineSince.get(hostId);
-    if (!at || found === undefined || at >= found) return;
-    offlineSince.set(hostId, at);
-    void emit("hosts-changed", hostList());
-  }).catch(() => {});
+/** HT-150 (C7), HT-178: since when a computer that doesn't answer is asleep: when this page found it off, for one it had a
+ *  session with; else when Hersir Cloud last saw it. */
+function noteOffline(hostId: string) {
+  if (offlineSince.has(hostId)) return;
+  const seen = device?.hosts.find((h) => h.hostId === hostId)?.lastSeenAt;
+  offlineSince.set(hostId, !everUp.has(hostId) && seen && seen < Date.now() ? seen : Date.now());
 }
 
 /** HT-150 (C7): the computer the chat shows sleeps: asked again, quietly (its band stays while it is asked), so a message
@@ -237,11 +228,18 @@ function wakeCheck(c: Client) {
   if (c.hosts().find((h) => h.id === selected)?.state === "offline") c.connect(selected, true).catch(() => {});
 }
 
-/** Tries every computer that has no session yet, so the switcher says how each one is, the shown one first. */
-function connectAll(c: Client) {
-  if (selected) c.connect(selected).catch(() => {});
-  for (const h of c.hosts()) {
-    if (h.id !== selected && (h.state === "connecting" || h.state === "offline")) c.connect(h.id).catch(() => {});
+/** HT-178: a session with every computer of the account that isn't signed out, the shown one first; one the account has
+ *  asleep is asked quietly (it may have woken since), and one with Use from other devices off isn't asked. `all`: also the
+ *  computers asleep that aren't shown (at the start, from what was kept, and back online). */
+function connectAll(c: Client, all = true) {
+  const d = device;
+  if (!d) return;
+  const order = [...d.hosts].sort((a, b) => Number(b.hostId === selected) - Number(a.hostId === selected));
+  for (const h of order) {
+    const live = c.hosts().find((x) => x.id === h.hostId);
+    if (!live || live.state === "connected" || live.state === "signed_out" || live.state === "remote_off") continue;
+    if (live.state === "offline" && !all && h.hostId !== selected && h.online !== true) continue;
+    c.connect(h.hostId, true).catch(() => {});
   }
 }
 
@@ -249,7 +247,27 @@ const listened = new Set<string>();
 function listen(c: Client, hostId: string) {
   if (listened.has(hostId)) return;
   listened.add(hostId);
-  for (const event of WATCH) c.on(hostId, event, (payload) => { if (hostId === selected) void emit(event, payload); });
+  for (const event of WATCH) {
+    c.on(hostId, event, (payload) => {
+      if (hostId === selected) void emit(event, payload);
+      // HT-178: its projects changed: read again, for the lists that show every computer's
+      if (event === "rows-changed" && (payload as { table?: unknown } | null)?.table === "projects") readDirectory(c, hostId);
+    });
+  }
+}
+
+/** HT-178: a computer's projects as it tells them (`remote_directory`), kept with it, so they show beside the other
+ *  computers' and on its page while it is asleep. An older Hersir that doesn't answer it keeps what was there. */
+function readDirectory(c: Client, hostId: string) {
+  c.call(hostId, "remote_directory", {}).then((answer) => {
+    const projects = directoryProjects(answer);
+    const h = device?.hosts.find((x) => x.hostId === hostId);
+    if (!projects || !h || client !== c) return;
+    if (JSON.stringify(h.projects ?? null) === JSON.stringify(projects)) return;
+    h.projects = projects;
+    void saveHost(h).catch(() => {});
+    void emit("hosts-changed", hostList());
+  }, () => { /* an older Hersir, or it went */ });
 }
 
 /** Signed out by hand, or this device is no longer on Hersir Cloud: it forgets its keys and its computers, then `next`. */
@@ -264,8 +282,8 @@ async function forget(next: Screen) {
   go(next);
 }
 
-/** The device's token ran out or was refused (A5): its session closes and the token goes; its keys and computers stay,
- *  so signing in again brings them back. */
+/** The device's token ran out or was refused (A5): its session closes and the token goes; its keys stay, so signing in
+ *  again brings the account's computers back. */
 async function ranOut() {
   client?.close();
   client = null;
@@ -279,32 +297,72 @@ function refused(e: CloudError) {
   void (e.code === "removed" ? forget({ kind: "signin", problem: REMOVED_FROM_CLOUD }) : ranOut());
 }
 
-/** A computer removed this phone: it is forgotten, and the chat goes to another one, or pairing when none is left. */
-async function removedFrom(hostId: string, name: string) {
-  if (!device) return;
-  await forgetHost(hostId).catch(() => {});
-  forgetOutbox(hostId);
-  device.hosts = device.hosts.filter((h) => h.hostId !== hostId);
-  client?.dropHost(hostId, removed(name));
-  listened.delete(hostId);
-  const note = removed(name);
-  if (device.hosts.length === 0) { go({ kind: "pair", note }); return; }
-  void emit("hosts-changed", hostList());
-  if (selected === hostId) void select(device.hosts[0].hostId);
-  showNote?.(note);
+// ---- HT-178: the account's computers ----
+
+/** The first computer to show: the one the address names when the account has it, else the first in the account's order
+ *  (online first). */
+function startHost(d: WebDevice): string {
+  const asked = new URLSearchParams(location.search).get(HOST_PARAM)?.toLowerCase();
+  return d.hosts.find((h) => h.hostId === asked)?.hostId ?? d.hosts[0]?.hostId ?? "";
 }
 
-/** Forgets the computers Hersir Cloud no longer pairs this phone with (`GET /pairs`); signs in again when its token no
- *  longer works. */
-async function checkPairs() {
+let reading: Promise<void> | null = null;
+let readAgain = false;
+let lastRead = 0;
+/** Reads the account's computers again (`readOnce`); a read asked for while one is on its way runs once more after it. */
+function readComputers(): Promise<void> {
+  if (reading) { readAgain = true; return reading; }
+  reading = (async () => {
+    do { readAgain = false; await readOnce(); } while (readAgain);
+  })().finally(() => { reading = null; });
+  return reading;
+}
+
+let soonTimer: ReturnType<typeof setTimeout> | null = null;
+/** An event on the account's channel: the computers are read again in a moment (several events, one read). */
+function readSoon() {
+  if (soonTimer) return;
+  soonTimer = setTimeout(() => { soonTimer = null; void readComputers(); }, 250);
+}
+
+/** The account's computers as Hersir Cloud lists them now: kept on this device, given to the sessions (a new one starts,
+ *  one that left ends), and those online connected. The chat goes to another computer when the shown one left the
+ *  account; with none left, the one sentence shows; with one there again, the chat. A token Hersir Cloud refuses signs in
+ *  again (A5), or forgets the device when it was removed. */
+async function readOnce() {
   const d = device;
-  if (!d) return;
+  if (!d || lapsed(d)) return;
+  let list: Computer[];
   try {
-    const paired = await pairedHosts(d);
-    for (const h of [...d.hosts]) if (!paired.has(h.hostId)) await removedFrom(h.hostId, h.name);
+    list = await computers(d);
   } catch (e) {
-    if (signedOut(e)) refused(e);
+    if (signedOut(e)) { refused(e); return; }
+    // Hersir Cloud can't be reached: what was kept stays; the first look says why
+    if (shown === "looking") go({ kind: "looking", problem: message(e) });
+    return;
   }
+  if (device !== d) return;
+  lastRead = Date.now();
+  const known = new Map(d.hosts.map((h) => [h.hostId, h]));
+  d.hosts = list.map((x) => hostOf(x, known.get(x.id)));
+  void saveHosts(d.hosts).catch(() => {});
+  const c = startClient(d);
+  c.sync(d.hosts);
+  for (const h of d.hosts) {
+    listen(c, h.hostId);
+    // one asleep that this page never reached: since Hersir Cloud last saw it
+    if (!everUp.has(h.hostId) && h.online === false && !h.signedOut) offlineSince.set(h.hostId, h.lastSeenAt ?? Date.now());
+  }
+  // a computer that left: its listeners went with its session, and come again if it is back
+  for (const id of [...listened]) if (!d.hosts.some((h) => h.hostId === id)) listened.delete(id);
+  const before = selected;
+  if (!d.hosts.some((h) => h.hostId === selected)) selected = startHost(d);
+  connectAll(c, false);
+  void emit("hosts-changed", hostList());
+  // the shown computer left the account: the chat shows another one
+  if (before && selected && before !== selected) void select(selected).catch(() => {});
+  if (d.hosts.length === 0 && !placeWithoutComputer() && (shown === "app" || shown === "looking")) go({ kind: "none" });
+  else if (d.hosts.length > 0 && (shown === "none" || shown === "looking")) go({ kind: "app" });
 }
 
 // ---- notifications on each computer (GA-400) ----
@@ -346,7 +404,7 @@ function pushOnConnect(c: Client, hostId: string) {
  *  computer that can't be reached, or whose Hersir is older, refuses with its sentence. */
 async function pushKinds(hostId: string, set?: Partial<PushKinds>): Promise<PushKinds> {
   const c = client;
-  if (!c) throw new Error("Pair with a computer first.");
+  if (!c) throw new Error("Sign in to Hersir on a computer with the same account first.");
   return kindsOf(await c.call(hostId, "remote_push_kinds", set ? { kinds: set } : {}));
 }
 
@@ -368,12 +426,13 @@ navigator.serviceWorker?.addEventListener("message", (e: MessageEvent) => {
 });
 navigator.serviceWorker?.startMessages();
 
-function startApp(d: WebDevice): Client {
+/** The client and the window's commands, once signed in (HT-178: also before any computer is there, so the account's
+ *  `device.added` comes); what was kept is connected at once, and the account's computers are read. */
+function startClient(d: WebDevice): Client {
   if (client) return client;
   const c = new Client(d);
   client = c;
-  const asked = new URLSearchParams(location.search).get(HOST_PARAM)?.toLowerCase();
-  selected = d.hosts.find((h) => h.hostId === asked)?.hostId ?? d.hosts[0]?.hostId ?? "";
+  selected = startHost(d);
   const uploadAll = async (files: File[]): Promise<string[]> => {
     const paths: string[] = [];
     const failed: string[] = [];
@@ -395,16 +454,19 @@ function startApp(d: WebDevice): Client {
       case "hosts": return hostList();
       case "host_select": {
         const id = String(a.hostId ?? "").toLowerCase();
-        if (!d.hosts.some((h) => h.hostId === id)) throw new Error("This phone isn't paired with that computer.");
+        if (!d.hosts.some((h) => h.hostId === id)) throw new Error(NOT_LISTED);
         selected = id;
         c.connect(id).catch(() => {});
         return null;
       }
       case "host_notify_when_back": return null;
       case "host_check_again": {
+        // HT-178: the account's list first (it may have signed in again, or woken), then the computer itself
         const id = String(a.hostId ?? selected).toLowerCase();
-        await c.connect(id).catch(() => {});
-        return hostList().find((h) => h.id === id) ?? null;
+        await readComputers().catch(() => {});
+        const h = d.hosts.find((x) => x.hostId === id);
+        if (h && !h.signedOut) await c.connect(id).catch(() => {});
+        return hostList().find((x) => x.id === id) ?? null;
       }
       // the offline page asks for this computer's own Hersir Cloud: the phone's plan is its computers'
       case "remote_status": return { on: false, keepAwake: false, signedIn: true, plan: true, devices: [], problem: null };
@@ -426,19 +488,24 @@ function startApp(d: WebDevice): Client {
   setAnsweredHere(cloudOwns);
   for (const h of d.hosts) listen(c, h.hostId);
   const up = new Set<string>();
+  const gone = new Set<string>();
   c.onChange(() => {
     for (const h of c.hosts()) {
-      if (h.state === "connected") { if (!up.has(h.id)) { up.add(h.id); pushOnConnect(c, h.id); } } else up.delete(h.id);
-      if (h.state === "offline") { if (!offlineSince.has(h.id)) { offlineSince.set(h.id, Date.now()); lastSeen(d, h.id); } } else offlineSince.delete(h.id);
-      if (h.state === "removed") void removedFrom(h.id, h.name);
+      if (h.state === "connected") {
+        everUp.add(h.id);
+        // a session that just came up: notifications, and its projects (HT-178)
+        if (!up.has(h.id)) { up.add(h.id); pushOnConnect(c, h.id); readDirectory(c, h.id); }
+      } else up.delete(h.id);
+      if (h.state === "offline") noteOffline(h.id); else offlineSince.delete(h.id);
+      // a computer ended the session as if this browser were removed: the account's list says whether it still is its own
+      if (h.state === "removed") { if (!gone.has(h.id)) { gone.add(h.id); void readComputers(); } } else gone.delete(h.id);
     }
     void emit("hosts-changed", hostList());
   });
   c.onRefused = (hostId, e) => {
     if (e.status === 401) { refused(e); return; }
-    if (e.status !== 403 || !hostId) return;
-    // a computer that removed this phone: Hersir Cloud has no pair for them any more
-    void checkPairs();
+    // Hersir Cloud refused a computer's channel: the account's list says why (it left the account, or signed out)
+    if (e.status === 403 && hostId) void readComputers();
   };
   // HT-137: the workspaces (Teams), and their channels' events
   startTeams(d, {
@@ -457,31 +524,29 @@ function startApp(d: WebDevice): Client {
   // HT-138: the shared boards on app.hersir.dev, kept current from each workspace's feed: on the ring, every 30 seconds
   // while Reverb can't be reached, and once at each reconnect
   startCloud({ device: d, relayUp: () => c.relayUp(), relay: () => c.relay() });
-  c.onRelay = (up) => { if (up) cloudReconnected(); };
-  if (TEAMS_ON) c.relay();
-  // a computer removed this phone (or the account page did): `device.removed` on the account's channel
+  // HT-178: the account's channel from the start, so a computer that signs in shows up by itself; and at each reconnect
+  // the list is read again (an event may have been missed meanwhile)
+  c.onRelay = (on) => { if (on) { cloudReconnected(); readSoon(); } };
+  c.relay();
+  // HT-178: the account's devices changed (`device.added`, `device.removed`, and a computer that came online or went):
+  // the list is read again, and the sessions follow it. This device removed: the read gets 401 `removed`.
   c.onAccount = (event, data) => {
     teamsEvent(event, data);
-    const id = (data as { id?: unknown } | null)?.id;
-    if (event === "device.removed" && typeof id === "string" && device && id.toLowerCase() === device.deviceId) void checkPairs();
+    if (event.startsWith("device.")) readSoon();
   };
-  // sessions from the start: the chat's first reads find one, and the switcher knows how each computer is
+  // sessions from the start, with what was kept: the chat's first reads find one, and the switcher knows how each is
   connectAll(c);
-  // HT-150: a computer asleep is asked again now and then, and when the PWA shows again
+  void readComputers();
+  // HT-150: a computer asleep is asked again now and then, and when the PWA shows again; HT-178: the account's list too
   setInterval(() => { if (client === c) wakeCheck(c); }, WAKE_EVERY);
-  document.addEventListener("visibilitychange", () => { if (client === c) wakeCheck(c); });
+  setInterval(() => { if (client === c && !document.hidden) void readComputers(); }, READ_EVERY);
+  document.addEventListener("visibilitychange", () => {
+    if (client !== c || document.hidden) return;
+    wakeCheck(c);
+    if (Date.now() - lastRead > 10_000) void readComputers();
+  });
   window.addEventListener("pagehide", () => c.close());
   return c;
-}
-
-/** A computer just paired: the client gets it, and the chat shows it. */
-function added(d: WebDevice, host: WebHost) {
-  d.hosts = [...d.hosts.filter((h) => h.hostId !== host.hostId), host];
-  if (!client) { startApp(d); return; }
-  client.addHost(host);
-  client.connect(host.hostId).catch(() => {});
-  listen(client, host.hostId);
-  void emit("hosts-changed", hostList());
 }
 
 /** Renews the device's token in its last 30 days (`POST /devices/me/token`). */
@@ -499,136 +564,6 @@ async function renew(d: WebDevice) {
 }
 
 // ---- the screens ----
-
-/** The link's pairing: joins it, waits for the computer's Add, and keeps it; then P3. */
-function Pairing({ d, offer: o, back }: { d: WebDevice; offer: PairingOffer; back: () => void }) {
-  const [host, setHost] = useState<{ hostId: string | null; name: string } | null>(null);
-  const [view, setView] = useState<PairingView>({ kind: "waiting", until: pairingEnds(o.pairingId) });
-  const [abort] = useState(() => new AbortController());
-  const [kept, setKept] = useState<WebHost | null>(null);
-  useEffect(() => {
-    let live = true;
-    (async () => {
-      const who = await whoShowed(d, o);
-      if (!live) return;
-      setHost(who);
-      try {
-        // the phone's name is made from the browser (HT-148: it isn't asked here; Devices changes it)
-        const h = await pair(d, o, d.name ?? deviceName(), who, APP_VERSION, abort.signal);
-        if (!live) return;
-        setHost({ hostId: h.hostId, name: h.name });
-        setKept(h);
-        added(d, h);
-        // the device's keys and its computers stay, where the browser grants it (research 3.14)
-        keepStorage();
-        setView({ kind: "paired" });
-      } catch (e) {
-        if (!live || e instanceof Cancelled) return;
-        if (signedOut(e)) { refused(e); return; }
-        setView({ kind: "refused", message: message(e) });
-      }
-    })();
-    return () => { live = false; };
-    // the pairing runs once
-  }, []);
-  return createElement(PairWait, {
-    host: host?.name ?? "…", view,
-    onCancel: () => { abort.abort(); back(); },
-    onOpen: () => openChat(kept),
-  });
-}
-
-/** P3's Open the chat: the chat of the computer that just paired. */
-function openChat(kept: WebHost | null) {
-  go({ kind: "app" });
-  if (kept) void select(kept.hostId).catch(() => {});
-  location.hash = "#/chat";
-}
-
-type Step =
-  | { kind: "pick"; problem: string | null }
-  | { kind: "asking"; c: Computer; asked: Asked | null }
-  | { kind: "paired"; host: WebHost }
-  | { kind: "failed"; c: Computer; why: NotPairedWhy };
-
-/** HT-148, pairing by picking a computer (design/pwa-2/README.md, *Sign-in and pairing, as one flow*): P1 lists the
- *  account's computers this phone isn't paired with, and is skipped with one (`auto`); picking one asks it (P2, with the
- *  two numbers it shows too); Add there is P3, Not this phone P4, no answer in 2 minutes P5, a computer that isn't online
- *  P6, each with Ask PC again and, with another computer, Pick another computer. `back`: P1's Back, with a computer
- *  paired already. */
-function PairByPicking({ d, note, auto, back }: { d: WebDevice; note: string | null; auto: boolean; back?: () => void }) {
-  const [list, setList] = useState<Computer[] | null>(null);
-  const [step, setStep] = useState<Step>({ kind: "pick", problem: null });
-  const [abort, setAbort] = useState<AbortController | null>(null);
-  const [skipped, setSkipped] = useState(false);
-  /** The account has computers, and this phone is paired with each. */
-  const [allPaired, setAllPaired] = useState(false);
-  useEffect(() => () => abort?.abort(), [abort]);
-
-  const ask = (c: Computer) => {
-    const a = new AbortController();
-    setAbort(a);
-    setStep({ kind: "asking", c, asked: null });
-    askComputer(d, c, APP_VERSION, a.signal, (asked) => { if (!a.signal.aborted) setStep({ kind: "asking", c, asked }); })
-      .then((h) => {
-        if (a.signal.aborted) return;
-        added(d, h);
-        keepStorage();
-        setStep({ kind: "paired", host: h });
-      })
-      .catch((e) => {
-        if (a.signal.aborted || e instanceof Cancelled) return;
-        if (signedOut(e)) { refused(e); return; }
-        if (e instanceof NotPaired) { setStep({ kind: "failed", c, why: e.why }); return; }
-        setStep({ kind: "pick", problem: message(e) });
-      });
-  };
-
-  // the list, each time P1 shows (a computer may have woken meanwhile); with one, P1 is skipped once
-  useEffect(() => {
-    if (step.kind !== "pick") return;
-    let live = true;
-    computers(d).then((all) => {
-      if (!live) return;
-      const mine = new Set(d.hosts.map((h) => h.hostId));
-      const open = all.filter((c) => !mine.has(c.id));
-      setList(open);
-      setAllPaired(all.length > 0 && open.length === 0);
-      if (auto && !skipped && open.length === 1) { setSkipped(true); ask(open[0]); }
-    }).catch((e) => {
-      if (!live) return;
-      if (signedOut(e)) { refused(e); return; }
-      setList([]);
-      setStep({ kind: "pick", problem: message(e) });
-    });
-    return () => { live = false; };
-    // read again when P1 shows again
-  }, [step.kind]);
-
-  const toPick = () => { abort?.abort(); setStep({ kind: "pick", problem: null }); };
-  const others = (list?.length ?? 0) > 1;
-  switch (step.kind) {
-    case "pick":
-      return createElement(PickComputer, {
-        computers: list, account: d.account?.email ?? null, note, problem: step.problem, onBack: back, allPaired,
-        onPick: (id: string) => { const c = list?.find((x) => x.id === id); if (c) ask(c); },
-      });
-    case "asking": {
-      // Cancel: back to P1 (to where P1 was skipped from, when there is somewhere to go back to)
-      const cancel = () => { if (skipped && !others && back) { abort?.abort(); back(); } else toPick(); };
-      if (!step.asked) return createElement(Asking, { host: step.c.name, onCancel: cancel });
-      return createElement(CheckNumbers, { host: step.c.name, numbers: step.asked.numbers, until: step.asked.expiresAt, onCancel: cancel });
-    }
-    case "paired":
-      return createElement(Paired, { host: step.host.name, onOpen: () => openChat(step.host) });
-    case "failed": {
-      const c = step.c;
-      return createElement(NotPairedScreen, {
-        host: c.name, why: step.why, lastSeenAt: c.lastSeenAt, onAgain: () => ask(c), onOther: others ? toPick : undefined,
-      });
-    }
-  }
-}
 
 /** HT-137: an invite waits in this tab to be joined. */
 const inviteToken = (): string | null => (TEAMS_ON ? sessionStorage.getItem(INVITE_KEY) : null);
@@ -651,28 +586,36 @@ function first(): Screen {
   if (signInFailed && (!device || lapsed(device))) return { kind: "failed", ...signInFailed };
   if (!device) return inviteToken() && !signInProblem ? { kind: "invite" } : { kind: "signin", problem: signInProblem };
   if (lapsed(device)) return { kind: "again", problem: signInProblem };
-  if (offer) return { kind: "pairing", offer };
   if (inviteToken()) return { kind: "invite" };
-  if (device.hosts.length === 0 && !placeWithoutComputer()) return { kind: "pair", note: null };
+  // HT-178: the computers kept from the last read show at once; with none kept, the account's list is read first
+  if (device.hosts.length === 0 && !placeWithoutComputer()) return { kind: "looking", problem: null };
   return { kind: "app" };
 }
 
 function Pwa() {
-  const [screen, setScreen] = useState<Screen>(first);
-  const [note, setNote] = useState<string | null>(null);
+  const [screen, setScreen] = useState<Screen>(() => { const s = first(); shown = s.kind; return s; });
+  // the screen can change from the account's list before the first effect runs
+  setScreenTo = setScreen;
+  // HT-178: an old pairing link says pairing isn't needed any more
+  const [note, setNote] = useState<string | null>(oldPairLink ? PAIRING_GONE : null);
   const [online, setOnline] = useState(() => navigator.onLine !== false);
-  useEffect(() => { go = setScreen; showNote = setNote; return () => { showNote = null; }; }, []);
+  useEffect(() => { showNote = setNote; return () => { showNote = null; }; }, []);
   useEffect(() => {
-    // back online: the computers are tried again at once (S8)
-    const on = () => { setOnline(true); if (client) connectAll(client); };
+    // back online: the account's list and the computers are tried again at once (S8)
+    const on = () => { setOnline(true); if (client) { connectAll(client); void readComputers(); } };
     const off = () => setOnline(false);
     window.addEventListener("online", on);
     window.addEventListener("offline", off);
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
   }, []);
   useEffect(() => { if (device && !lapsed(device)) { void renew(device); void resubscribe(device); } }, []);
+  // HT-178: with no computer yet, Hersir Cloud is asked now and then too, in case the computer's `device.added` is lost
+  useEffect(() => {
+    if (screen.kind !== "none") return;
+    const t = setInterval(() => { if (!document.hidden) void readComputers(); }, NONE_EVERY);
+    return () => clearInterval(t);
+  }, [screen.kind]);
   const d = device;
-  const toPair = () => setScreen({ kind: "pair", note: null });
   const settings = useMemo<SettingsModel | null>(() => d && {
     phone: d.name ?? deviceName(),
     account: d.account?.email ?? null,
@@ -681,16 +624,19 @@ function Pwa() {
     turnOff: () => turnOff(d, pushOnComputers),
     test: testNotification,
     kinds: pushKinds,
-    pair: toPair,
     signOut: () => signOutByHand(d),
   }, [d]);
-  const home = () => setScreen(d && d.hosts.length > 0 ? { kind: "app" } : { kind: "pair", note: null });
+  const home = () => {
+    if (d && (d.hosts.length > 0 || placeWithoutComputer())) { go({ kind: "app" }); return; }
+    go({ kind: "looking", problem: null });
+    void readComputers();
+  };
   const signIn = (via: SignInVia) => startSignIn(CLOUD.server, undefined, via);
   switch (screen.kind) {
     case "broken":
       return createElement("div", { className: "web-empty" }, createElement("h1", null, "Hersir"), createElement("p", null, screen.why));
     case "signin":
-      return createElement(SignIn, { problem: screen.problem, onSignIn: signIn, install: inIosTab() });
+      return createElement(SignIn, { problem: screen.problem, onSignIn: signIn, install: inIosTab(), note });
     case "again":
       return createElement(SignInAgain, {
         problem: screen.problem, onSignIn: signIn, hosts: d?.hosts.map((h) => h.name) ?? [], account: d?.account?.email || null,
@@ -699,13 +645,13 @@ function Pwa() {
       return createElement(SignedOut, { hosts: screen.hosts, onSignIn: signIn });
     case "failed":
       return createElement(SignInFailed, { problem: screen.problem, via: screen.via, onSignIn: signIn });
-    case "pair":
+    case "looking":
+    case "none":
       if (!d) return null;
+      startClient(d);
       if (!online) return createElement(NoConnection, { hosts: [], onRetry: () => setOnline(navigator.onLine !== false) });
-      return createElement(PairByPicking, {
-        d, note: screen.note, auto: !screen.note,
-        back: d.hosts.length > 0 ? () => setScreen({ kind: "app" }) : undefined,
-      });
+      if (screen.kind === "none") return createElement(NoComputer, { note });
+      return createElement(Looking, { problem: screen.problem, onRetry: () => { go({ kind: "looking", problem: null }); void readComputers(); } });
     case "invite": {
       const token = inviteToken();
       const done = () => sessionStorage.removeItem(INVITE_KEY);
@@ -713,19 +659,17 @@ function Pwa() {
       if (!token) { location.hash = "#/chat"; return createElement(Wait, { go: home }); }
       return createElement(InviteSignedIn, {
         d, token, onSignIn: signIn,
-        onOpen: (w: { id: string }) => { done(); location.hash = wsHref(w.id); setScreen({ kind: "app" }); },
+        onOpen: (w: { id: string }) => { done(); location.hash = wsHref(w.id); go({ kind: "app" }); },
         onHome: () => { done(); location.hash = "#/chat"; home(); },
       });
     }
-    case "pairing":
-      if (!d) return null;
-      return createElement(Pairing, { key: screen.offer.pairingId, d, offer: screen.offer, back: home });
     case "app": {
       if (!d) return null;
-      const c = startApp(d);
+      const c = startClient(d);
       return createElement(WebApp, {
-        retry: () => { connectAll(c); return (selected ? c.connect(selected) : Promise.resolve()).finally(() => setOnline(navigator.onLine !== false)); },
-        note, closeNote: () => setNote(null), online, onPair: toPair, settings, device: d,
+        retry: () => { connectAll(c); void readComputers(); return (selected ? c.connect(selected) : Promise.resolve()).finally(() => setOnline(navigator.onLine !== false)); },
+        refresh: () => { void readComputers(); },
+        note, closeNote: () => setNote(null), online, settings, device: d,
       });
     }
   }
