@@ -11,6 +11,8 @@ import { useDrawer } from "../lib/drawers";
 import { ASK_CHIEF_FOR_CARD, askChiefForCard } from "../lib/askChief";
 import { useCoordinators } from "../lib/coordinators";
 import { isWebApp } from "../lib/webApp";
+import { useWorkspace } from "../lib/hosts";
+import { ProjectHostTop } from "../components/ComputerLabel";
 import { CoordinatorChatBody } from "../components/chat/CoordinatorChat";
 import { FileDrop } from "../components/FileDrop";
 import { MarkdownView } from "../components/MarkdownView";
@@ -26,6 +28,7 @@ export type ProjectView = "coordinator" | "overview" | "time";
 // the project's Coordinator's conversation (the side panel's CoordinatorChatBody). #/project/<id> is the first tab,
 // #/project/<id>/overview and #/project/<id>/time the others, so Back and Forward go between them. A project without a
 // Coordinator (done or archived), and the web app, have Overview and Time tracking only, and #/project/<id> is Overview.
+// HT-177: a project that runs on another computer says so at its top, after its name: "Runs on linux pc" (ProjectHostTop).
 const OVERVIEW: TabDef<ProjectView> = ["overview", LayoutDashboard, "Overview"];
 const TIME: TabDef<ProjectView> = ["time", Timer, "Time tracking"];
 const TABS: readonly TabDef<ProjectView>[] = [["coordinator", MessagesSquare, "Coordinator"], OVERVIEW, TIME];
@@ -37,6 +40,7 @@ export function ProjectPage({ id, view }: { id: string; view?: "overview" | "tim
   const { data: docs } = useData(() => listDocs(id), [id]);
   // GA-225: with more than one team, the project's team shows here.
   const { data: teams } = useData(() => listTeams(), [], { counts: false });
+  const ws = useWorkspace();
   const open = useDrawer();
   const [repo, setRepo] = useState<RepoCheck | null>(null);
   // GA-354: the Time tracking tab's period; kept while you go to Overview and back
@@ -61,7 +65,9 @@ export function ProjectPage({ id, view }: { id: string; view?: "overview" | "tim
   };
   return (
     <>
-      <div className="topbar"><div className="crumbs"><a href={href({ page: "projects" })}>Projects</a><span className="sep">/</span><b>{p.name}</b></div></div>
+      <div className="topbar"><div className="crumbs"><a href={href({ page: "projects" })}>Projects</a><span className="sep">/</span><b>{p.name}</b>
+        {/* HT-177: a project on another computer says so at its top: "Runs on linux pc", or offline since when */}
+        <ProjectHostTop host={ws.remote ? ws.shown : null} /></div></div>
       {/* the island's header holds the tabs as Island tabs, as on Usage and Settings, and on Time tracking its period's chips
           right of them (GA-354), as the Usage page's */}
       <div className="island-head project-head">

@@ -267,6 +267,28 @@ gives it to the sidebar, the chat (and its Waiting for you), a card, Memory, the
 computer's workspace it is this computer's own again. So the PC's workspace on the MacBook shows the PC's cards in
 Review and Deploy that wait for you on the PC, and counts them.
 
+### Which computer (HT-177)
+
+One small label with a computer's name as Hersir Cloud lists it ("linux pc"), in the look of Teams' claim label (Meta xs
+in text-3, no box: `ComputerLabel.tsx`), says which computer a thing is on. Only things from another computer have one;
+this computer's own have none.
+
+- **The rail** lists every computer's projects under Projects, this computer's first, then the others in the hosts'
+  order: the computer the window shows with its own rows, every other one from its directory, with its label. A click
+  opens the project on its computer at once (`lib/hosts.ts` `openOn`: `host_select`, then the route), with no Switch
+  computer step first; a computer that can't be used keeps its projects there, grayed with the offline icon, and opens
+  its offline page. Settings → Hersir Cloud → Computers stays, with each computer's state.
+- **The board**: on another computer's workspace each card has that computer's label (the Tasks page's board, last in its
+  quiet line; the chat's Board tab, before the assignee).
+- **The top of a project** on another computer says "Runs on linux pc" after its name; while that computer is offline, its
+  offline page's top bar is the project's, with "linux pc is offline · last seen 09:12".
+- **The chat**: the host keeps the device a message came from. `dispatch` sets `send_chat`'s and `message_coordinator`'s
+  `fromDevice` to the calling device's id and name, whatever the device sent, and the message's meta keeps it as
+  `device: { id, name }` (`gizai_core::chat::with_device`), sent or queued; the window never sends it, so a message typed
+  on the host has none. The Chief's and a Coordinator's chat show the label over a message of yours whose device isn't
+  this computer: its `device`, or, on another computer's workspace, that computer for a message typed there
+  (`lib/remote.ts` `messageDevice`). No new column: the meta holds it.
+
 ### A long chat
 
 The Chat page asks for a chat's messages a page at a time (GA-420: `chat_messages_page`, a read on the allowlist), so a

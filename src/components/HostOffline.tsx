@@ -1,7 +1,8 @@
 // Another computer's workspace when it can't be used (GA-328; GA-317's sheet C, C2 to C4 and C7; research 3.11 and 3.12):
 // - HostOffline: the page island's page for a host that is offline, connecting, has remote use off, runs an older Hersir,
 //   removed this device, or whose Hersir Cloud plan ended. It shows the host's projects from its directory (the clicked
-//   one marked), never its data, with Check again and Tell me when it is back.
+//   one marked), never its data, with Check again and Tell me when it is back. HT-177: on a project's page its top bar is the
+//   project's, with "linux pc is offline · last seen 09:12" after its name.
 // - HostBand: the band over a page left open when its host went offline; the page under it is grayed and takes no clicks.
 // - HostOnly and ChangeOnHost: the notes of the host-only places (the Editor and Terminal pages; Settings and the agent form).
 import { useEffect, useRef, useState } from "react";
@@ -9,6 +10,8 @@ import { CircleArrowUp, ExternalLink, Link2Off, LoaderCircle, Lock, Monitor, Mon
 import { cloudOpenAccount, hostCheckAgain, hostNotifyWhenBack, remoteStatus } from "../api";
 import type { Host, HostState, RemoteStatus } from "../types";
 import { putHost } from "../lib/hosts";
+import { href } from "../router";
+import { ProjectHostTop } from "./ComputerLabel";
 import { ADD_COMPUTER, bandText, changeOn, pageOf, PLAN_ENDED_TITLE } from "../lib/remote";
 
 const ICON: Record<HostState, LucideIcon> = {
@@ -32,6 +35,7 @@ export function HostOffline({ host, marked, onAddComputer, bar = true }: { host:
   }, [host.id]);
   const now = Date.now();
   const plan = problem?.kind === "plan";
+  const project = marked ? host.projects.find((p) => p.id === marked) ?? null : null;
   const { title, text } = plan ? { title: PLAN_ENDED_TITLE, text: problem.message } : pageOf(host, now);
   const Icon = plan ? MonitorOff : ICON[host.state];
   const check = () => {
@@ -49,7 +53,12 @@ export function HostOffline({ host, marked, onAddComputer, bar = true }: { host:
   const renew = () => { setErr(null); cloudOpenAccount().catch((e) => { if (alive.current) setErr(String(e)); }); };
   return (
     <>
-      {bar && <div className="topbar"><div className="crumbs"><b>{host.name}</b></div></div>}
+      {bar && (
+        <div className="topbar"><div className="crumbs">
+          {/* HT-177: on a project's page, the project and at its top that its computer is offline, with when it was last seen */}
+          {project ? <><a href={href({ page: "projects" })}>Projects</a><span className="sep">/</span><b>{project.name}</b><ProjectHostTop host={host} /></>
+            : <b>{host.name}</b>}</div></div>
+      )}
       <div className="content"><section className="host-off" aria-labelledby="host-off-title" data-state={plan ? "plan" : host.state}>
         <div className="host-off-head">
           <Icon className={`icon${host.state === "connecting" && !plan ? " spin" : ""}${host.state === "old_version" && !plan ? " needs" : ""}`} />
