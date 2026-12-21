@@ -343,3 +343,91 @@ fn two_workspaces_that_bring_bug_both_map_to_the_members_one_bug_and_leaving_kee
     assert_eq!(t.b.card_labels(&acme_card), [(b_bug.clone(), "bug".into())]);
     t.bs_own_unchanged();
 }
+
+// ---- the workspace's colour of a merged label (second round) ----
+
+impl Two {
+    /// B's map of the workspace's merged labels (the `cloud_label_map` setting), for this workspace.
+    fn b_label_map(&self) -> serde_json::Value {
+        let all: Option<serde_json::Value> = gizai_core::settings::get(&self.b.st.db, "cloud_label_map").unwrap();
+        all.and_then(|m| m.get(&self.ws).cloned()).unwrap_or(serde_json::Value::Null)
+    }
+    fn no_drift(&self, when: &str) {
+        let drift = workspaces::check_copy(&self.b.st, &self.first_project()).unwrap();
+        assert!(!drift.differs(), "no drift {when}: {drift:?}");
+    }
+}
+
+#[test]
+fn a_rename_with_a_colour_in_one_change_gives_the_copys_label_that_colour_and_later_colours_follow() {
+    let t = two();
+    let (a_bug, b_bug) = (t.a.label("bug"), t.b.label("bug"));
+    let b_bug_row = t.b.label_row(&b_bug);
+    labels::save(&t.a.st.db, &t.a.st.you_id, Some(&a_bug), "defect", Some("#00ff00")).unwrap();
+    t.settle();
+    let defect = t.b.label("defect");
+    assert_ne!(defect, b_bug);
+    assert_eq!(t.b.card_labels(&t.first), [(defect.clone(), "defect".into())]);
+    assert_eq!(t.b.label_row(&defect).1.as_deref(), Some("#00ff00"), "the rename's own colour");
+    assert_eq!(t.b.label_row(&b_bug), b_bug_row, "B's bug keeps its name and colour");
+    t.no_drift("after a rename with a colour");
+
+    // the label is the shared one's own row now: a later colour change of it is taken
+    labels::save(&t.a.st.db, &t.a.st.you_id, Some(&a_bug), "defect", Some("#0000ff")).unwrap();
+    t.settle();
+    assert_eq!(t.b.label_row(&t.b.label("defect")).1.as_deref(), Some("#0000ff"));
+    assert_eq!(t.b.label_row(&b_bug), b_bug_row);
+    t.bs_own_unchanged();
+    t.nothing_left();
+    t.no_drift("after a later colour change");
+}
+
+#[test]
+fn a_rename_of_a_merged_label_to_a_name_the_member_has_moves_the_copys_cards_to_the_members_label() {
+    // B has a label of its own, urgent, that A doesn't have
+    let t = two_with(|b| {
+        labels::save(&b.st.db, &b.st.you_id, None, "urgent", Some("#ff8800")).unwrap();
+    });
+    let (a_bug, b_bug, b_urgent) = (t.a.label("bug"), t.b.label("bug"), t.b.label("urgent"));
+    let b_urgent_row = t.b.label_row(&b_urgent);
+    labels::save(&t.a.st.db, &t.a.st.you_id, Some(&a_bug), "urgent", None).unwrap();
+    t.settle();
+    assert_eq!(t.b.card_labels(&t.first), [(b_urgent.clone(), "urgent".into())], "B's own urgent");
+    assert_eq!(t.b.label_row(&b_urgent), b_urgent_row, "B's urgent keeps its colour");
+    assert_eq!(t.b.label_row(&b_bug).0, "bug", "B's bug isn't renamed");
+    let names: Vec<String> = t.b.all_labels().into_iter().map(|l| l.1).collect();
+    assert_eq!(names, ["backend", "bug", "design", "frontend", "qa", "urgent"], "no second urgent on B");
+    t.bs_own_unchanged();
+    t.no_drift("after a rename to a name B has");
+
+    // B's urgent on another copy card goes up as A's renamed label
+    t.b.set(&t.second, &[&t.b.label("backend"), &b_urgent]);
+    t.settle();
+    assert_eq!(t.a.card_labels(&t.second), [(t.a.label("backend"), "backend".into()), (a_bug.clone(), "urgent".into())]);
+    assert!(t.f.workspace_row(&t.ws, "task_labels", &format!("{},{}", t.second, b_urgent)).is_none(), "never B's own id");
+    t.nothing_left();
+}
+
+#[test]
+fn a_colour_change_then_a_removal_of_a_merged_label_leaves_the_members_label_and_no_kept_colour() {
+    let t = two();
+    let (a_bug, b_bug) = (t.a.label("bug"), t.b.label("bug"));
+    let b_bug_row = t.b.label_row(&b_bug);
+    labels::save(&t.a.st.db, &t.a.st.you_id, Some(&a_bug), "bug", Some("#123456")).unwrap();
+    t.settle();
+    assert_eq!(t.b.label_row(&b_bug), b_bug_row, "a colour alone isn't taken by B's bug");
+    assert_eq!(t.b.card_labels(&t.first), [(b_bug.clone(), "bug".into())], "the copy's card keeps B's bug");
+    assert_eq!(t.b_label_map()["color"][&a_bug], "#123456", "the workspace's colour is kept: {}", t.b_label_map());
+    t.no_drift("after a colour change");
+
+    labels::remove(&t.a.st.db, &t.a.st.you_id, &a_bug).unwrap();
+    t.settle();
+    assert!(t.b.card_labels(&t.first).is_empty(), "the copy's card loses it: {:?}", t.b.card_labels(&t.first));
+    assert_eq!(t.b.label_row(&b_bug), b_bug_row, "B's bug stays as it was");
+    let map = t.b_label_map();
+    assert!(map.get("color").and_then(|c| c.get(&a_bug)).is_none(), "no kept colour left: {map}");
+    assert!(map.get("here").and_then(|c| c.get(&a_bug)).is_none(), "the merge ended: {map}");
+    t.bs_own_unchanged();
+    t.nothing_left();
+    t.no_drift("after the removal");
+}
