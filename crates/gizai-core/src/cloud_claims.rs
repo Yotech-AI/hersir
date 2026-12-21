@@ -4,8 +4,11 @@
 //!
 //! - **What this computer knows of a shared card's claim** (`Held`, by task id) is kept in the settings (`KEY`), never
 //!   shared and never sent: taken here (`yours`, with the run its claim names), another computer's (learned from a `409
-//!   claimed`, until its lease ends), or let go here (`released`). There is no call that reads another computer's claim:
-//!   `claim.changed` only says that one changed, so a claim of another computer known here is forgotten then.
+//!   claimed` or from Hersir Cloud's list of the workspace's claims, until its lease ends), or let go here (`released`).
+//! - **Another computer's claims** (HT-170, `keep_listed`): the app reads `GET /workspaces/{ws}/claims` at start, after a
+//!   reconnect, after each `claim.changed` and every 5 minutes; each listed claim of a card here that isn't this computer's
+//!   is kept with its member, computer name and lease, and one no longer listed is forgotten. What this computer took
+//!   stays its own while its lease runs or a run's claim names it; a card let go here that nobody holds stays let go.
 //! - **Whose a shared card is here** (`mine`, `mine_sql`): a card of a shared project is this computer's to act on when it
 //!   took it, or when it was made here for you (by you, your Chief, your Coordinator or your agents, and not assigned to
 //!   another member) and no claim of another computer, or a release here, says otherwise. A card another member made, or
@@ -142,6 +145,78 @@ pub(crate) fn mine_in(c: &Connection, task_id: &str) -> Result<bool> {
 /// The cards this computer took, or holds a claim of a run on, with what is known of each.
 pub fn yours(db: &Db) -> Result<Vec<Held>> {
     Ok(all(db)?.into_values().filter(|h| h.yours).collect())
+}
+
+/// HT-170: a live claim of a workspace as Hersir Cloud lists it (`GET /workspaces/{ws}/claims`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub task_id: String,
+    pub member_id: String,
+    pub device_name: String,
+    pub expires_at: i64,
+}
+
+/// The cards of the projects shared with the workspace `ws` here.
+pub fn cards_in(db: &Db, ws: &str) -> Result<Vec<String>> {
+    db.read(|c| {
+        let mut st = c.prepare("SELECT t.id FROM tasks t JOIN cloud_projects cp ON cp.project_id = t.project_id WHERE cp.workspace_id = ?1")?;
+        Ok(st.query_map([ws], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?)
+    })
+}
+
+/// HT-170: keeps Hersir Cloud's list of the workspace `ws`'s live claims (`listed`) for its cards here (`only`: just these
+/// cards, as a `claim.changed` names them). A listed claim that isn't this computer's (`you`: your member id there, and
+/// `here`: this computer's name) is kept as another computer's, in place of what was known or let go here; another
+/// computer's claim that isn't listed is forgotten. A card this computer took stays its own while its lease runs or a run's
+/// claim names it (its renewal and its runs decide); once its lease ended here (a run's claim released, or a Take never
+/// run), another computer's listed claim replaces it. A card let go here that nobody holds stays let go. The cards whose
+/// holder came, went or changed; a lease that only moved is kept without one.
+pub fn keep_listed(db: &Db, ws: &str, you: Option<&str>, here: &str, listed: &[Listed], only: Option<&[String]>) -> Result<Vec<String>> {
+    let cards = cards_in(db, ws)?;
+    let now = ids::now_ms();
+    let in_scope = |id: &str| cards.iter().any(|c| c == id) && only.is_none_or(|o| o.iter().any(|x| x == id));
+    let theirs: BTreeMap<&str, &Listed> = listed.iter()
+        .filter(|c| in_scope(&c.task_id) && c.expires_at > now)
+        .filter(|c| !(you == Some(c.member_id.as_str()) && c.device_name.trim().eq_ignore_ascii_case(here.trim())))
+        .map(|c| (c.task_id.as_str(), c))
+        .collect();
+    let mut moved: Vec<String> = Vec::new();
+    edit(db, |m| {
+        m.retain(|id, h| {
+            let keep = h.yours || h.released || h.workspace_id != ws || !in_scope(id) || theirs.contains_key(id.as_str());
+            if !keep {
+                moved.push(id.clone());
+            }
+            keep
+        });
+        for (id, c) in &theirs {
+            match m.get_mut(*id) {
+                // taken here: its runs and its renewal decide while its lease runs or a run's claim names it
+                Some(h) if h.yours && (h.run_id.is_some() || h.expires_at > now) => continue,
+                Some(h) if !h.released && h.member_id == c.member_id && h.device_name == c.device_name => {
+                    // the same holder: its lease moved; one known here as ended shows again
+                    if h.expires_at <= now {
+                        moved.push(id.to_string());
+                    }
+                    h.expires_at = c.expires_at;
+                    continue;
+                }
+                _ => {}
+            }
+            m.insert(id.to_string(), Held {
+                task_id: id.to_string(),
+                workspace_id: ws.to_string(),
+                member_id: c.member_id.clone(),
+                device_name: c.device_name.clone(),
+                expires_at: c.expires_at,
+                yours: false,
+                run_id: None,
+                released: false,
+            });
+            moved.push(id.to_string());
+        }
+    })?;
+    Ok(moved)
 }
 
 /// Forgets what is known of cards no longer in a shared project here, or gone (a copy wiped, a project no longer shared),
