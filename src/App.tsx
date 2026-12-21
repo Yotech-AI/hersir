@@ -20,6 +20,7 @@ import { editorElsewhere, isReachable, terminalElsewhere } from "./lib/remote";
 import { HostBand, HostOffline, HostOnly } from "./components/HostOffline";
 import { isSettingsKey } from "./lib/settingsWindow";
 import { PairRequests } from "./components/PairRequest";
+import { teamsHere, useTeams } from "./lib/useTeams";
 // GA-328: Add a computer opens from the offline page of a removed device (HT-43: Settings → Hersir Cloud → Computers has
 // its own)
 const AddComputer = lazy(() => import("./components/AddComputer").then((m) => ({ default: m.AddComputer })));
@@ -42,6 +43,14 @@ const EditorPage = lazy(() => import("./pages/EditorPage").then((m) => ({ defaul
 const TerminalPage = lazy(() => import("./pages/TerminalPage").then((m) => ({ default: m.TerminalPage })));
 // GA-389: Settings, Usage and Users open in the Settings window, over the page you were on
 const SettingsWindow = lazy(() => import("./components/SettingsWindow").then((m) => ({ default: m.SettingsWindow })));
+// HT-171: Teams' notices (you were removed, you're a viewer now), loaded only while one waits
+const TeamsNotices = lazy(() => import("./components/teams/TeamsNotices").then((m) => ({ default: m.TeamsNotices })));
+/** HT-171: where Teams' notices show, above the page; nothing with TEAMS_ON off or while none waits. Its own part, so a change
+ *  of the Teams store draws only it. */
+function TeamsNoticesSlot() {
+  const t = useTeams();
+  return teamsHere() && t.notices.length > 0 ? <Suspense fallback={null}><TeamsNotices /></Suspense> : null;
+}
 // GA-164: only a new install's first start shows it
 const OnboardingPage = lazy(() => import("./pages/OnboardingPage").then((m) => ({ default: m.OnboardingPage })));
 
@@ -387,6 +396,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
           )}
           {/* after a Hersir that ended without quitting, its log, until it is dismissed (GA-282) */}
           <UnexpectedEnd />
+          <TeamsNoticesSlot />
           {/* while a page's code loads the first time, the page area stays empty (no spinner); useRoute's transition keeps
               the page you came from until the next one is ready (GA-178) */}
           {ws.switching ? null : cut && shown && !band ? (

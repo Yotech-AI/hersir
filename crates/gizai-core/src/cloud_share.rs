@@ -545,6 +545,9 @@ pub struct OutboxItem {
     pub tbl: String,
     #[serde(default)]
     pub row_id: String,
+    /// What you wrote in it, to copy when it can't go (a comment's text, a description, acceptance criteria or a title).
+    #[serde(default)]
+    pub text: Option<String>,
 }
 
 const CHANGE_COLS: &str = "seq, id, workspace_id, project_id, tbl, row_id, op, cols_json, base_version, created_at";
@@ -614,7 +617,7 @@ pub fn outbox(db: &Db) -> Result<Vec<OutboxItem>> {
             let task_id = task_of(c, &ch)?;
             out.push(OutboxItem {
                 what: what(c, &ch)?, at: ch.created_at, refused: refusal.as_ref().map(|r| r.message.clone()), error: refusal.map(|r| r.error),
-                workspace_id: ch.workspace_id.clone(), task_id, tbl: ch.tbl.clone(), row_id: ch.row_id.clone(), id: ch.id,
+                workspace_id: ch.workspace_id.clone(), task_id, tbl: ch.tbl.clone(), row_id: ch.row_id.clone(), text: written_in(&ch), id: ch.id,
             });
         }
         Ok(out)
@@ -657,6 +660,12 @@ pub fn card_conflict(db: &Db, task_id: &str) -> Result<Option<CardConflict>> {
         }
         Ok(None)
     })
+}
+
+/// HT-171: what you wrote in a change: its comment's text, description, acceptance criteria or title, the first there is.
+fn written_in(ch: &Change) -> Option<String> {
+    ["body_md", "description_md", "acceptance_md", "title"].iter()
+        .find_map(|k| ch.cols.as_ref().and_then(|v| v.get(*k)).and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(str::to_string))
 }
 
 /// HT-171: the card a change is of: a card's own, a comment's or a run summary's card; None for any other row.

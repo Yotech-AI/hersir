@@ -789,7 +789,9 @@ export type SharedProject = { projectId: string; workspaceId: string; mode: "hos
 export type OutboxItem = { id: string; what: string; at: number; refused: string | null;
   /** HT-171: the refusal's code (`version`, `deleted`, `role`, `looks_secret` …), its workspace, the card it is of, and the
    *  table and row it changes (a comment's id), so a screen tells it where it happened. */
-  error?: string | null; workspaceId?: string; taskId?: string | null; tbl?: string; rowId?: string };
+  error?: string | null; workspaceId?: string; taskId?: string | null; tbl?: string; rowId?: string;
+  /** What you wrote in it (a comment, a description, a title), to copy when it can't go. */
+  text?: string | null };
 /** HT-139: research 5.3's `Member`, word for word; named apart from a team's `Member` above. */
 export type WorkspaceMember = { memberId: string; actorId: string; name: string; role: WorkspaceRole; isYou: boolean };
 /** HT-140: whose a shared card's claim is (research 5.3, word for word): the member, their computer, when its lease ends (ms). */

@@ -42,10 +42,11 @@ import { roundCount } from "../lib/screenshots";
 import { reveal } from "../lib/reveal";
 import { CARD_THREAD, takeRunsTab } from "../lib/cardPage";
 import type { CardChanges, ChangeEntry, ScreenshotSet, WorkspaceMember } from "../types";
-import { useClaim, useMembers, useSharedOf } from "../lib/useTeams";
+import { useCardRefusals, useClaim, useMembers, useSharedOf } from "../lib/useTeams";
 import { wroteLine } from "../lib/teams";
 import { SharedRun } from "../components/teams/SharedRun";
 import { ConflictBlock, useCardConflict } from "../components/teams/Conflict";
+import { CardGone, SecretComment } from "../components/teams/CardNotices";
 
 function readPref(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } }
 function writePref(k: string, v: string) { try { localStorage.setItem(k, v); } catch { /* private mode */ } }
@@ -257,6 +258,9 @@ export function TaskPage({ id, view = "card", run, youId, shared }: {
   const wsMembers = useMembers(of?.workspace.id);
   const claim = useClaim(id, !!of);
   const conflict = useCardConflict(id, !!of);
+  // HT-171: its changes that can't go, told where they happened: the card deleted while you wrote (TC02), a comment that
+  // looks like a secret (TC05)
+  const refusals = useCardRefusals(of ? task?.id ?? id : null);
 
   if (error) return <div className="error-banner">{error}</div>;
   if (!task) return null;
@@ -365,6 +369,7 @@ export function TaskPage({ id, view = "card", run, youId, shared }: {
                     <span className="grow">Archived {relTime(task.archivedAt!)}{task.archivedBy ? ` by ${task.archivedBy}` : ""}. It is read-only: Restore puts it back at the bottom of {task.stateName}.</span>
                   </div>
                 )}
+                {refusals.filter((r) => r.error === "deleted").map((r) => <CardGone key={r.id} item={r} />)}
                 <TitleInput title={task.title} readOnly={readOnly} onSave={(t) => updateTask(id, { title: t }).catch(fail)} />
                 {byLine && <p className="wrote">{byLine}</p>}
                 {conflict?.field === "descriptionMd" && <ConflictBlock task={task} conflict={conflict} label="Description" />}
@@ -379,7 +384,7 @@ export function TaskPage({ id, view = "card", run, youId, shared }: {
                   <div className="block-head"><h3>Attachments</h3><span className="faint" style={{ fontSize: "var(--fs-sm)" }}>Screenshots, exports, specs</span></div>
                   <FileDrop ownerType="task" ownerId={task.id} readOnly={archived || viewer} />
                 </section>}
-                {team && of && !archived ? <SharedRun task={task} team={team} of={of} />
+                {team && of && !archived ? <SharedRun task={task} team={team} of={of} activity={activity} />
                   : team && !readOnly && !shared && <RunPanel task={task} team={team} />}
                 {!readOnly && !shared && <PullPanel task={task} live={live} mergeTo={mergeTo} changes={changes.data} />}
 
@@ -397,6 +402,8 @@ export function TaskPage({ id, view = "card", run, youId, shared }: {
                         <div className="body">
                           <div className="by"><b>{c.authorName}</b><span className="faint" title={new Date(c.createdAt).toLocaleString("en-GB")}>{relTime(c.createdAt)}</span>{c.runId && <span className="badge info">from a run</span>}</div>
                           <MarkdownView md={c.bodyMd} />
+                          {refusals.filter((r) => r.error === "looks_secret" && r.tbl === "comments" && r.rowId === c.id)
+                            .map((r) => <SecretComment key={r.id} item={r} />)}
                         </div>
                       </div>
                     ))}
