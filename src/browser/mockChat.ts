@@ -8,6 +8,9 @@ type Row = Record<string, unknown>;
 
 const THREAD = "demo-chat";
 const CHIEF = "01a1b19a-2fda-749f-abb5-da4dc775f938";
+const KADE_PROJECT = "01a1b19a-2be5-77c9-94a7-49c1eb4154a3";
+const KADE_1 = "01a1b19a-2be7-7753-b1c5-51e9c36c3a66";
+const KADE_2 = "01a1b19a-2be8-777e-b55a-c693701536ec";
 const KADE_3 = "01a1b19a-2be9-759c-86c1-365829fbd085";
 const KADE_4 = "01a1b19a-2bea-7134-badf-129243bc5788";
 const MIN = 60_000;
@@ -60,14 +63,27 @@ function demo() {
       + "To see what a page uses now, run:\n\n```\ncurl -s -o /dev/null -w '%{http_code} %{time_total}s\\n' -H 'Accept: application/json' "
       + "'https://kade-portal.test/api/tracking/KD-20931?poll=1&client=driver-app'\n```\n\nThen:\n\n```\ncd ~/kade-portal\nphp artisan route:list --path=tracking\n```",
     item: ask({ kind: "question", title: "Rate limit for the tracking endpoint?", tasks: ["KADE-2"], answers: ["Keep 60 a minute", "Raise it to 120"], recommended: 1 }) }];
-  return { messages, pending, elsewhere };
+  // Jeffrey's boss sees five and more waiting: cards wait too, as waiting() gives them, the oldest first
+  const card = (kind: Waiting["kind"], id: string, ref: string, name: string, at: number, w: Pick<Waiting, "title"> & Partial<Waiting>): Waiting =>
+    ({ id: `${kind}:${id}`, kind, project: { id: KADE_PROJECT, name: "Kade portal" }, card: { id: ref, title: name }, since: t0 + at * MIN,
+      links: [{ card: { id: ref, title: name }, pullRequest: null }], ...w });
+  const cards = [
+    card("hold", KADE_4, "KADE-4", "Driver app offline queue", 3, { title: "Kade portal has a card on hold",
+      text: "Waits for the sync endpoint, which isn't made yet. Its first real run also waits until you say which test phones to use." }),
+    card("review", KADE_3, "KADE-3", "Remember column order per user", 4, { title: "Kade portal is ready for your review" }),
+    card("run_for_me", KADE_1, "KADE-1", "Export invoices as CSV", 6, { title: "Kade portal asks you to run a command",
+      text: "The CSV test needs PHP's zip extension.", commands: ["sudo apt install php8.3-zip"] }),
+    card("hold", KADE_2, "KADE-2", "Rate limit the public tracking endpoint", 8, { title: "Kade portal has a card on hold",
+      text: "Waits for your answer on the rate limit: 60 or 120 a minute." }),
+  ];
+  return { messages, pending, elsewhere, cards };
 }
 
 const state = demo();
 
 // The Kade portal's folder in the Editor's folders, with the one file the demo names: its file link shows, and opens it.
 const KADE_FOLDER: EditorFolder = { id: "/home/you/code/kade", path: "~/code/kade", name: "kade", kind: "project",
-  projectId: "01a1b19a-2be5-77c9-94a7-49c1eb4154a3", taskId: null, readOnly: false, readOnlyWhy: null };
+  projectId: KADE_PROJECT, taskId: null, readOnly: false, readOnlyWhy: null };
 const FILES: Record<string, string> = {
   "app/Exports/InvoiceCsv.php": ["<?php", "", "namespace App\\Exports;", "", "use App\\Models\\Invoice;", "use Illuminate\\Support\\Collection;", "",
     "/** Invoices as CSV, for the office's monthly export (KADE-1). */", "class InvoiceCsv", "{", "    public function __construct(private Collection $invoices)",
@@ -104,10 +120,18 @@ function item(id: unknown) {
 
 /** waiting: the asks that wait, the oldest first, as Waiting for you lists them. */
 function waiting(): Waiting[] {
-  return asks().filter((m) => m.item!.waiting).sort((a, b) => a.createdAt - b.createdAt).map((m) => ({
+  const asked: Waiting[] = asks().filter((m) => m.item!.waiting).map((m) => ({
     id: m.id, kind: m.item!.kind, title: m.threadId === THREAD ? "The Chief asks" : "KADE's Coordinator asks", text: m.bodyMd ?? "",
     answers: m.item!.answers, recommended: m.item!.recommended ?? null, since: m.createdAt, links: [],
   }));
+  return structuredClone([...asked, ...state.cards].sort((a, b) => a.since - b.since));
+}
+
+/** Done with a card that waits (Clear hold, Merge, Send back, Done, continue): it waits no longer. */
+function done({ cardId }: Row) {
+  state.cards = state.cards.filter((w) => !w.id.endsWith(`:${String(cardId)}`));
+  changed("tasks");
+  return null;
 }
 
 /** A write the screens read again: the chat's messages (an ask answered or dismissed) or the calls waiting for your OK. */
@@ -162,6 +186,9 @@ const ANSWERS: Record<string, (args: Row) => unknown> = {
   chat_item: ({ id }) => item(id),
   waiting_items: () => asks().filter((m) => m.item!.waiting).map((m) => item(m.id)),
   waiting,
+  waiting_done: done,
+  // the demo's cards to review have no pull request
+  pull_requests_for: () => [],
   pending_actions: () => structuredClone(state.pending),
   send_chat: send,
   chat_live: live,

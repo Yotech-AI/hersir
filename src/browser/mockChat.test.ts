@@ -16,8 +16,21 @@ describe("browser mode's demo chat", () => {
     expect(asks.length).toBeGreaterThan(0);
     expect(page.messages.some((m) => m.role === "tool")).toBe(true);
     expect((await answer("pending_actions", { threadId: chat.id }) as PendingAction[]).length).toBe(1);
-    // Waiting for you: the Chief's waiting ask, then a Coordinator's, the oldest first
-    expect((await answer("waiting", {}) as Waiting[]).map((w) => [w.id, w.title])).toEqual([[asks[0]!.id, "The Chief asks"], ["demo-coord-ask", "KADE's Coordinator asks"]]);
+    // Waiting for you: the Chief's waiting ask, then a Coordinator's, the oldest first (and the cards, below)
+    expect((await answer("waiting", {}) as Waiting[]).filter((w) => !w.card).map((w) => [w.id, w.title]))
+      .toEqual([[asks[0]!.id, "The Chief asks"], ["demo-coord-ask", "KADE's Coordinator asks"]]);
+  });
+
+  // Jeffrey's boss sees five and more waiting: the demo has cards too, so the corner shows as it does for them
+  it("Waiting for you also has cards, the oldest first: two on hold, one to review, one with a command to run; done with one, it leaves", async () => {
+    const answer = await load();
+    const all = await answer("waiting", {}) as Waiting[];
+    expect(all).toHaveLength(6);
+    expect(all.map((w) => w.since)).toEqual([...all.map((w) => w.since)].sort((a, b) => a - b));
+    expect(all.filter((w) => w.card).map((w) => [w.kind, w.card!.id])).toEqual([["hold", "KADE-4"], ["review", "KADE-3"], ["run_for_me", "KADE-1"], ["hold", "KADE-2"]]);
+    expect(await answer("pull_requests_for", { cardIds: ["x"] })).toEqual([]);
+    await answer("waiting_done", { cardId: all.find((w) => w.card?.id === "KADE-4")!.id.split(":")[1], done: "cleared" });
+    expect((await answer("waiting", {}) as Waiting[]).filter((w) => w.card).map((w) => w.card!.id)).toEqual(["KADE-3", "KADE-1", "KADE-2"]);
   });
 
   it("an answer sent for a question folds it and adds your message", async () => {
@@ -28,7 +41,7 @@ describe("browser mode's demo chat", () => {
     await answer("send_chat", { threadId: chat.id, text: "Merge it", files: [], answersItem: ask.id });
     const item = await answer("chat_item", { id: ask.id }) as ChatItem;
     expect(item).toMatchObject({ waiting: false, answer: "Merge it" });
-    expect((await answer("waiting", {}) as Waiting[]).map((w) => w.id)).toEqual(["demo-coord-ask"]);
+    expect((await answer("waiting", {}) as Waiting[]).filter((w) => !w.card).map((w) => w.id)).toEqual(["demo-coord-ask"]);
     const after = (await answer("chat_messages_page", { threadId: chat.id }) as ChatPage).messages;
     expect(after.at(-1)).toMatchObject({ role: "user", bodyMd: "Merge it" });
   });

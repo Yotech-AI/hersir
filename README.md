@@ -71,7 +71,7 @@ that researches a feature before it's built.
 - **The Editor and Terminal, built in.** Open a project or a card's worktree, see its git status and edit it, with your own shell in a panel under the code or on its own page. [Read more](docs/features/editor-and-terminal.md)
 - **Memory.** The Chief and you keep notes for later; agents read each repository's AGENTS.md. [Read more](docs/features/memory.md)
 - **Your own CLI setup.** What an agent may run, its MCP servers, hooks and skills are your CLI's own settings: Hersir keeps no tool rules, server list or logins of its own. [Read more](docs/features/tools.md)
-- **What waits for you.** Questions, approvals, commands to run and cards to review wait for you at the end of the chat. [Read more](docs/features/chief.md#what-waits-for-you)
+- **What waits for you.** Questions, approvals, commands to run and cards to review wait for you in the corner of the chat. [Read more](docs/features/chief.md#what-waits-for-you)
 
 ## Install
 

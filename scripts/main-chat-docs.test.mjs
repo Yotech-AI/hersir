@@ -95,8 +95,8 @@ describe("one chat with the Chief in the docs", () => {
       "answer** makes your next message the answer.");
     expect(chief).toContain('Once it no longer waits, the block folds to one line: "You answered: …", "You dismissed it", or "Closed by HT ' +
       'Coordinator: …" with why, as the Chief or a Coordinator closes its own ask once it no longer matters. A click on the line opens it again, to read.');
-    expect(chief).toContain("What a Coordinator asks shows the same way. The asks under the chat's last answer, right above, don't show here again: " +
-      "the pill still counts them, and up and down go to them.");
+    expect(chief).toContain("What a Coordinator asks shows the same way. The asks under the chat's last answer don't show here again: " +
+      "the pill still counts them, and up and down go to them in the chat.");
     // the window's own words
     const asks = read("src/lib/asks.ts");
     expect(asks).toContain('export const TYPE_OWN = "Type your own answer";');

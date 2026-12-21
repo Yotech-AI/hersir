@@ -7,6 +7,7 @@
 // timers; settle() lets the page settle as a browser does. useChat is a store the test changes; the api is a fake.
 // HT-82 QA: the asks under the chat's last answer are left out of Waiting for you, the pill counts them and goes to their
 // blocks in the chat; an ask's address keeps the chat's last message in view when Waiting for you under it fills the view.
+// Jeffrey's boss (2026-12-21): on a computer Waiting for you floats in the chat's corner, so only on a phone is it under it.
 import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage, Host, LiveRun, Member, Run, SeqEvent, Task, Team, Waiting } from "../types";
@@ -254,6 +255,8 @@ const h = vi.hoisted(() => ({
   editors: new Map<string, Record<string, unknown>>(),
   /** HT-82 QA: what a read answers, by its fetch's source and deps; undefined: `runs`. */
   reads: null as null | ((fetch: string, deps: unknown[]) => unknown),
+  /** The phone's layout (Waiting for you at the end of the chat) instead of a computer's (in its corner). */
+  phone: false,
 }));
 
 vi.mock("react-markdown", async (orig) => {
@@ -284,6 +287,7 @@ vi.mock("./chat/useChat", async (orig) => {
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (...a: unknown[]) => { h.calls.push(["openUrl", a]); return Promise.resolve(); } }));
 vi.mock("./MarkdownEditor", () => ({ MarkdownEditor: (p: Record<string, unknown>) => { h.editors.set(String(p.ariaLabel), p); return null; } }));
 vi.mock("../lib/useDropZone", () => ({ useDropZone: () => false }));
+vi.mock("./phone/usePhone", () => ({ PHONE_QUERY: "(max-width: 599px)", usePhoneLayout: () => h.phone, useVisualViewport: () => {} }));
 vi.mock("../lib/useLiveRuns", () => ({ useLiveRuns: () => h.live }));
 // onWrites: GA-298's chat project (components/chat/useChatProject.ts) listens for written projects
 vi.mock("../lib/useData", () => ({ useData: (fetch: () => unknown, deps: unknown[] = []) => ({ data: h.reads?.(String(fetch), deps) ?? h.runs, error: null,
@@ -314,6 +318,7 @@ async function chat(over: Record<string, unknown>) {
 const parsed = (t: string) => h.parses.get(t) ?? 0;
 
 beforeEach(() => {
+  h.phone = false;
   h.parses.clear();
   h.calls.length = 0;
   for (const k of Object.keys(h.api)) delete h.api[k];
@@ -1785,7 +1790,8 @@ describe("the asks under the chat's last answer (HT-82)", () => {
     expect(h.editors.get("Message the Chief")!.placeholder).toBe("Ask the Chief. @ names a project");
   });
 
-  it("its address (#/chat?item=<id>) shows the chat's last message in view when Waiting for you under it fills the view", async () => {
+  it("its address (#/chat?item=<id>) shows the chat's last message in view when Waiting for you under it fills the view (a phone's)", async () => {
+    h.phone = true;
     h.chat = { ...h.chat, messages: asking() };
     // the hold's why is 60 lines: 1,200px, more than the 800px view
     waits([hold(60), asked("m10", "Which database?", 9)]);
@@ -1800,6 +1806,16 @@ describe("the asks under the chat's last answer (HT-82)", () => {
     // what loads under it later doesn't push it out
     await chat({ messages: asking() });
     expect(inView(s)).toContain(rowOf("Which database?"));
+  });
+
+  it("on a computer Waiting for you is in the corner, not under it: the address opens the chat at its end, the message in view", async () => {
+    h.chat = { ...h.chat, messages: asking() };
+    waits([hold(60), asked("m10", "Which database?", 9)]);
+    await mount(<ChatThread threadId="c1" agent={lead} item="m10" />);
+    const s = scroller()!;
+    expect(s.scrollTop).toBe(end(s));
+    expect(inView(s)).toContain(rowOf("Which database?"));
+    expect(byClass(container, "waiting-corner")).toHaveLength(1);
   });
 
   it("its address still opens the chat at its end when the message is in view there", async () => {

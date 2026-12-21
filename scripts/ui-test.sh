@@ -263,7 +263,7 @@
 #     (a) text typed in the box is kept in hersir.chat.drafts, and is still in the box after the board and back; (b) after a
 #     restart the text is back; emptying the box takes its draft away.
 # 31. the cards to review (HT-84), against prep_review_block's SHOP-1 (#88) and SHOP-2 (#91) in Review, their pull requests
-#     from its fake gh (SHOP-2 has conflicts with its base): one block at the end of the main chat, "Ready for review" with
+#     from its fake gh (SHOP-2 has conflicts with its base): one block in the chat's corner (opened), "Ready for review" with
 #     "2 cards", a row per card (the title, #number with GitHub's icon, the identifier, "branch → base", QA passed, the lines
 #     and files); SHOP-2's "Conflicts" in --danger and its Merge off with why in its title, SHOP-1's Merge on; the pill says
 #     "2 waiting for you" and "1 of 1". In dark and in light the block follows the theme, and a still of each goes to

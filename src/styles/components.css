@@ -940,6 +940,28 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .waiting-pill .wf-step::before { content: "·"; margin-right: 6px; }
 /* HT-62: Show 2 hidden, quiet, after up and down */
 .waiting-pill .wf-show { color: var(--text-2); }
+/* Jeffrey's boss (2026-12-21): on a computer what waits floats in the chat's bottom right corner, over the chat, just above
+   the text box's part of the page: the pill is its head, then a row per block and the block you are at, open. Its list
+   scrolls on its own. Folded, only the pill shows. */
+.chat-composer { position: relative; }
+.waiting-corner { position: absolute; z-index: 4; right: 16px; bottom: calc(100% + 8px); display: flex; flex-direction: column;
+  width: min(360px, calc(100% - 32px)); max-height: min(64vh, 620px, var(--corner-max, 100vh)); border: 1px solid var(--line-2); border-radius: var(--radius-xl);
+  background: var(--raised); box-shadow: 0 16px 40px -16px rgb(0 0 0 / 60%); }
+.waiting-corner.folded { width: auto; border-radius: var(--radius-pill); }
+.waiting-corner .waiting-pill { flex: none; align-self: stretch; width: auto; height: 40px; margin: 0; padding: 0 6px 0 14px; border: 0; background: none; }
+.waiting-corner .waiting-pill .wf-fold { margin-left: auto; }
+.waiting-corner .waiting-for-you { gap: 6px; min-height: 0; margin: 0; padding: 4px 8px 8px; border-top: 1px solid var(--line); overflow-y: auto; }
+.waiting-corner .wf-title { display: none; }
+.waiting-corner .waiting-block, .waiting-corner .ask-block { flex: none; background: var(--bg); }
+.wf-row { display: flex; align-items: center; gap: 10px; flex: none; width: 100%; padding: 7px 8px; border: 0; border-radius: var(--radius); background: none;
+  color: var(--text-3); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.wf-row:hover { background: var(--hover); color: var(--text-2); }
+.wf-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.wf-row .icon { flex: none; }
+.wf-row-text { display: flex; flex-direction: column; min-width: 0; }
+.wf-row-text > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wf-row-text b { color: var(--text); font-weight: 600; }
+.wf-row-line { font-size: var(--fs-xs); }
 
 /* The composer (HT-40, Figma frame 01): one box, 54 high for one line. In it one row: + (36 square, no line), the text, and
    Send (36 round, the accent), or Stop and Queue while the Chief answers. Files added sit above that row. A click in the box

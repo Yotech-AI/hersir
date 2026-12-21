@@ -17,6 +17,9 @@
 // HT-84: the cards to review are one block, "Ready for review" (its aria-label), with a row per card.
 // HT-82: what the Chief asks is its ask block (section.ask-block, its head .ask-head), labelled by its ask, which chatItem
 // reads: here it answers as the ask that waits, titled as its entry.
+// Jeffrey's boss (2026-12-21): on a computer Waiting for you floats in the chat's corner, the block you are at open and the
+// others one row each. Hiding works the same there: these tests run in the phone's layout, where every block is open as
+// before, and "in the corner" below has a computer's.
 // React renders the real ChatThread into the stand-in DOM of ChatCardMerge.test.tsx (copied: there is no DOM library in
 // the project), with querySelector for a block's place and closest for tag names. What waits is a store the test changes;
 // the api never answers; localStorage is a Map; animation frames run when the test says so.
@@ -158,6 +161,8 @@ const h = vi.hoisted(() => ({
   scrolled: [] as unknown[],
   /** HT-84: what pullRequestsFor answers for the card ids it is asked; null: it never answers. */
   pulls: null as null | ((ids: string[]) => PullRow[]),
+  /** The phone's layout: Waiting for you at the end of the chat, every block open; false: a computer's corner. */
+  phone: true,
 }));
 vi.mock("../../api", async (orig) => {
   const real = await orig<Record<string, unknown>>();
@@ -199,6 +204,7 @@ vi.mock("../../lib/hosts", async (orig) => {
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: () => Promise.resolve() }));
 vi.mock("../MarkdownEditor", () => ({ MarkdownEditor: () => null }));
 vi.mock("../../lib/useDropZone", () => ({ useDropZone: () => false }));
+vi.mock("../phone/usePhone", () => ({ PHONE_QUERY: "(max-width: 599px)", usePhoneLayout: () => h.phone, useVisualViewport: () => {} }));
 vi.mock("../../lib/useLiveRuns", () => ({ useLiveRuns: () => [] }));
 // HT-82: an ask's block reads its ask (chatItem, by its id): it answers as the ask that waits, titled as its entry of the list
 vi.mock("../../lib/useData", () => ({ useData: (fetch: () => unknown, deps: unknown[] = []) => {
@@ -278,7 +284,7 @@ const lastScrolled = () => {
 beforeEach(() => {
   kept.clear();
   queued.clear();
-  Object.assign(h, { list: [hold(1), hold(2), hold(3)], failed: false, remote: null, asked: [], calls: [], scrolled: [], pulls: null });
+  Object.assign(h, { list: [hold(1), hold(2), hold(3)], failed: false, remote: null, asked: [], calls: [], scrolled: [], pulls: null, phone: true });
 });
 afterEach(async () => { await unmount(); vi.useRealTimers(); });
 
@@ -782,5 +788,84 @@ describe("HT-84: the cards to review as one block, in the chat", () => {
     await act(async () => { vi.advanceTimersByTime(120_000); });
     await flush();
     expect(asked()).toBe(first);
+  });
+});
+
+// Jeffrey's boss (2026-12-21): on a computer, in the chat's bottom right corner: the pill on top, the block you are at open,
+// every other block one row. Hiding, Show N hidden, up and down and the rows work on it there.
+describe("in the corner (a computer's)", () => {
+  beforeEach(() => { h.phone = false; });
+  const corner = () => container.all().find((n) => cls(n).includes("waiting-corner"));
+  const rows = () => container.all().filter((n) => n.nodeName === "BUTTON" && cls(n).includes("wf-row"));
+  const rowTitles = () => rows().map((r) => r.all().find((x) => x.nodeName === "B")?.textContent);
+  const rowOf = (title: string) => rows().find((r) => r.all().find((x) => x.nodeName === "B")?.textContent === title);
+
+  it("is there, outside the conversation, with the pill on top; the block it is at is open, the others are rows", async () => {
+    await mount();
+    expect(corner()).toBeDefined();
+    expect(corner()!.closest(".chat-scroll")).toBeNull();
+    expect(pill()!.parentNode).toBe(corner());
+    expect(section()!.parentNode).toBe(corner());
+    expect(shown()).toEqual(["BILL-1 is on hold"]);
+    expect(current()).toEqual(["BILL-1 is on hold"]);
+    expect(rowTitles()).toEqual(["BILL-2 is on hold", "BILL-3 is on hold"]);
+  });
+
+  it("a click on a row opens its block there, and scrolls only the corner to it", async () => {
+    await mount();
+    await click(rowOf("BILL-3 is on hold"));
+    await frames();
+    expect(shown()).toEqual(["BILL-3 is on hold"]);
+    expect(rowTitles()).toEqual(["BILL-1 is on hold", "BILL-2 is on hold"]);
+    expect(inPill("wf-step")?.textContent).toBe("3 of 3");
+    expect((h.scrolled.at(-1) as FakeNode).closest(".waiting-corner")).toBe(corner());
+  });
+
+  it("Hide for later on the open block opens the next; the pill still counts it and has Show 1 hidden, which brings it back", async () => {
+    await mount();
+    h.calls = [];
+    await click(hideOf("BILL-1 is on hold"));
+    expect(shown()).toEqual(["BILL-2 is on hold"]);
+    expect(rowTitles()).toEqual(["BILL-3 is on hold"]);
+    expect(inPill("wf-count")?.textContent).toBe("3 waiting for you");
+    expect(pillButton("Show 1 hidden")).toBeDefined();
+    expect(h.calls).toEqual([]);
+    await click(pillButton("Show 1 hidden"));
+    await frames();
+    expect(shown()).toEqual(["BILL-1 is on hold"]);
+    expect(rowTitles()).toEqual(["BILL-2 is on hold", "BILL-3 is on hold"]);
+  });
+
+  it("with every block hidden: only the pill, with the full count and Show 3 hidden", async () => {
+    await mount();
+    for (const n of [1, 2, 3]) await click(hideOf(`BILL-${n} is on hold`));
+    expect(section()).toBeUndefined();
+    expect(inPill("wf-count")?.textContent).toBe("3 waiting for you");
+    expect(pillButton("Show 3 hidden")).toBeDefined();
+  });
+
+  it("the pill's last button folds it to the pill, and Next opens it again at the next block", async () => {
+    await mount();
+    expect(pillButton("Fold")!.getAttribute("aria-expanded")).toBe("true");
+    await click(pillButton("Fold"));
+    expect(cls(corner()!)).toContain("folded");
+    expect(section()).toBeUndefined();
+    expect(pillButton("Show what waits")!.getAttribute("aria-expanded")).toBe("false");
+    await click(pillButton("Next"));
+    expect(cls(corner()!)).not.toContain("folded");
+    expect(shown()).toEqual(["BILL-2 is on hold"]);
+  });
+
+  it("an address naming a hidden item opens the corner at it, also while it is folded", async () => {
+    kept.set("hersir.waiting.hidden", JSON.stringify([{ id: "hold:t2", since: 2 }]));
+    await mount();
+    await click(pillButton("Fold"));
+    expect(cls(corner()!)).toContain("folded");
+    // its notification opens the chat at it: the same chat, now with the address
+    await act(async () => { root!.render(<ChatThread threadId="c1" agent={lead} item="hold:t2" />); });
+    for (let i = 0; i < 3; i++) await frames();
+    expect(cls(corner()!)).not.toContain("folded");
+    expect(shown()).toEqual(["BILL-2 is on hold"]);
+    expect(lastScrolled()).toEqual({ title: "BILL-2 is on hold", at: "1" });
   });
 });

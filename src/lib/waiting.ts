@@ -100,6 +100,11 @@ export const isChiefItem = (w: Pick<Waiting, "id" | "kind">): boolean => (w.kind
 /** The pill above the text box: "3 waiting for you". */
 export const waitingCount = (n: number): string => `${n} waiting for you`;
 
+/** Jeffrey's boss: on a computer what waits floats in the chat's bottom right corner, 360 wide and 16 from the edge. It starts
+ *  open only when the chat's column (`col` wide, in a pane `pane` wide) leaves it that room, apart from the column's own 24 of
+ *  padding; else folded to its head. */
+export const cornerFits = (pane: number, col: number): boolean => (pane - col) / 2 + 24 >= 360 + 16;
+
 /** And where you are in them: "1 of 3". */
 export const waitingStep = (at: number, n: number): string => `${Math.min(n, Math.max(1, at + 1))} of ${n}`;
 

@@ -129,9 +129,13 @@ describe("Answer on HT's Coordinator's question, in the main chat", () => {
   });
 });
 
+// the ask waits in the sheet above the text box; a card on hold beside it keeps Waiting for you, with its blocks' answers, on
+// the page (on a computer it is drawn in the corner only when something is in it)
+const HELD: Waiting = { id: "hold:t9", kind: "hold", title: "Hersir trimmed has a card on hold", text: "Why", since: 1, links: [] };
+
 describe("a ready answer on a block under Waiting for you", () => {
   it("for HT's Coordinator's question goes as its answer, and the main chat doesn't show itself answering", async () => {
-    h.waits = [asks({ answers: ["CSV", "JSON"] })];
+    h.waits = [HELD, asks({ answers: ["CSV", "JSON"] })];
     thread();
     await h.section!.onAnswer("q1", "CSV");
     expect(h.calls).toEqual([["sendChat", ["c1", "CSV", null, [], "q1"]]]);
@@ -140,7 +144,7 @@ describe("a ready answer on a block under Waiting for you", () => {
 
   it("for what the Chief asked, the main chat shows itself answering, as before", async () => {
     h.items = [chiefAsks()];
-    h.waits = [asks({ id: "m1", title: "The Chief asks", answers: ["CSV"] })];
+    h.waits = [HELD, asks({ id: "m1", title: "The Chief asks", answers: ["CSV"] })];
     thread();
     await h.section!.onAnswer("m1", "CSV");
     expect(h.calls).toEqual([["sendChat", ["c1", "CSV", null, [], "m1"]]]);

@@ -51,7 +51,7 @@ After 0.24.0, Hersir keeps its board, its workflow and its agents, and everythin
 
 | What left | Where to find it now |
 |---|---|
-| The Inbox | **Waiting for you**, at the end of your chat with the Chief: the same questions, approvals, commands to run, held cards and cards to review, each with its buttons ([What waits for you](features/chief.md#what-waits-for-you)). |
+| The Inbox | **Waiting for you**, in the corner of your chat with the Chief: the same questions, approvals, commands to run, held cards and cards to review, each with its buttons ([What waits for you](features/chief.md#what-waits-for-you)). |
 | New task (its form, its button and the N key) | Ask the Chief: the project's Coordinator makes the cards. **Ask the Chief for a card**, on a project's tasks or its page, opens the chat with the project named ([Clients, projects and cards](features/board.md#clients-projects-and-cards)). |
 | The list of chats, and New chat | One chat with the Chief, which goes on where you left it. Your other chats stay as earlier chats, to read: **Search** (Ctrl+K, Cmd+K on macOS) finds what was written in them ([The chat](features/chief.md#the-chat)). |
 | MCP servers in Settings, and an agent's tools, allowed commands, permission mode and folders | Your CLI: add MCP servers the way it adds them, like \`claude mcp add\`, and set what agents may run in its settings, like \`~/.claude/settings.json\`. Every run loads them, and what they don't allow asks you in the chat ([Tools per agent](features/tools.md)). |

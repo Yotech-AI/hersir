@@ -1501,7 +1501,7 @@ export async function chatArchiveProbe() {
   const sheet = () => q<HTMLElement>(".ask-sheet");
   const blocks = () => [...document.querySelectorAll<HTMLElement>(".waiting-for-you .waiting-block, .waiting-for-you .ask-block")];
   // HT-83: the demo data's GFW-2, in Review, waits for your review too
-  await waitFor(() => (sheet() && blocks().length > 0 && q(".waiting-pill .wf-count") ? true : null), 5000);
+  await waitFor(() => { openWaitingCorner(); return sheet() && blocks().length > 0 && q(".waiting-pill .wf-count") ? true : null; }, 5000);
   const block = sheet();
   const waiting = { head: textOf(block?.querySelector(".ask-title")), who: textOf(block?.querySelector(".ask-who")), text: textOf(block?.querySelector(".ask-text")),
     docked: !!asked()?.querySelector(".ask-block.docked"), no_own_row: !!block && !block.querySelector(".ask-own, input"),
@@ -1542,10 +1542,14 @@ export async function chatArchiveProbe() {
 /** HT-62, against prep_chats' data, where the Chief's question "Which database?" waits in the main chat (Chat 1), and (HT-83)
  * the demo data's GFW-2, in Review, waits for your review. The question waits in the sheet above the text box, which the pill
  * doesn't count: it says "1 waiting for you", so the block to hide is GFW-2's Ready for review. Phase a:
- * Hide for later in its block's head takes the block away from the end of the chat; the pill still says "1 waiting for you"
+ * Hide for later in its block's head takes the block out of Waiting for you (on a computer in the chat's corner); the pill still says "1 waiting for you"
  * and has Show 1 hidden, and localStorage (hersir.waiting.hidden) keeps it. Phase b, a restart on the same WebKit storage:
  * the block is still hidden, with the same pill; Show 1 hidden brings it back, marked current and in view, the button goes
  * and nothing is kept any more. */
+/** Jeffrey's boss: on a computer Waiting for you floats in the chat's corner, folded when the window leaves it no room beside
+ *  the chat (the cage's 1280 does): open it, as its button does. */
+function openWaitingCorner() { q<HTMLButtonElement>(".waiting-corner.folded .wf-fold")?.click(); }
+
 export async function waitingHideProbe(phase: "a" | "b") {
   const block = () => [...document.querySelectorAll<HTMLElement>(".waiting-for-you .waiting-block")].find((b) => b.getAttribute("aria-label") === "Ready for review") ?? null;
   const pill = () => ({ count: textOf(q(".waiting-pill .wf-count")), show: textOf(q(".waiting-pill .wf-show")),
@@ -1560,7 +1564,7 @@ export async function waitingHideProbe(phase: "a" | "b") {
     return { ok: false, phase, error: "the chat with the question Which database? and the pill did not show", hash: location.hash, page: textOf(q(".main")).slice(0, 300) };
   }
   if (phase === "a") {
-    const b = await waitFor(block, 5000);
+    const b = await waitFor(() => { openWaitingCorner(); return block(); }, 5000);
     const hide = b ? [...b.querySelectorAll<HTMLButtonElement>(".wf-head button")].find((x) => x.getAttribute("aria-label") === "Hide for later") ?? null : null;
     // HT-82: Ready for review has no × (the question, with Hide for later before ×, is in the sheet, not here)
     const button = { found: !!hide, text: textOf(hide), title: hide?.getAttribute("title") ?? null, icon: !!hide?.querySelector("svg"),
@@ -8112,7 +8116,7 @@ export async function boardSummaryProbe() {
 }
 
 /** HT-84: the cards to review, against prep_review_block's SHOP-1 (#88, mergeable) and SHOP-2 (#91, conflicts) in Review,
- *  their pull requests from its fake gh: one block at the end of the main chat, "Ready for review" with "2 cards", a row
+ *  their pull requests from its fake gh: one block under Waiting for you (on a computer in the chat's corner, opened), "Ready for review" with "2 cards", a row
  *  per card with its title, #number and GitHub's icon, the identifier and "branch → base", QA passed, the lines and files;
  *  SHOP-2's "Conflicts" in the failed colour and its Merge off with why, SHOP-1's Merge on; the pill counts 2 and steps to
  *  the block once ("1 of 1"). In dark and in light the block follows the theme, and a still of each goes to GZ_SHOTS
@@ -8124,7 +8128,7 @@ export async function reviewBlockProbe() {
   const rowOf = (id: string) => rowEls().find((r) => textOf(r.querySelector(".pr-sub .id")) === id) ?? null;
   const fail = (step: string) => ({ ok: false, failed_at: step, ...out, page: textOf(q(".chat-main")).slice(0, 600) });
   // the rows are read from gh: wait until SHOP-2's conflicts show
-  if (!(await waitFor(() => (rowEls().length === 2 && rowOf("SHOP-2")?.querySelector(".pr-conflicts") ? true : null), 20000))) {
+  if (!(await waitFor(() => { openWaitingCorner(); return rowEls().length === 2 && rowOf("SHOP-2")?.querySelector(".pr-conflicts") ? true : null; }, 20000))) {
     out.rows_seen = rowEls().map((r) => textOf(r));
     return fail("the main chat shows no block of 2 cards to review with SHOP-2's conflicts");
   }

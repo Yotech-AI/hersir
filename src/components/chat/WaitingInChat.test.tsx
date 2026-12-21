@@ -1,16 +1,20 @@
-// HT-12 QA: Waiting for you in the chat you write in. At the end of the conversation the section with a block per entry of
-// waiting(); above the text box the pill, whose count is the number of blocks; up and down scroll the chat to the block they
-// step to (its data-waiting place). With nothing waiting there is no section and no count; an earlier chat has neither, and
-// doesn't ask for them. A ready answer on a block goes as the answer to its item, and leaves what you typed.
-// Rendered to HTML on the server. The chat's scroll box is a stand-in, given to its ref as the element is made (React's JSX
-// runtime is wrapped), so a step can be followed to the block it scrolls to.
+// HT-12 QA: Waiting for you in the chat you write in. Jeffrey's boss (2026-12-21, changed on purpose): on a computer it floats
+// in the chat's bottom right corner, over the chat and outside the conversation: the pill on top, whose count is the number
+// of blocks, then a row per block and the block up and down are at open; up and down, or a click on a row, go to the block
+// they step to (its data-waiting place) there. On a phone it is as before: at the end of the conversation a block per entry
+// of waiting(), the pill above the text box, and up and down scroll the chat. With nothing waiting there is no section and
+// no count; an earlier chat has neither, and doesn't ask for them. A ready answer on a block goes as the answer to its item,
+// and leaves what you typed.
+// Rendered to HTML on the server. The chat's scroll box and its page are a stand-in, given to their refs as the elements are
+// made (React's JSX runtime is wrapped), so a step can be followed to the block it goes to.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Member, Waiting } from "../../types";
 
 const h = vi.hoisted(() => ({ list: [] as Waiting[], asked: [] as boolean[], calls: [] as [string, unknown[]][], asks: [] as string[],
-  scrolled: [] as [string, unknown][], pill: null as null | { count: number; step: number; onStep: (n: number) => void },
-  section: null as null | { list: Waiting[]; step: number; onAnswer: (item: string, text: string) => Promise<void> } }));
+  scrolled: [] as [string, unknown][], phone: false,
+  pill: null as null | { count: number; step: number; onStep: (n: number) => void; folded?: boolean; onFold?: () => void },
+  section: null as null | { list: Waiting[]; step: number; onAnswer: (item: string, text: string) => Promise<void>; onStep?: (n: number) => void } }));
 // the chat's scroll box: what it is asked for, and the blocks it scrolls into view
 const box = vi.hoisted(() => ({
   querySelector: (sel: string) => { h.asks.push(sel); return { scrollIntoView: (o: unknown) => { h.scrolled.push([sel, o]); } }; },
@@ -18,7 +22,7 @@ const box = vi.hoisted(() => ({
 }));
 const giveBox = vi.hoisted(() => (props: unknown) => {
   const p = props as { className?: string; ref?: { current: unknown } } | null;
-  if (p?.className === "chat-scroll" && p.ref && typeof p.ref === "object") p.ref.current = box;
+  if ((p?.className === "chat-scroll" || p?.className?.startsWith("chat-main")) && p.ref && typeof p.ref === "object") p.ref.current = box;
 });
 vi.mock("react/jsx-dev-runtime", async (orig) => {
   const R = await orig<typeof import("react/jsx-dev-runtime")>();
@@ -49,6 +53,9 @@ vi.mock("../../lib/waiting", async (orig) => ({ ...(await orig<typeof import("..
   // HT-62: the thread reads the list with useWaitingRead (its last read apart from a failed one)
   useWaitingRead: (on: boolean) => { h.asked.push(on); const list = on ? h.list : []; return { list, read: list }; } }));
 vi.mock("../MarkdownEditor", () => ({ MarkdownEditor: () => <div data-editor="" /> }));
+// the next frame: at once (in the corner a step scrolls to its block once it is drawn)
+vi.stubGlobal("requestAnimationFrame", (f: (t: number) => void) => { f(0); return 0; });
+vi.mock("../phone/usePhone", () => ({ PHONE_QUERY: "(max-width: 599px)", usePhoneLayout: () => h.phone, useVisualViewport: () => {} }));
 vi.mock("./WaitingForYou", async (orig) => {
   const real = await orig<typeof import("./WaitingForYou")>();
   return {
@@ -66,12 +73,65 @@ const entry = (n: number, o: Partial<Waiting> = {}): Waiting => ({ id: `hold:t${
 const thread = (o: { readOnly?: boolean; threadId?: string | null } = {}) =>
   renderToStaticMarkup(<ChatThread threadId={o.threadId === undefined ? "c1" : o.threadId} agent={lead} readOnly={o.readOnly} />).replace(/<!-- -->/g, "");
 const blocks = (html: string) => html.split('<section class="waiting-block').length - 1;
+const rows = (html: string) => html.split('<button type="button" class="wf-row"').length - 1;
 
 beforeEach(() => {
-  Object.assign(h, { list: [entry(1), entry(2), entry(3)], asked: [], calls: [], asks: [], scrolled: [], pill: null, section: null });
+  Object.assign(h, { list: [entry(1), entry(2), entry(3)], asked: [], calls: [], asks: [], scrolled: [], pill: null, section: null, phone: false });
 });
 
-describe("Waiting for you in the chat you write in", () => {
+describe("Waiting for you in the chat you write in, on a computer: in the bottom right corner", () => {
+  it("floats over the chat, outside the conversation: the pill with the count on top, then a row per block and the one it is at open", () => {
+    const html = thread();
+    expect(h.asked).toEqual([true]);
+    expect(blocks(html)).toBe(1);
+    expect(rows(html)).toBe(2);
+    expect(html).toContain('<button type="button" class="wf-count">3 waiting for you</button>');
+    expect(html).toContain('<span class="wf-step" aria-live="polite">1 of 3</span>');
+    // after the conversation, at the top of the box's part of the page; the pill, then the section, then the box
+    const composer = html.indexOf('<div class="chat-composer">'), corner = html.indexOf('<div class="waiting-corner">');
+    const pill = html.indexOf('class="waiting-pill"'), section = html.indexOf('<section class="waiting-for-you"'), editor = html.indexOf("data-editor");
+    expect(composer).toBeGreaterThan(html.indexOf('class="chat-scroll"'));
+    expect(corner).toBe(composer + '<div class="chat-composer">'.length);
+    expect(pill).toBeGreaterThan(corner);
+    expect(section).toBeGreaterThan(pill);
+    expect(editor).toBeGreaterThan(section);
+    // the first block is the one the pill is at, open; it starts open without a measured window (a test's)
+    expect(html).toContain('<section class="waiting-block current" data-waiting="0"');
+    expect(h.pill!.count).toBe(h.section!.list.length);
+    expect(h.pill!.folded).toBe(false);
+    expect(typeof h.pill!.onFold).toBe("function");
+  });
+
+  it("the count is always the number of blocks: the one open and the rows", () => {
+    for (const n of [1, 2, 5, 12]) {
+      h.list = Array.from({ length: n }, (_, i) => entry(i + 1));
+      const html = thread();
+      expect(blocks(html)).toBe(1);
+      expect(rows(html)).toBe(n - 1);
+      expect(html).toContain(`>${n} waiting for you</button>`);
+      expect(html).toContain(`>1 of ${n}</span>`);
+    }
+  });
+
+  it("up and down, and a click on a row, go to the block they step to, and stop at the ends", () => {
+    thread();
+    const pill = h.pill!;
+    expect(h.section!.onStep).toBe(pill.onStep);
+    pill.onStep(1);
+    pill.onStep(2);
+    pill.onStep(5);
+    pill.onStep(-1);
+    expect(h.asks).toEqual(['[data-waiting="1"]', '[data-waiting="2"]', '[data-waiting="2"]', '[data-waiting="0"]']);
+    expect(h.scrolled.map(([, o]) => o)).toEqual(Array(4).fill({ block: "nearest", behavior: "smooth" }));
+    // each place asked for is a block's or a row's
+    const html = thread();
+    for (const sel of new Set(h.asks)) expect(html).toContain(sel.slice(1, -1));
+  });
+});
+
+describe("Waiting for you in the chat you write in, on a phone: at the end of the chat, as before", () => {
+  beforeEach(() => { h.phone = true; });
+
   it("is at the end of the conversation, and the pill with the count of its blocks is above the text box", () => {
     const html = thread();
     expect(h.asked).toEqual([true]);
@@ -115,6 +175,16 @@ describe("Waiting for you in the chat you write in", () => {
     for (const sel of new Set(h.asks)) expect(html).toContain(sel.slice(1, -1).replace(/"/g, '"'));
   });
 
+  it("has no corner, no rows and no fold", () => {
+    const html = thread();
+    expect(html).not.toContain("waiting-corner");
+    expect(rows(html)).toBe(0);
+    expect(h.pill!.onFold).toBeUndefined();
+    expect(h.section!.onStep).toBeUndefined();
+  });
+});
+
+describe("Waiting for you, wherever it is", () => {
   it("with nothing waiting there is no section and no count", () => {
     h.list = [];
     const html = thread();

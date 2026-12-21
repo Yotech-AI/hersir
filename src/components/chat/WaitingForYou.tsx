@@ -31,7 +31,8 @@
 // down step to the block once; Hide for later on it hides each of its cards.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ArrowUpRight, Ban, Check, CheckCheck, ChevronDown, ChevronUp, Copy, Eye, EyeOff, GitMerge, GitPullRequest, SquareArrowOutUpRight, StepForward, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
+import { ArrowUpRight, Ban, Check, CheckCheck, ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronUp, CirclePause, Copy, Eye, EyeOff, GitMerge, GitPullRequest, KeyRound, MessageCircleQuestion, ShieldCheck,
+  SquareArrowOutUpRight, StepForward, Terminal as TerminalIcon, Undo2, X, type LucideIcon } from "lucide-react";
 import {
   answerPermission, approvePendingAction, continueAfterRunForMe, discardPendingAction, mergeCard, pullRequestsFor, updateTask, waitingDone,
 } from "../../api";
@@ -40,8 +41,9 @@ import { loadSendBack, NO_BUILDER_RUN, sendBack, sendBackPlaceholder, sendBackTi
 import { usePending } from "../../lib/usePending";
 import {
   blockAttr, callIdOf, cardCount, cardIdOf, isChiefItem, mergeOff, NO_PULL_REQUEST, OPEN_ON_BITBUCKET, permissionOf, READY_FOR_REVIEW,
-  runForMeNote, showHidden, waitBlocks, waitingCount, waitingStep,
+  runForMeNote, showHidden, waitBlocks, waitingCount, waitingStep, type WaitBlock,
 } from "../../lib/waiting";
+import { snippet } from "../../lib/chat";
 import { andMore } from "../../lib/chatOpen";
 import { PULLS_SHOWN } from "../../lib/chatBlocks";
 import { openCardTab } from "../../lib/chatSide";
@@ -356,20 +358,41 @@ function ReviewBlock({ items, at, current, onHide }: { items: Waiting[]; at: num
   );
 }
 
+const KIND_ICONS: Record<Waiting["kind"], LucideIcon> = {
+  question: MessageCircleQuestion, approval: ShieldCheck, permission: KeyRound, run_for_me: TerminalIcon, hold: CirclePause, review: GitPullRequest,
+};
+
+/** Jeffrey's boss: in the corner, a block you aren't at is one row: its kind's icon, its title (an ask's says who asks, as its
+ *  block does), and on a quiet line its card and the first words of its text, or the cards to review. A click steps to it. */
+function WaitingRow({ b, at, onStep }: { b: WaitBlock; at: number; onStep: (at: number) => void }) {
+  const w = b.items[0]!;
+  const Icon = KIND_ICONS[w.kind];
+  const title = b.reviews ? `${READY_FOR_REVIEW} · ${cardCount(b.items.length)}` : isChiefItem(w) ? waitingAsker(w.title) : w.title;
+  const line = b.reviews ? b.items.map((x) => x.card?.id).filter(Boolean).join(", ")
+    : [w.card?.id, w.text && snippet(w.text, "", 120)].filter(Boolean).join(" · ");
+  return (
+    <button type="button" className="wf-row" {...{ [blockAttr]: at }} onClick={() => onStep(at)}>
+      <Icon className="icon sm" aria-hidden />
+      <span className="wf-row-text"><b>{title}</b>{line && <span className="wf-row-line">{line}</span>}</span>
+    </button>
+  );
+}
+
 /** The section at the end of the main chat; nothing when nothing waits. `step`: the block up and down are at. `list`: the
  *  entries that show (HT-62: not the ones hidden for later), the oldest first; HT-84: the cards to review in it are one
  *  block (waitBlocks). HT-82: `skip`, the asks whose blocks are under the chat's last answer, right above: they keep their
  *  place among the blocks (up and down go to them there) but don't show here again. */
-export function WaitingForYou({ list, step, you, onAnswer, onHide, skip }: {
+export function WaitingForYou({ list, step, you, onAnswer, onHide, skip, onStep }: {
   list: Waiting[]; step: number; you?: string; onAnswer: (itemId: string, text: string) => Promise<void>; onHide?: (w: Waiting) => void;
-  skip?: ReadonlySet<string>;
+  skip?: ReadonlySet<string>; onStep?: (at: number) => void;
 }) {
   const blocks = waitBlocks(list).map((b, i) => ({ b, i })).filter(({ b }) => !skip?.has(b.id));
   if (blocks.length === 0) return null;
   return (
     <section className="waiting-for-you" aria-label="Waiting for you">
       <h3 className="wf-title">Waiting for you</h3>
-      {blocks.map(({ b, i }) => (b.reviews
+      {blocks.map(({ b, i }) => (onStep && i !== step ? <WaitingRow key={b.id} b={b} at={i} onStep={onStep} />
+        : b.reviews
         ? <ReviewBlock key={b.id} items={b.items} at={i} current={i === step} onHide={onHide && (() => b.items.forEach(onHide))} />
         : isChiefItem(b.items[0]!) ? <WaitingAsk key={b.id} w={b.items[0]!} at={i} current={i === step} onAnswer={onAnswer} onHide={onHide} />
         : <Block key={b.id} w={b.items[0]!} at={i} current={i === step} you={you} onHide={onHide} />))}
@@ -380,13 +403,14 @@ export function WaitingForYou({ list, step, you, onAnswer, onHide, skip }: {
 /** Above the text box: "3 waiting for you · 1 of 3", up and down; a click on the count goes to the block it is at.
  *  Nothing when nothing waits. HT-62: `count` is all that waits, hidden or not; `shown` the blocks that show, which up and
  *  down step through and "1 of 2" counts; while `hidden` is more than 0, "Show 2 hidden" (`onShowHidden`). */
-export function WaitingPill({ count, shown = count, hidden = 0, step, onStep, onShowHidden }: {
+export function WaitingPill({ count, shown = count, hidden = 0, step, onStep, onShowHidden, folded, onFold }: {
   count: number; shown?: number; hidden?: number; step: number; onStep: (to: number) => void; onShowHidden?: () => void;
+  folded?: boolean; onFold?: () => void;
 }) {
   if (count === 0) return null;
   return (
     <div className="waiting-pill" role="group" aria-label="Waiting for you">
-      <button type="button" className="wf-count" title={shown > 0 ? "Go to it in the chat" : undefined} onClick={() => onStep(step)}>{waitingCount(count)}</button>
+      <button type="button" className="wf-count" title={!onFold && shown > 0 ? "Go to it in the chat" : undefined} onClick={() => onStep(step)}>{waitingCount(count)}</button>
       {shown > 0 && (
         <>
           <span className="wf-step" aria-live="polite">{waitingStep(step, shown)}</span>
@@ -399,6 +423,10 @@ export function WaitingPill({ count, shown = count, hidden = 0, step, onStep, on
       {hidden > 0 && onShowHidden && (
         <button type="button" className="btn ghost sm wf-show" title={showHidden(hidden)} aria-label={showHidden(hidden)} onClick={onShowHidden}>
           <Eye className="icon sm" />{showHidden(hidden)}</button>
+      )}
+      {onFold && (
+        <button type="button" className="btn ghost sm icon-only wf-fold" aria-label={folded ? "Show what waits" : "Fold"} title={folded ? "Show what waits" : "Fold"}
+          aria-expanded={!folded} onClick={onFold}>{folded ? <ChevronsUpDown className="icon sm" /> : <ChevronsDownUp className="icon sm" />}</button>
       )}
     </div>
   );

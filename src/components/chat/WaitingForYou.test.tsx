@@ -959,3 +959,69 @@ describe("HT-84: what lib/waiting reads for the block", () => {
     expect([w8.NO_PULL_REQUEST, w8.OPEN_ON_BITBUCKET]).toEqual(["No pull request", "Open on Bitbucket"]);
   });
 });
+
+// Jeffrey's boss (2026-12-21): on a computer what waits floats in the chat's bottom right corner, over the chat, instead of at
+// its end: the pill is its head, with a button that folds it to the head; the block up and down are at is open and every
+// other block is one row (its kind's icon, its title, its card and the first words of its text) that steps to it.
+describe("the corner: a row per block, the one you are at open", () => {
+  const corner = (list: Waiting[], step = 0, steps: number[] = []) => renderToStaticMarkup(
+    <WaitingForYou list={list} step={step} onAnswer={onAnswer} onStep={(n) => steps.push(n)} />).replace(/<!-- -->/g, "");
+  const rowsIn = (s: string) => s.split('<button type="button" class="wf-row"').slice(1).map((r) => r.slice(0, r.indexOf("</button>")));
+
+  it("only the block it is at is open; the others are rows in their place, each with its kind's icon, title and line", () => {
+    const s = corner(ALL, 5);
+    expect(blocksOf(s)).toHaveLength(1);
+    expect(blocksOf(s)[0]).toContain('aria-label="billing has a card on hold"');
+    const rows = rowsIn(s);
+    expect(rows.map((r) => /data-waiting="(\d+)"/.exec(r)![1])).toEqual(["0", "1", "2", "3", "4", "6"]);
+    expect(rows.map((r) => /<b>([^<]*)<\/b>/.exec(r)![1])).toEqual(["The Chief asks", "The Chief asks", "The Chief waits for your OK",
+      "The Frontend Agent wants to run a command for WEB-41", "shop-api asks you to run a command", "Ready for review · 1 card"]);
+    expect(rows.map((r) => textOf(/<span class="wf-row-line">([\s\S]*?)<\/span>/.exec(r)?.[1] ?? ""))).toEqual([
+      "SITE-44 · The footer links to three pages that are gone. Delete them, or keep them?", "API-40 · Can I add a column to orders?",
+      "Add to the note Chief/Notes", "WEB-41 · npm install sharp", "API-38 · libpq is missing.", "API-41"]);
+    expect(rows.map((r) => /lucide-([a-z-]+)/.exec(r)![1])).toEqual(
+      ["message-circle-question-mark", "shield-check", "shield-check", "key-round", "terminal", "git-pull-request"]);
+    // the block in the row's place, the open one between them
+    expect(s.indexOf('data-waiting="4"')).toBeLessThan(s.indexOf('data-waiting="5"'));
+    expect(s.indexOf('data-waiting="5"')).toBeLessThan(s.indexOf('data-waiting="6"'));
+  });
+
+  it("a click on a row steps to its block", () => {
+    const steps: number[] = [];
+    const out = WaitingForYou({ list: [W.hold!, W.run_for_me!], step: 0, onAnswer, onStep: (n) => steps.push(n) }) as ReactElement<{ children: ReactNode }>;
+    const find = (n: ReactNode): ReactElement<{ onClick: () => void; className?: string }> | null => {
+      if (Array.isArray(n)) { for (const x of n) { const f = find(x); if (f) return f; } return null; }
+      if (!n || typeof n !== "object" || !("props" in n)) return null;
+      const el = n as ReactElement<{ className?: string; children?: ReactNode; onClick: () => void }>;
+      if (el.type === "button" && el.props.className === "wf-row") return el;
+      // a row is drawn by a component of its own (no hooks); the open block isn't looked into
+      if (typeof el.type === "function") return "onStep" in el.props ? find((el.type as (p: unknown) => ReactNode)(el.props)) : null;
+      return find(el.props.children);
+    };
+    find(out.props.children)!.props.onClick();
+    expect(steps).toEqual([1]);
+  });
+
+  it("without onStep, as on the phone, every block is open as before", () => {
+    expect(blocksOf(html(ALL, 5))).toHaveLength(ALL.length);
+    expect(html(ALL, 5)).not.toContain("wf-row");
+  });
+
+  it("the pill's last button folds it to its head, and unfolds it again", () => {
+    let folds = 0;
+    const pill = (folded: boolean) => renderToStaticMarkup(
+      <WaitingPill count={3} step={0} onStep={() => {}} folded={folded} onFold={() => { folds++; }} />).replace(/<!-- -->/g, "");
+    expect(pill(false)).toContain('<button type="button" class="btn ghost sm icon-only wf-fold" aria-label="Fold" title="Fold" aria-expanded="true">');
+    expect(pill(true)).toContain('<button type="button" class="btn ghost sm icon-only wf-fold" aria-label="Show what waits" title="Show what waits" aria-expanded="false">');
+    expect(pill(false).endsWith("</button></div>")).toBe(true);
+    expect(renderToStaticMarkup(<WaitingPill count={3} step={0} onStep={() => {}} />)).not.toContain("wf-fold");
+    expect(folds).toBe(0);
+  });
+
+  it("it starts open only when the chat's column leaves it room on the right", () => {
+    // the column is 808 wide; the corner is 360 and 16 from the edge, and may cover the column's own 24 of padding
+    expect(w8.cornerFits(1520, 808)).toBe(true);
+    expect(w8.cornerFits(1440, 808)).toBe(false);
+    expect(w8.cornerFits(900, 852)).toBe(false);
+  });
+});
