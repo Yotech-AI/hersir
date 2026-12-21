@@ -607,13 +607,20 @@ pub fn apply_changes(db: &Db, ws: &str, changes: &[Incoming], last_seq: i64) -> 
                             out.tables.insert(ch.tbl.clone());
                         }
                         if wrote && !own {
-                            // in the change log too, as a write here would be (the activity, the devices' feed)
-                            let diff = ch.cols.clone().unwrap_or(Value::Null);
-                            match ch.op.as_str() {
-                                "insert" => w.insert(&ch.tbl, &ch.row_id, diff)?,
-                                "delete" => w.delete(&ch.tbl, &ch.row_id)?,
-                                _ => w.update(&ch.tbl, &ch.row_id, diff)?,
+                            // in the change log too, as a write here would be (the activity, the devices' feed), by the
+                            // member who made it (HT-171: "Assigned to you by Ana Ruiz"); a member not listed here yet is
+                            // named once the members are read
+                            let by = Some(ch.member_id.as_str()).filter(|m| !m.trim().is_empty());
+                            if let Some(m) = by {
+                                ensure_actor(c, m, None, "person")?;
                             }
+                            let op = match ch.op.as_str() {
+                                "insert" => "insert",
+                                "delete" => "delete",
+                                _ => "update",
+                            };
+                            let diff = (op != "delete").then(|| ch.cols.clone().unwrap_or(Value::Null));
+                            w.change_by(by, &ch.tbl, &ch.row_id, op, diff)?;
                         }
                     }
                     Err(e) => {

@@ -80,14 +80,19 @@ export function useRunSummaries(taskId: string, on: boolean): RunSummary[] {
 export const teammateRun = (runs: RunSummary[], claim: CardClaim): RunSummary | null =>
   runs.find((r) => runGoes(r.status, r.endedAt) && (r.memberId === claim.memberId || (!r.memberId && r.computerName === claim.deviceName))) ?? null;
 
+/** The keys a card's assignee has in its activity: `assigneeId` for a change made here, `assignee_actor_id` (the
+ *  column's) for a teammate's change pulled from Hersir Cloud. */
+const ASSIGNEE_KEYS = ["assigneeId", "assignee_actor_id"] as const;
+
 /** HT-171: who assigned the card to you, from its activity: the last change that set its assignee to one of `you`; null
  *  when it isn't known or you did it yourself. */
 export function assigner(activity: ChangeEntry[] | null | undefined, you: Set<string>, yourNames: Set<string>): string | null {
   const list = (activity ?? []).filter((a) => a.table === "tasks");
   for (let i = list.length - 1; i >= 0; i--) {
     const d = (list[i]!.diff ?? {}) as Record<string, unknown>;
-    if (!("assigneeId" in d)) continue;
-    const to = d.assigneeId;
+    const key = ASSIGNEE_KEYS.find((k) => k in d);
+    if (!key) continue;
+    const to = d[key];
     if (typeof to !== "string" || !you.has(to)) return null;
     const by = list[i]!.actorName?.trim();
     return by && !yourNames.has(by) ? by : null;
