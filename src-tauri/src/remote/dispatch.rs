@@ -501,6 +501,8 @@ pub const HOST_ONLY: &[&str] = &[
     "remote_status", "remote_set", "remote_pair_start", "remote_pair_answer", "remote_pair_cancel",
     // HT-148: Add or Not this phone on a signed-in phone's request
     "remote_pair_request_answer",
+    // HT-174: Connect a phone's new slot, shortly before the one it shows runs out
+    "remote_pair_renew",
     "remote_remove_device", "remote_disconnect_all", "remote_device_log", "hosts", "host_pair", "host_select",
     "host_check_again", "host_notify_when_back", "repo_elsewhere",
     // the Docs page's server on the host's own address (127.0.0.1)

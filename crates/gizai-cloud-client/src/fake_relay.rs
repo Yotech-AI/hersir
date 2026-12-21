@@ -336,6 +336,11 @@ impl super::FakeCloud {
         self.state().relay.pairings.iter().map(|p| p.id.clone()).collect()
     }
 
+    /// HT-174: whether a pairing was cancelled (`DELETE /pairings/{id}`), as the host's new slot cancels the one before it.
+    pub fn pairing_cancelled(&self, pairing_id: &str) -> bool {
+        self.state().relay.pairings.iter().any(|p| p.id == pairing_id.to_ascii_lowercase() && p.cancelled)
+    }
+
     /// The pairs, as (host, device).
     pub fn pairs(&self) -> Vec<(String, String)> {
         self.state().relay.pairs.iter().map(|(h, d, _, _)| (h.clone(), d.clone())).collect()

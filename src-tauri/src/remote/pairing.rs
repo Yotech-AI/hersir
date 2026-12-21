@@ -2,15 +2,21 @@
 //! the tables that keep them: `remote_devices` (on a host, the devices paired with it, with the keys pinned at pairing
 //! and what each may do) and `remote_hosts` (on a device, the hosts it is paired with).
 //!
-//! 1. **The host** (*Add a device*, `start`): needs the switch on. It asks Hersir Cloud for a pairing (`POST /pairings`,
-//!    5 minutes), makes the secret, and shows the QR link and the `HP-` code (`gizai_cloud_client::pairing`).
-//! 2. **The device** (`pair`, from the typed code): joins with its name, kind, keys and MAC, and waits for the host.
+//! 1. **The host** (*Connect a phone*, `start`; *Add a device* before HT-174): needs the switch on. It asks Hersir Cloud
+//!    for a pairing (`POST /pairings`, 5 minutes), makes the secret, and shows the QR link and the `HP-` code
+//!    (`gizai_cloud_client::pairing`). HT-174: shortly before the slot runs out (its `renew_at`) the window asks for a new
+//!    one (`renew`), which takes its place while nobody joined it; the old one is cancelled.
+//! 2. **The device** (`pair`, from the typed code; a phone from the QR link): joins with its name, kind, keys and MAC, and
+//!    waits for the host.
 //! 3. **The host** reads the device's keys and checks its MAC (`read_join`) when it hears `pairing.joined` (`joined`), or
 //!    when asking Hersir Cloud every 3 seconds finds the device first (`ask_while_waiting`, GA-383: the event is only a
 //!    hint, and one lost while the connection to Reverb dropped left the pairing waiting until it ran out). One that
-//!    doesn't match ends the pairing. Else the window asks *Add MacBook to PC?* with *What it may do*.
-//! 4. **Add** (`answer`): the host keeps the device and confirms with its own MAC, both ways for a desktop. The device
-//!    hears `pairing.confirmed`, checks the host's MAC and keeps the host, and with both ways the host as its device too.
+//!    doesn't match ends the pairing. A phone (`web`) that matches is kept at once (`keep_phone`, HT-174: the secret it
+//!    shows proves it was in front of this computer, and Hersir Cloud lets only the account's own devices join), and the
+//!    window shows *Phone connected*. Else the window asks *Add MacBook to PC?*.
+//! 4. **Add** (`answer`): the host keeps the device and confirms with its own MAC (`keep`), both ways for a desktop. The
+//!    device hears `pairing.confirmed`, checks the host's MAC and keeps the host, and with both ways the host as its device
+//!    too.
 //!
 //! **A signed-in phone** (HT-148) asks without a code: it picks this computer, and Hersir Cloud sends `pairing.requested`
 //! here (`requested`). While *Use from other devices* is on, the window asks *Add iPhone to PC?* with the two numbers the
@@ -41,10 +47,15 @@ pub(crate) struct HostPairing {
     code: String,
     qr: String,
     pub expires_at: i64,
+    /// HT-174: when the window asks for a new slot (`renew`), shortly before this one runs out (`renew_at`).
+    renew_at: i64,
     joined: Option<Join>,
     problem: Option<String>,
+    /// HT-174: the device that joined was a phone (`web`) with a matching MAC, and is kept already, with no Add: the
+    /// window shows *Phone connected*. Its pairing is confirmed, so it is never cancelled on Hersir Cloud.
+    kept: bool,
     /// A read of the device that joined (`GET /pairings/{id}`) is under way, for the event or by the asking: the other
-    /// doesn't read it too (GA-383).
+    /// doesn't read it too (GA-383). For a phone it lasts until the phone is kept.
     reading: bool,
     /// `pairing.joined` came while that read was under way: it reads again when it finds nobody yet.
     again: bool,
@@ -58,14 +69,28 @@ impl HostPairing {
         self.joined.is_none() && self.problem.is_none()
     }
 
+    /// HT-174: a phone was kept with this pairing: Hersir Cloud confirmed it, so cancelling it there would undo nothing
+    /// and is never asked for.
+    pub(crate) fn kept(&self) -> bool {
+        self.kept
+    }
+
+    /// HT-174: whether the window may swap it for a new slot (`renew`): nobody joined it and no read is under way, and
+    /// nothing ended it but its time.
+    fn renewable(&self) -> bool {
+        self.joined.is_none() && !self.reading && !self.kept && self.problem.as_deref().is_none_or(|p| p == CODE_EXPIRED)
+    }
+
     pub(crate) fn shown(&self) -> Pairing {
         Pairing {
             pairing_id: self.pairing_id.clone(),
             qr: self.qr.clone(),
             code: self.code.clone(),
             expires_at: self.expires_at,
+            renew_at: self.renew_at,
             joined: self.joined.as_ref().map(|j| Joined { device_id: j.device_id.clone(), name: j.name.clone(), kind: j.kind.clone() }),
             problem: self.problem.clone(),
+            connected: self.kept,
         }
     }
 }
@@ -84,6 +109,17 @@ pub const DEVICE_MISMATCH: &str = "A device joined with a code that doesn't matc
 pub const PAIRING_ENDED: &str = "That pairing has ended: show a new code.";
 /// The pairing's 5 minutes are over.
 pub const CODE_EXPIRED: &str = "This code has expired.";
+
+/// HT-174: how long before a slot runs out the window asks for a new one (`renew`): 30 seconds, or a quarter of a shorter
+/// slot (the fake's, in tests), so the QR code it shows has never run out.
+pub const RENEW_BEFORE_MS: i64 = 30_000;
+
+/// When the window asks for a new slot, for one that runs out at `expires_at`, made `now`: `RENEW_BEFORE_MS` before
+/// that, or a quarter of what is left when that is less; never sooner than a second from now.
+pub fn renew_at(expires_at: i64, now: i64) -> i64 {
+    let left = (expires_at - now).max(0);
+    (expires_at - RENEW_BEFORE_MS.min(left / 4)).max(now + 1_000)
+}
 
 /// How often a host asks Hersir Cloud whether a device joined its pairing while it waits (GA-383), as a device asks for
 /// the host's answer.
@@ -294,9 +330,9 @@ fn refusal(st: &AppState, e: CloudError) -> String {
 
 // ---- on the host ----
 
-/// *Add a device* (`remote_pair_start`): a new pairing, its code and QR link. Needs the switch on and a plan. An earlier
-/// pairing that waits is cancelled.
-pub fn start(st: &AppState) -> Result<Pairing, String> {
+/// A new pairing slot from Hersir Cloud (`POST /pairings`), with its secret, code and QR link. Needs the switch on and a
+/// plan.
+fn new_slot(st: &AppState) -> Result<HostPairing, String> {
     if !is_on(st) {
         return Err(TURN_ON_FIRST.into());
     }
@@ -306,20 +342,68 @@ pub fn start(st: &AppState) -> Result<Pairing, String> {
     let secret = Secret::generate().map_err(|e| e.to_string())?;
     let code = codes::code(&slot.pairing_id, &secret, &me).map_err(|e| e.to_string())?;
     let qr = codes::qr_link(&slot.pairing_id, &me, &secret);
-    let p = HostPairing {
-        pairing_id: slot.pairing_id.to_ascii_lowercase(), secret, code, qr, expires_at: slot.expires_at, joined: None, problem: None,
-        reading: false, again: false, ask_now: false,
-    };
-    let (shown, id) = (p.shown(), p.pairing_id.clone());
-    let old = lock(&st.remote.live).host_pairing.replace(p);
+    Ok(HostPairing {
+        pairing_id: slot.pairing_id.to_ascii_lowercase(), secret, code, qr, expires_at: slot.expires_at,
+        renew_at: renew_at(slot.expires_at, now()), joined: None, problem: None, kept: false, reading: false, again: false,
+        ask_now: false,
+    })
+}
+
+/// A new slot became the pairing this host offers (`new_id`): its asking starts, and the earlier one's stops and it is
+/// cancelled on Hersir Cloud, unless it kept a phone (HT-174).
+fn offered(st: &AppState, new_id: &str, old: Option<HostPairing>) {
     // the earlier pairing's asking stops
     st.remote.moved.notify_all();
-    if let Some(old) = old {
+    if let Some(old) = old.filter(|o| !o.kept) {
         cancel_quietly(st, &old.pairing_id);
     }
-    asking(st, &id);
+    asking(st, new_id);
     changed(st);
+}
+
+/// *Connect a phone* (`remote_pair_start`; *Add a device* before HT-174): a new pairing, its code and QR link. Needs the
+/// switch on and a plan. An earlier pairing that waits is cancelled.
+pub fn start(st: &AppState) -> Result<Pairing, String> {
+    let p = new_slot(st)?;
+    let (shown, id) = (p.shown(), p.pairing_id.clone());
+    let old = lock(&st.remote.live).host_pairing.replace(p);
+    offered(st, &id, old);
     Ok(shown)
+}
+
+/// HT-174, `remote_pair_renew`: the window asks for a new slot shortly before the one it shows runs out (its `renew_at`),
+/// so its QR code never shows as expired. Only while that pairing is the one this host offers and nobody joined it
+/// (its time over counts as nobody): the new slot takes its place and it is cancelled on Hersir Cloud, as *Show a new
+/// code* does. A device that joined it, before or while the new slot was asked for, keeps it: the answer is that
+/// pairing as it is, with its `joined` (or `connected` for a phone), and the new slot is cancelled again. A pairing that
+/// is no longer offered (cancelled, replaced, or the switch turned off) is `PAIRING_ENDED`.
+pub fn renew(st: &AppState, pairing_id: &str) -> Result<Pairing, String> {
+    let id = pairing_id.trim().to_ascii_lowercase();
+    match lock(&st.remote.live).host_pairing.as_ref() {
+        Some(p) if p.pairing_id == id && !p.renewable() => return Ok(p.shown()),
+        Some(p) if p.pairing_id == id => {}
+        _ => return Err(PAIRING_ENDED.into()),
+    }
+    let p = new_slot(st)?;
+    let (shown, new_id) = (p.shown(), p.pairing_id.clone());
+    let swapped = {
+        let mut live = lock(&st.remote.live);
+        match live.host_pairing.as_ref() {
+            Some(o) if o.pairing_id == id && o.renewable() => Ok(live.host_pairing.replace(p)),
+            // a device joined meanwhile, or the pairing was answered, cancelled or replaced: the new slot isn't wanted
+            other => Err(other.filter(|o| o.pairing_id == id).map(HostPairing::shown)),
+        }
+    };
+    match swapped {
+        Ok(old) => {
+            offered(st, &new_id, old);
+            Ok(shown)
+        }
+        Err(now_shown) => {
+            cancel_quietly(st, &new_id);
+            now_shown.ok_or_else(|| PAIRING_ENDED.into())
+        }
+    }
 }
 
 /// Who reads the device that joined a pairing.
@@ -411,25 +495,113 @@ fn read_join(st: &AppState, signed: &crate::cloud::Signed, pairing_id: &str, by:
         }
         _ => false,
     };
+    // HT-174: a phone with a matching MAC is kept at once, with no question
+    let phone = ok && join.kind == "web";
     {
         let mut live = lock(&st.remote.live);
         let Some(p) = live.host_pairing.as_mut().filter(|p| p.pairing_id == pairing_id) else { return Read::Skipped };
-        p.reading = false;
         if !p.waits() {
+            p.reading = false;
             return Read::Skipped;
         }
-        if ok {
-            p.joined = Some(join);
-        } else {
-            p.problem = Some(DEVICE_MISMATCH.into());
+        // a phone's read lasts until it is kept, so nothing else reads, renews or answers its pairing meanwhile
+        if !phone {
+            p.reading = false;
+            if ok {
+                p.joined = Some(join.clone());
+            } else {
+                p.problem = Some(DEVICE_MISMATCH.into());
+            }
         }
     }
-    if !ok {
+    if phone {
+        keep_phone(st, pairing_id, &secret, join);
+    } else if !ok {
         cancel_quietly(st, pairing_id);
     }
     st.remote.moved.notify_all();
     changed(st);
     Read::Found
+}
+
+/// Why `keep` didn't keep a device.
+enum NotKept {
+    /// Hersir Cloud no longer has the pairing (404: it expired or was cancelled), or the device's keys aren't 32 bytes.
+    Ended,
+    /// Another refusal, as the window says it.
+    Failed(String),
+}
+
+/// Confirms the host's pairing on Hersir Cloud with the host's MAC (`POST /pairings/{id}/confirm`) and keeps the device
+/// that joined it with what it may do (`scope`), both ways for a desktop, then joins its channel: Add's work (`answer`),
+/// and HT-174's for a phone at once (`keep_phone`). The host's pairing itself is the caller's.
+fn keep(st: &AppState, pairing_id: &str, secret: &Secret, join: &Join, scope: &str) -> Result<(), NotKept> {
+    let (Some(dbox), Some(dsign)) = (unb64(&join.box_pub).as_deref().and_then(key32), unb64(&join.sign_pub).as_deref().and_then(key32)) else {
+        return Err(NotKept::Ended);
+    };
+    let signed = crate::cloud::signed(st).map_err(NotKept::Failed)?;
+    let me = st.db.device_id().to_string();
+    let (hbox, hsign) = (signed.keys.box_pub(), signed.keys.sign_pub());
+    let both_ways = join.kind == "desktop";
+    let device_side = DeviceSide { device_id: &join.device_id, name: &join.name, kind: &join.kind, box_pub: &dbox, sign_pub: &dsign };
+    let mac = codes::host_mac(secret, pairing_id, &HostSide { host_id: &me, box_pub: &hbox, sign_pub: &hsign }, &device_side, both_ways);
+    let confirm = Confirm { host_box_pub: b64(&hbox), host_sign_pub: b64(&hsign), mac: b64(&mac), both_ways };
+    match signed.api.confirm_pairing(pairing_id, &confirm) {
+        Ok(()) => {}
+        Err(CloudError::NotFound { .. }) => return Err(NotKept::Ended),
+        Err(e) => return Err(NotKept::Failed(refusal(st, e))),
+    }
+    let device_id = join.device_id.to_ascii_lowercase();
+    save_device(st, &DeviceRow {
+        device_id: device_id.clone(), name: join.name.clone(), kind: join.kind.clone(), box_pub: dbox.to_vec(), sign_pub: dsign.to_vec(),
+        scope: scope.into(), push_on: false, paired_at: now(), last_seen_at: None, removed_at: None,
+    }).map_err(NotKept::Failed)?;
+    if both_ways {
+        save_host(st, &HostRow {
+            host_id: device_id.clone(), name: join.name.clone(), box_pub: dbox.to_vec(), sign_pub: dsign.to_vec(), paired_at: now(),
+            directory_json: None, directory_at: None,
+        }).map_err(NotKept::Failed)?;
+    }
+    {
+        let mut live = lock(&st.remote.live);
+        live.marks.remove(&device_id);
+        live.outbox.push(Out::Subscribe(doorbell::channel(&me, &device_id)));
+    }
+    st.remote.moved.notify_all();
+    hosts_changed(st);
+    noise::presence_moved(st);
+    Ok(())
+}
+
+/// HT-174: a phone (`web`) joined the host's pairing with a MAC that matches the secret, so it was in front of this
+/// computer (and Hersir Cloud lets only a device of the same account join): it is kept at once as Add keeps a device,
+/// `full`, with no question, and the window shows *Phone connected* with its name (the pairing's `connected`). A
+/// pairing Hersir Cloud no longer has ended (`PAIRING_ENDED`, or its time over); any other refusal leaves the question
+/// *Add iPhone to PC?*, whose Add tries again.
+fn keep_phone(st: &AppState, pairing_id: &str, secret: &Secret, join: Join) {
+    let kept = keep(st, pairing_id, secret, &join, "full");
+    let mut live = lock(&st.remote.live);
+    // cancelled or replaced meanwhile: a phone kept stays in Your devices all the same
+    let Some(p) = live.host_pairing.as_mut().filter(|p| p.pairing_id == pairing_id) else { return };
+    p.reading = false;
+    match kept {
+        Ok(()) => {
+            p.joined = Some(join);
+            p.kept = true;
+            p.problem = None;
+        }
+        Err(NotKept::Ended) => {
+            if p.problem.is_none() {
+                p.problem = Some(PAIRING_ENDED.into());
+            }
+        }
+        Err(NotKept::Failed(e)) => {
+            eprintln!("hersir: keeping the phone that joined a pairing failed, so the window asks to add it: {e}");
+            if p.problem.is_none() {
+                p.joined = Some(join);
+            }
+        }
+    }
 }
 
 /// Starts the asking for the pairing the host just offered (`ask_while_waiting`), on a thread of its own.
@@ -519,22 +691,38 @@ pub(crate) fn ask_now(st: &AppState) {
     }
 }
 
+/// The host's pairing with that id, taken: it is no longer offered, and its asking stops.
+fn take_offered(st: &AppState, pairing_id: &str) -> Option<HostPairing> {
+    let taken = {
+        let mut live = lock(&st.remote.live);
+        if live.host_pairing.as_ref().is_some_and(|p| p.pairing_id == pairing_id) { live.host_pairing.take() } else { None }
+    };
+    if taken.is_some() {
+        st.remote.moved.notify_all();
+    }
+    taken
+}
+
 /// *Add* or *Cancel* on the joined device's question (`remote_pair_answer`): Add keeps the device with what it may do
-/// (`scope`: "full" or "board") and confirms the pairing, both ways when the device is a desktop.
+/// (`scope`: "full" or "board") and confirms the pairing, both ways when the device is a desktop. HT-174: a phone kept at
+/// once needs neither: Add and Cancel both only let its pairing go (*Phone connected* closes), and it stays kept.
 pub fn answer(st: &AppState, pairing_id: &str, add: bool, scope: &str) -> Result<RemoteStatus, String> {
     let pairing_id = pairing_id.trim().to_ascii_lowercase();
     if !add {
-        if lock(&st.remote.live).host_pairing.as_ref().is_some_and(|p| p.pairing_id == pairing_id) {
-            lock(&st.remote.live).host_pairing = None;
-            // its asking stops
-            st.remote.moved.notify_all();
+        let taken = take_offered(st, &pairing_id);
+        if !taken.is_some_and(|p| p.kept) {
+            cancel_quietly(st, &pairing_id);
         }
-        cancel_quietly(st, &pairing_id);
         changed(st);
         return Ok(super::status(st));
     }
     if !matches!(scope, "full" | "board") {
         return Err("What a device may do is \"full\" or \"board\".".into());
+    }
+    if lock(&st.remote.live).host_pairing.as_ref().is_some_and(|p| p.pairing_id == pairing_id && p.kept) {
+        take_offered(st, &pairing_id);
+        changed(st);
+        return Ok(super::status(st));
     }
     if !is_on(st) {
         return Err(TURN_ON_FIRST.into());
@@ -544,65 +732,39 @@ pub fn answer(st: &AppState, pairing_id: &str, add: bool, scope: &str) -> Result
         Some(HostPairing { pairing_id: id, secret, joined: Some(j), .. }) if *id == pairing_id => (secret.clone(), j.clone()),
         _ => return Err(PAIRING_ENDED.into()),
     };
-    let (Some(dbox), Some(dsign)) = (unb64(&join.box_pub).as_deref().and_then(key32), unb64(&join.sign_pub).as_deref().and_then(key32)) else {
-        return Err(PAIRING_ENDED.into());
-    };
-    let signed = crate::cloud::signed(st)?;
-    let me = st.db.device_id().to_string();
-    let (hbox, hsign) = (signed.keys.box_pub(), signed.keys.sign_pub());
-    let both_ways = join.kind == "desktop";
-    let device_side = DeviceSide { device_id: &join.device_id, name: &join.name, kind: &join.kind, box_pub: &dbox, sign_pub: &dsign };
-    let mac = codes::host_mac(&secret, &pairing_id, &HostSide { host_id: &me, box_pub: &hbox, sign_pub: &hsign }, &device_side, both_ways);
-    let confirm = Confirm { host_box_pub: b64(&hbox), host_sign_pub: b64(&hsign), mac: b64(&mac), both_ways };
-    match signed.api.confirm_pairing(&pairing_id, &confirm) {
+    match keep(st, &pairing_id, &secret, &join, scope) {
         Ok(()) => {}
-        Err(CloudError::NotFound { .. }) => {
+        Err(NotKept::Ended) => {
             lock(&st.remote.live).host_pairing = None;
             st.remote.moved.notify_all();
             changed(st);
             return Err(PAIRING_ENDED.into());
         }
-        Err(e) => return Err(refusal(st, e)),
+        Err(NotKept::Failed(e)) => return Err(e),
     }
-    let device_id = join.device_id.to_ascii_lowercase();
-    save_device(st, &DeviceRow {
-        device_id: device_id.clone(), name: join.name.clone(), kind: join.kind.clone(), box_pub: dbox.to_vec(), sign_pub: dsign.to_vec(),
-        scope: scope.into(), push_on: false, paired_at: now(), last_seen_at: None, removed_at: None,
-    })?;
-    if both_ways {
-        save_host(st, &HostRow {
-            host_id: device_id.clone(), name: join.name.clone(), box_pub: dbox.to_vec(), sign_pub: dsign.to_vec(), paired_at: now(),
-            directory_json: None, directory_at: None,
-        })?;
-    }
-    {
-        let mut live = lock(&st.remote.live);
-        live.host_pairing = None;
-        live.marks.remove(&device_id);
-        live.outbox.push(Out::Subscribe(doorbell::channel(&me, &device_id)));
-    }
+    lock(&st.remote.live).host_pairing = None;
     st.remote.moved.notify_all();
     changed(st);
-    hosts_changed(st);
-    noise::presence_moved(st);
     Ok(super::status(st))
 }
 
 /// `remote_pair_cancel`: the host's pairing with that id; else the pairing this device joined and waits on (`host_pair`),
-/// whatever id is given, since a device knows its pairing only from the code.
+/// whatever id is given, since a device knows its pairing only from the code. HT-174: a pairing that kept a phone is
+/// only let go here (closing *Phone connected*), never cancelled on Hersir Cloud: the phone stays kept.
 pub fn cancel(st: &AppState, pairing_id: &str) -> Result<(), String> {
     let mut id = pairing_id.trim().to_ascii_lowercase();
+    let mut kept = false;
     {
         let mut live = lock(&st.remote.live);
         if live.host_pairing.as_ref().is_some_and(|p| p.pairing_id == id) {
-            live.host_pairing = None;
+            kept = live.host_pairing.take().is_some_and(|p| p.kept);
         } else if let Some(p) = live.device_pairing.as_mut() {
             p.cancelled = true;
             id = p.pairing_id.clone();
         }
     }
     st.remote.moved.notify_all();
-    if !id.is_empty() {
+    if !id.is_empty() && !kept {
         cancel_quietly(st, &id);
     }
     changed(st);
@@ -739,9 +901,11 @@ pub(crate) fn tick(st: &AppState) {
         let at = now();
         live.requests.retain(|r| r.expires_at >= at);
         moved |= live.requests.len() != before;
+        // HT-174: a pairing that kept a phone stays Phone connected
         if let Some(p) = live.host_pairing.as_mut()
             && p.expires_at < now()
             && p.problem.is_none()
+            && !p.kept
         {
             p.problem = Some(CODE_EXPIRED.into());
             moved = true;

@@ -9,9 +9,10 @@
 //!   *Keep PC awake* (`remote_keep_awake`) is off; it is on by default on a computer without a battery (question 21).
 //! - **The doorbell** (`doorbell`): one connection to Reverb while signed in, on `private-account.<user>` and
 //!   `presence-account.<user>`, which say which devices are online, and each session's `private-remote.<host>.<device>`.
-//! - **Pairing** (`pairing`): on a host, *Add a device* shows a code; a device types it (`host_pair`); the MACs keep
-//!   Hersir Cloud from putting its own keys in between. Two desktops pair both ways at once. Each side asks Hersir Cloud
-//!   every 3 seconds while it waits for the other, since Reverb's events are only hints (GA-383).
+//! - **Pairing** (`pairing`): on a host, *Connect a phone* shows a QR code that renews itself and a code; a phone scans it
+//!   and is kept at once (HT-174), a device types the code (`host_pair`) and is added; the MACs keep Hersir Cloud from
+//!   putting its own keys in between. Two desktops pair both ways at once. Each side asks Hersir Cloud every 3 seconds
+//!   while it waits for the other, since Reverb's events are only hints (GA-383).
 //! - **Sessions** (`noise`): Noise KK in `client-m` frames; a changed, replayed or reordered frame, a removed device, the
 //!   switch turned off or 12 hours end one. A call to a host that is off is refused at once ("PC is offline."), never
 //!   queued (question 20).
@@ -177,7 +178,9 @@ pub struct Joined {
 }
 
 /// A pairing a host offers (`Pairing`): the QR code's link, the code to type, until when, and the device that joined.
-/// `problem` (beyond 5.8's type): why it ended (a code that didn't match), so the window can offer a new one.
+/// `problem` (beyond 5.8's type): why it ended (a code that didn't match), so the window can offer a new one. HT-174:
+/// `renew_at`, when the window asks for a new slot (`remote_pair_renew`), shortly before this one runs out; `connected`,
+/// the device that joined was a phone with a matching MAC and is kept already (*Phone connected*, with no Add).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pairing {
@@ -185,8 +188,10 @@ pub struct Pairing {
     pub qr: String,
     pub code: String,
     pub expires_at: i64,
+    pub renew_at: i64,
     pub joined: Option<Joined>,
     pub problem: Option<String>,
+    pub connected: bool,
 }
 
 /// A project in a host's directory.
@@ -773,7 +778,10 @@ pub fn set(st: &AppState, change: RemoteChange) -> Result<RemoteStatus, String> 
             if let Some(p) = offered {
                 // its asking stops at once (GA-383)
                 st.remote.moved.notify_all();
-                pairing::cancel_quietly(st, &p.pairing_id);
+                // HT-174: one that kept a phone was confirmed, and the phone stays kept
+                if !p.kept() {
+                    pairing::cancel_quietly(st, &p.pairing_id);
+                }
             }
             // Hersir Cloud hears it when it can; the switch is off here either way
             if let Ok(s) = crate::cloud::signed(st)
@@ -905,6 +913,13 @@ pub async fn remote_set(st: tauri::State<'_, AppState>, s: RemoteChange) -> R<Re
 #[tauri::command]
 pub async fn remote_pair_start(st: tauri::State<'_, AppState>) -> R<Pairing> {
     off(&st, pairing::start).await
+}
+
+/// HT-174: a new slot in place of the pairing the window shows, shortly before it runs out (its `renewAt`), while nobody
+/// joined it; else that pairing as it is now (HOST_ONLY).
+#[tauri::command]
+pub async fn remote_pair_renew(st: tauri::State<'_, AppState>, pairing_id: String) -> R<Pairing> {
+    off(&st, move |st| pairing::renew(st, &pairing_id)).await
 }
 
 #[tauri::command]

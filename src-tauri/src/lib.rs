@@ -1096,7 +1096,7 @@ pub fn run(background: bool) {
             // HT-142: Open on this computer's list, and a description conflict
             workspaces::workspace_projects, workspaces::card_conflict,
             keychain::keychain_status, keychain::keychain_try_again,
-            remote::remote_status, remote::remote_set, remote::remote_pair_start, remote::remote_pair_answer,
+            remote::remote_status, remote::remote_set, remote::remote_pair_start, remote::remote_pair_renew, remote::remote_pair_answer,
             remote::remote_pair_cancel, remote::remote_pair_request_answer, remote::remote_remove_device,
             remote::remote_disconnect_all, remote::remote_device_log,
             remote::hosts, remote::host_pair, remote::host_check_again, remote::forward::host_select,
