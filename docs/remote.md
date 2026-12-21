@@ -68,6 +68,11 @@ A phone signed in to the account pairs without a code (`design/pwa-2/README.md`,
    minutes. Nothing was paired.* A computer that isn't online (`409 offline`): **P6**, *PC isn't answering. PC is asleep,
    or Hersir is closed there. Wake it and open Hersir, then ask again.* with *Last seen at 08:12*. Each has *Ask PC
    again*, and *Pick another computer* when there is another.
+6. **Hersir Cloud can't take the request yet** (HT-172): only `404 no_such_device` says *PC isn't signed in to your
+   account any more. Pick another computer.* on P1. Any other 404 (Laravel's answer to a route it doesn't have), or a
+   405, shows *Pair with the QR code on PC*: *Hersir Cloud can't add this phone this way yet. On PC, open Settings,
+   Hersir Cloud, Use from other devices, Add a device, and scan its QR code.* with *Back to the list*. The QR link still
+   pairs.
 
 The phone's name isn't asked: it is made from the browser (`deviceName`, as at sign-in) and changed in Devices. *Add to
 Home Screen* no longer comes between pairing and the chat.
@@ -534,11 +539,20 @@ Cloud client id (VITE_HERSIR_WEB_CLIENT_ID)." at sign-in. A release sets the VAP
 either, and checks that the built page holds both and its service worker the VAPID key (`docs/RELEASING.md`, *The
 PWA's one-time setup*).
 
+**Signing in** (`src/web/signin.ts`, HT-172): Continue with Google sends `/oauth/authorize?…&via=google`, Continue with
+email `…&via=email`. The sign-in on its way (the PKCE verifier and the state) waits in localStorage under
+`hersir-sign-in:<state>`, not in sessionStorage, so it is found when Hersir Cloud's answer opens in another tab (Brave,
+Safari); it goes once used, or after 30 minutes. A pairing link opened before signing in waits there too, until its
+pairing ends. A refusal (`/callback?error=…`) shows one sentence of the PWA's own and one button, the way it started.
+Nothing depends on cookies: every call to Hersir Cloud and Reverb sends the token, without credentials.
+
 **Installing**: `public/manifest.webmanifest` (name, 192 and 512 px icons and a maskable one, `start_url`, `display:
 standalone`, the canvas colour) and `apple-touch-icon.png`; `node design/brand/make-icons.mjs` makes the icons again.
-In Safari on an iPhone or iPad outside the Home Screen (`navigator.standalone === false`), where no web app gets pushes,
-the sign-in screen's last line says "On iPhone, add Hersir to your Home Screen first." with Show me how, which opens I1
-(HT-154): a sheet with "Add Hersir to your Home Screen", why, three steps (Tap Share in Safari's bar, Tap Add to Home
+In Safari on an iPhone or iPad outside the Home Screen (`navigator.standalone === false`), where no web app gets pushes
+and the Home Screen app keeps its own storage apart from Safari's, adding to the Home Screen is the sign-in screen's
+first step (HT-172): "Add Hersir to your Home Screen first. Signing in here doesn't carry over to it." with Show me
+how, which opens I1 (HT-154), and under it "Sign in here anyway" with the two ways in, as the second choice. I1 is a
+sheet with "Add Hersir to your Home Screen", why, three steps (Tap Share in Safari's bar, Tap Add to Home
 Screen, Open Hersir there and sign in) and Got it, before anything is stored. Allow notifications in Settings opens the
 same sheet there. Nothing shows between pairing and the chat, or before the chat. Android and a computer's browser use
 their own Install, and show no line.
