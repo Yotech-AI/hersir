@@ -73,7 +73,7 @@ import "./teams/teams.css";
 import { TEAMS_ON } from "../lib/teams";
 import { webPlace, wsHref } from "./teams/route";
 import { startTeams, teamsEvent } from "./teams/store";
-import { cloudAnswer, cloudChanged, cloudOwns, cloudReconnected, startCloud } from "./teams/cloud";
+import { cloudAnswer, cloudChanged, cloudClaimChanged, cloudOwns, cloudReconnected, startCloud } from "./teams/cloud";
 import { setAnsweredHere } from "../api";
 import { InviteSignedIn, InviteSignedOut } from "./teams/Invite";
 
@@ -439,6 +439,8 @@ function startApp(d: WebDevice): Client {
     teamsEvent(event, data, ws);
     // HT-138: a shared project changed; the board catches up
     if (event === "ws.changed") cloudChanged(ws, data);
+    // HT-171: a card was taken or let go: "Taken by" on the board and the card
+    if (event === "claim.changed") cloudClaimChanged(ws);
   };
   // HT-138: the shared boards on app.hersir.dev, kept current from each workspace's feed: on the ring, every 30 seconds
   // while Reverb can't be reached, and once at each reconnect

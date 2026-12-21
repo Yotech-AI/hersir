@@ -47,11 +47,20 @@ const Claim = ({ mark, title, line, end }: { mark: React.ReactNode; title: React
   <div className="claim">{mark}<div className="grow"><b>{title}</b>{line && <span>{line}</span>}</div>{end}</div>
 );
 
-/** HT-171: the card's run summaries, read again as they change (a teammate's run comes from Hersir Cloud's feed), and the
- *  minute, so "· 12 min" counts on. Read only while `on` (another computer holds the card). */
-export function useRunSummaries(taskId: string, on: boolean): { runs: RunSummary[]; now: number } {
-  const [runs, setRuns] = useState<RunSummary[]>([]);
+/** HT-171: now, again every 30 seconds, so "· 12 min" counts on. */
+function useNow(): number {
   const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(tick);
+  }, []);
+  return now;
+}
+
+/** HT-171: the card's run summaries, read again as they change (a teammate's run comes from Hersir Cloud's feed). Read only
+ *  while `on` (another computer holds the card). */
+export function useRunSummaries(taskId: string, on: boolean): RunSummary[] {
+  const [runs, setRuns] = useState<RunSummary[]>([]);
   useEffect(() => {
     if (!on) { setRuns([]); return; }
     let alive = true;
@@ -62,10 +71,9 @@ export function useRunSummaries(taskId: string, on: boolean): { runs: RunSummary
       onRowsChanged((table) => { if (table === "run_summaries" || table === "runs") read(); })
         .then((f) => { if (alive) un = f; else f(); }).catch(() => {});
     } catch { /* not there */ }
-    const tick = setInterval(() => setNow(Date.now()), 30_000);
-    return () => { alive = false; un?.(); clearInterval(tick); };
+    return () => { alive = false; un?.(); };
   }, [taskId, on]);
-  return { runs, now };
+  return runs;
 }
 
 /** HT-171: the run of the claim's member going now on this card, from the run summaries; null when none goes. */
@@ -87,12 +95,37 @@ export function assigner(activity: ChangeEntry[] | null | undefined, you: Set<st
   return null;
 }
 
+/** HT-171: the Agent run of a card another computer holds (TD22, TD27; TW44 on app.hersir.dev): while the holder's run goes
+ *  (its run summary), "Frontend Agent for Ben Smit is working · 12 min" with the teal dot and "Taken by Ben Smit on MacBook
+ *  · Claude Code, Opus 5.5"; else "Taken by Ben Smit on MacBook" and `line`. Then where its log and worktree are. */
+export function HeldElsewhere({ claim, runs, line }: { claim: CardClaim; runs: RunSummary[]; line?: string }) {
+  const now = useNow();
+  const run = teammateRun(runs, claim);
+  const there = <p className="run-local"><Monitor className="icon" aria-hidden="true" />{runIsThere(claim.memberName, claim.deviceName)}</p>;
+  if (run) {
+    return (
+      <Box>
+        <Claim mark={<span className="pulse" aria-hidden="true" />}
+          title={teammateWorking(run.agentName, claim.memberName, runningFor(run.startedAt ?? now, now))}
+          line={teammateTaken(claim.memberName, claim.deviceName, cliSaid(run.cli), modelLabel(run.model))} />
+        {there}
+      </Box>
+    );
+  }
+  return (
+    <Box>
+      <Claim mark={<Hand className="icon" aria-hidden="true" />} title={`Taken by ${takenValue(claim)}`} line={line} />
+      {there}
+    </Box>
+  );
+}
+
 export function SharedRun({ task, team, of, activity }: { task: Task; team: Team; of: SharedOf; activity?: ChangeEntry[] | null }) {
   const t = useTeams();
   const claim = useClaim(task.id, true);
   const members = useMembers(of.workspace.id);
   const theirs = !!claim && !claim.isYours && !youIn(t, of.workspace.id).has(claim.memberId);
-  const { runs: summaries, now } = useRunSummaries(task.id, theirs);
+  const summaries = useRunSummaries(task.id, theirs);
   const live = useLiveRuns().some((r) => r.taskId === task.id);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -151,27 +184,8 @@ export function SharedRun({ task, team, of, activity }: { task: Task; team: Team
     );
   }
 
-  if (claim) {
-    const first = firstName(claim.memberName);
-    const run = teammateRun(summaries, claim);
-    // a run of theirs goes now (TD22): the teal dot, the agent for whom, how long, and on what
-    if (run) {
-      return (
-        <Box>
-          <Claim mark={<span className="pulse" aria-hidden="true" />}
-            title={teammateWorking(run.agentName, claim.memberName, runningFor(run.startedAt ?? now, now))}
-            line={teammateTaken(claim.memberName, claim.deviceName, cliSaid(run.cli), modelLabel(run.model))} />
-          <p className="run-local"><Monitor className="icon" aria-hidden="true" />{runIsThere(claim.memberName, claim.deviceName)}</p>
-        </Box>
-      );
-    }
-    return (
-      <Box>
-        <Claim mark={<Hand className="icon" aria-hidden="true" />} title={`Taken by ${takenValue(claim)}`} line={tookFirstLine(first)} />
-        <p className="run-local"><Monitor className="icon" aria-hidden="true" />{runIsThere(claim.memberName, claim.deviceName)}</p>
-      </Box>
-    );
-  }
+  // another member holds it: their run while it goes (TD22), else whose it is (TD27)
+  if (claim) return <HeldElsewhere claim={claim} runs={summaries} line={tookFirstLine(firstName(claim.memberName))} />;
 
   // nobody holds it
   const runs = agent ? `${agent}, on ${task.stateName}` : null;
