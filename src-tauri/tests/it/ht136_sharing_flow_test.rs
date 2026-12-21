@@ -269,7 +269,7 @@ fn a_change_hersir_cloud_refuses_stays_in_the_outbox_with_its_reason() {
         workspaces::retry(&h.st, &i.id).unwrap();
     }
     workspaces::send_now(&h.st).unwrap();
-    assert!(workspaces::outbox_items(&h.st).unwrap().is_empty());
+    until("the outbox is empty", 5, || workspaces::outbox_items(&h.st).unwrap().is_empty().then_some(()));
     assert!(f.workspace_rows(&h.ws)["tasks"].iter().any(|t| t["title"] == "Viewer's card"));
 }
 
@@ -308,5 +308,6 @@ fn the_sender_goes_after_a_write_waits_after_a_failure_goes_on_the_ring_and_ever
     let took = failed_at.elapsed();
     assert!(took <= workspaces::EVERY + Duration::from_secs(5), "within the 30 seconds: {took:?}");
     assert_eq!(workspaces::EVERY, Duration::from_secs(30));
-    assert!(workspaces::outbox_items(&h.st).unwrap().is_empty());
+    // the card reaches Hersir Cloud before the sender takes it out of the outbox (HT-161)
+    until("the outbox is empty", 5, || workspaces::outbox_items(&h.st).unwrap().is_empty().then_some(()));
 }
