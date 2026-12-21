@@ -272,6 +272,25 @@ describe("Assigned to you by (TD21)", () => {
     expect(assigner(null, you, yourNames)).toBeNull();
   });
 
+  it("assigner: a teammate's change pulled from Hersir Cloud has the column's name, assignee_actor_id", () => {
+    expect(assigner([change("Ana Ruiz", { assignee_actor_id: "m-you", title: "Fix login" })], you, yourNames)).toBe("Ana Ruiz");
+    // the last pulled assignment went to someone else: not known
+    expect(assigner([change("Ana Ruiz", { assignee_actor_id: "m-you" }), change("Ben Smit", { assignee_actor_id: "m-ben" })], you, yourNames)).toBeNull();
+    // a change made here after a pulled one counts, whichever key it has
+    expect(assigner([change("Ben Smit", { assignee_actor_id: "m-ben" }), change("Ana Ruiz", { assigneeId: "m-you" })], you, yourNames)).toBe("Ana Ruiz");
+    // a pulled unassignment (null) is not you
+    expect(assigner([change("Ana Ruiz", { assignee_actor_id: "m-you" }), change("Ana Ruiz", { assignee_actor_id: null })], you, yourNames)).toBeNull();
+  });
+
+  it("a card a teammate's computer assigned to you says Assigned to you by them, with the gold dot", () => {
+    h.claim = null;
+    h.queue = [[], null, false, "Frontend Agent"];
+    const html = renderToStaticMarkup(<SharedRun task={task({ assigneeId: "m-you" })} team={team} of={of}
+      activity={[change("Ana Ruiz", { assignee_actor_id: "m-you" })]} />);
+    expect(text(html)).toContain("Assigned to you by Ana Ruiz");
+    expect(html).toContain('<span class="d needs" aria-hidden="true">');
+  });
+
   it("a card that waits for your Take says Assigned to you by Ana Ruiz, with the gold dot and the gold Take", () => {
     h.claim = null;
     h.queue = [[], null, false, "Frontend Agent"];
