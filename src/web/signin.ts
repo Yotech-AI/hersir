@@ -27,6 +27,12 @@
 // starts with `g.` or `e.`, the way it started, so a refusal whose sign-in is gone still knows which way to offer.
 // Coming back (A5): a device whose token ran out signs in again as itself, with its own id and keys (`Kept`), so the
 // computers that pinned them at pairing take it back without pairing again.
+// HT-173: `authorizeUrl` builds the one authorize request the PWA sends (A1's two ways, A5, A6, a pairing link or an
+// invite signed in first, and each Try again all start here), always with `code_challenge` and
+// `code_challenge_method=S256`; there is no `plain`. A browser without `crypto.subtle` (not a secure context, or an old
+// WebKit) can't make the challenge, nor the device's X25519 and Ed25519 keys, so the tab doesn't leave: UNSAFE_BROWSER.
+// A sign-in that comes back to no sign-in on its way here, or after SIGN_IN_MS, is STALE with the way it started, so the
+// screen is HT-172's sentence and its one button, not A1 with nothing said.
 import { generateBoxKeys, random, toBase64, utf8, type BoxKeys, type Bytes } from "./noise";
 
 /** Hersir web's client id, built in (a public client's id isn't a secret). */
@@ -60,6 +66,8 @@ export const DENIED = "You didn't let Hersir on this phone sign in.";
 export const NOT_NOW = "Hersir Cloud couldn't sign you in just now.";
 export const NOT_SIGNED_IN = "Hersir Cloud didn't sign you in.";
 export const STALE = "That sign-in was started elsewhere or too long ago. Sign in again.";
+/** HT-173: this browser has no `crypto.subtle`, so it can't make the S256 challenge or the device's keys. */
+export const UNSAFE_BROWSER = "This browser can't sign in to Hersir safely. Open app.hersir.dev in Safari.";
 
 /** A refusal's sentence: Hersir Cloud's `error_description` isn't shown, as anyone can make a link with one. */
 export function refusalText(error: string): string {
@@ -94,10 +102,12 @@ function readPending(raw: string | null): Pending | null {
   }
 }
 
-/** Removes the sign-ins on their way that are older than SIGN_IN_MS, or can't be read. */
-export function dropStaleSignIns(now = Date.now()): void {
+/** Removes the sign-ins on their way that are older than SIGN_IN_MS, or can't be read. HT-173: answers the way the latest
+ *  stale one started, when it removed one that could be read (a sign-in that never came back to this browser), else null. */
+export function dropStaleSignIns(now = Date.now()): SignInVia | null {
   const s = store();
-  if (!s) return;
+  if (!s) return null;
+  let latest: Pending | null = null;
   try {
     const keys: string[] = [];
     for (let i = 0; i < s.length; i++) {
@@ -107,11 +117,25 @@ export function dropStaleSignIns(now = Date.now()): void {
     for (const k of keys) {
       const p = readPending(s.getItem(k));
       if (!p || now - p.at > SIGN_IN_MS) s.removeItem(k);
+      if (p && now - p.at > SIGN_IN_MS && (!latest || p.at > latest.at)) latest = p;
     }
   } catch { /* the browser's storage: nothing to tidy */ }
+  return latest ? latest.via ?? viaOfState(latest.state) ?? "email" : null;
 }
 
 const subtle = () => globalThis.crypto.subtle;
+
+/** HT-173: whether this browser has what signing in needs: `crypto.subtle` (only in a secure context, and missing in an
+ *  old WebKit) and `crypto.getRandomValues`. Without it there is no S256 challenge and no device keys, and no `plain`. */
+export function canSignInSafely(): boolean {
+  try {
+    const c = globalThis.crypto;
+    return typeof c?.getRandomValues === "function" && typeof c?.subtle?.digest === "function"
+      && typeof c.subtle.generateKey === "function";
+  } catch {
+    return false;
+  }
+}
 
 /** base64url without padding. */
 export function base64url(b: Uint8Array): string {
@@ -126,12 +150,40 @@ export async function challenge(verifier: string): Promise<string> {
 /** Where Hersir Cloud sends the tab back: this origin's /callback (https://app.hersir.dev/callback). */
 export const redirectUri = (): string => `${location.origin}/callback`;
 
+/** A PKCE S256 challenge: 43 characters of base64url (32 bytes of SHA-256). */
+const S256_CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
+
+/** HT-173: Hersir Cloud's authorize request, the only one the PWA sends: always with `code_challenge` (S256 of the
+ *  verifier, made by the caller) and `code_challenge_method=S256`. A challenge that isn't one throws: there is no `plain`. */
+export function authorizeUrl(server: string, o: { clientId: string; redirectUri: string; state: string; challenge: string; via: SignInVia }): string {
+  if (!S256_CHALLENGE.test(o.challenge)) throw new SignInError(UNSAFE_BROWSER);
+  const q = new URLSearchParams({
+    response_type: "code",
+    client_id: o.clientId,
+    redirect_uri: o.redirectUri,
+    scope: SCOPE,
+    state: o.state,
+    code_challenge: o.challenge,
+    code_challenge_method: "S256",
+  });
+  q.set("via", o.via);
+  return `${server.replace(/\/+$/, "")}/oauth/authorize?${q}`;
+}
+
 /** Starts signing in: the tab goes to Hersir Cloud's sign-in. `after`: a path to open once signed in. `via`: `via=google`
- *  goes straight on to Google, `via=email` to Hersir Cloud's email step; everything else is the same. */
+ *  goes straight on to Google, `via=email` to Hersir Cloud's email step; everything else is the same. HT-173: the challenge
+ *  is made before anything is kept; a browser that can't make it (no `crypto.subtle`) stays here with UNSAFE_BROWSER. */
 export async function startSignIn(server: string, after?: string, via: SignInVia = "email"): Promise<void> {
   if (!CLIENT_ID) throw new SignInError("This build of Hersir has no Hersir Cloud client id (VITE_HERSIR_WEB_CLIENT_ID).");
-  const verifier = base64url(random(32));
-  const state = `${via === "google" ? "g" : "e"}.${base64url(random(16))}`;
+  if (!canSignInSafely()) throw new SignInError(UNSAFE_BROWSER);
+  let verifier: string, state: string, url: string;
+  try {
+    verifier = base64url(random(32));
+    state = `${via === "google" ? "g" : "e"}.${base64url(random(16))}`;
+    url = authorizeUrl(server, { clientId: CLIENT_ID, redirectUri: redirectUri(), state, challenge: await challenge(verifier), via });
+  } catch {
+    throw new SignInError(UNSAFE_BROWSER);
+  }
   const pending: Pending = { verifier, state, server, redirect: redirectUri(), at: Date.now(), via, ...(after ? { after } : {}) };
   dropStaleSignIns();
   try {
@@ -141,17 +193,7 @@ export async function startSignIn(server: string, after?: string, via: SignInVia
   } catch {
     throw new SignInError("This browser doesn't let Hersir keep the sign-in. Allow site data for this site, then sign in again.");
   }
-  const q = new URLSearchParams({
-    response_type: "code",
-    client_id: CLIENT_ID,
-    redirect_uri: pending.redirect,
-    scope: SCOPE,
-    state,
-    code_challenge: await challenge(verifier),
-    code_challenge_method: "S256",
-  });
-  q.set("via", via);
-  location.assign(`${server}/oauth/authorize?${q}`);
+  location.assign(url);
 }
 
 /** The sign-in on its way that `state` names, taken out of the storage: it is used once. */
@@ -266,8 +308,10 @@ export async function finishSignIn(params: URLSearchParams, appVersion: string, 
   const p = takePending(state);
   dropStaleSignIns();
   const error = params.get("error");
-  if (error) throw new SignInError(refusalText(error), error, p?.via ?? viaOfState(state) ?? "email");
-  if (!p || Date.now() - p.at > SIGN_IN_MS) throw new SignInError(STALE);
+  const via = p?.via ?? viaOfState(state) ?? "email";
+  if (error) throw new SignInError(refusalText(error), error, via);
+  // HT-173: no sign-in on its way for this state, or one too old: HT-172's sentence and the way it started, not A1
+  if (!p || Date.now() - p.at > SIGN_IN_MS) throw new SignInError(STALE, null, via);
   const code = params.get("code");
   if (!code) throw new SignInError("Hersir Cloud didn't sign you in. Sign in again.");
   const browserToken = await token(p, code);

@@ -541,6 +541,17 @@ Safari); it goes once used, or after 30 minutes. A refusal (`/callback?error=…
 one button, the way it started, and never A1 again. Nothing depends on cookies: every call to Hersir Cloud and Reverb
 sends the token, without credentials.
 
+**One authorize request** (HT-173): `authorizeUrl` in `src/web/signin.ts` builds the only `/oauth/authorize` address
+the PWA sends: A1's two ways, A5, A6, a pairing link or an invite opened before signing in (they wait in this tab's
+sessionStorage, not in the address) and each button after a refusal all start there, always with `code_challenge` and
+`code_challenge_method=S256`. There is no `plain`. A browser without `crypto.subtle` (a page that isn't a secure
+context, or an old WebKit) can't make the challenge, nor the device's X25519 and Ed25519 keys, so the tab stays and
+says "This browser can't sign in to Hersir safely. Open app.hersir.dev in Safari." A return to `/callback` that no
+sign-in on its way in this browser matches, and a sign-in that didn't come back within 30 minutes, show "That sign-in
+was started elsewhere or too long ago. Sign in again." with the one way it started, not A1 with nothing said. Hersir
+Cloud's "Hersir Cloud only accepts PKCE with code_challenge_method=S256." comes from a request that lost its query
+after the PWA sent it; Hersir Cloud logs which query keys a refused authorize had (HC-24).
+
 **Brave** (HT-172): signing in and Reverb need no third-party cookie or storage. app.hersir.dev and cloud.hersir.dev are
 one site (hersir.dev), signing in is the tab going to Hersir Cloud and back, and nothing runs in a frame. The service
 worker leaves other origins alone, and the CSP limits what the page loads and connects to, not where the tab goes. What
@@ -561,7 +572,8 @@ their own Install, and show no line.
 
 **Offline**: at install the worker keeps the build's page and files in `hersir-shell-<hash of the file list>`; a page
 asked for without network comes from it and says No connection (S8). The page is asked of the network first, the hashed
-files come from the cache, and nothing from another origin passes through it. The dev server's worker keeps no shell.
+files come from the cache, and nothing from another origin passes through it. `/callback`, the way back from signing
+in, never comes from the cache either (HT-173). The dev server's worker keeps no shell.
 Cloudflare should serve `/sw.js` without caching it (card 6). After pairing, the PWA asks for persistent storage.
 
 **The chat offline, and the computer asleep (HT-150)**: on a phone the chat stays on screen, with its draft, when the

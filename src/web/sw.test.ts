@@ -273,7 +273,7 @@ describe("the app shell (offline)", () => {
     expect(claimed).toBe(1);
   });
 
-  it("a page: the network's first; without network the shell's page, also for /pair and /callback", async () => {
+  it("a page: the network's first; without network the shell's page, also for /pair", async () => {
     await load(SHELL);
     network = async (url) => new Response(`shell ${new URL(url).pathname}`);
     await dispatch("install");
@@ -284,7 +284,42 @@ describe("the app shell (offline)", () => {
     network = async () => { throw new TypeError("Failed to fetch"); };
     expect(await (await nav("/")).response!.text()).toBe("shell /");
     expect(await (await nav("/pair?code=1")).response!.text()).toBe("shell /");
-    expect(await (await nav("/callback?state=1")).response!.text()).toBe("shell /");
+  });
+
+  it("HT-173: /callback, the way back from signing in, is never answered here: not from the network through the worker, not from the shell", async () => {
+    await load(SHELL);
+    network = async (url) => new Response(`shell ${new URL(url).pathname}`);
+    await dispatch("install");
+    fetched.length = 0;
+    const nav = (path: string) => dispatch("fetch", { request: { url: `${ORIGIN}${path}`, method: "GET", mode: "navigate" } });
+    for (const path of ["/callback?code=c&state=e.s", "/callback?error=access_denied&state=g.s", "/callback", "/callback/?code=c&state=e.s"]) {
+      network = async (url) => new Response(`network ${new URL(url).pathname}`);
+      expect((await nav(path)).responded, path).toBe(0);
+      network = async () => { throw new TypeError("Failed to fetch"); };
+      expect((await nav(path)).responded, `${path} offline`).toBe(0);
+    }
+    // the browser asks the network itself: the worker fetched nothing for it
+    expect(fetched).toEqual([]);
+    // only /callback: a page that merely starts with it is still the app's
+    network = async () => { throw new TypeError("Failed to fetch"); };
+    expect(await (await nav("/callbacks")).response!.text()).toBe("shell /");
+  });
+
+  it("HT-173: a navigation to another origin is never answered from the cache, also offline: Hersir Cloud's authorize and Google", async () => {
+    await load(SHELL);
+    network = async (url) => new Response(`shell ${new URL(url).pathname}`);
+    await dispatch("install");
+    fetched.length = 0;
+    network = async () => { throw new TypeError("Failed to fetch"); };
+    const nav = (url: string) => dispatch("fetch", { request: { url, method: "GET", mode: "navigate" } });
+    for (const url of [
+      "https://cloud.hersir.dev/oauth/authorize?response_type=code&client_id=x&code_challenge=abc&code_challenge_method=S256&state=e.s",
+      "https://cloud.hersir.dev/oauth/authorize",
+      "https://cloud.hersir.dev/login",
+      "https://accounts.google.com/o/oauth2/auth?x=1",
+      "https://app.hersir.dev.evil.example/callback?code=c",
+    ]) expect((await nav(url)).responded, url).toBe(0);
+    expect(fetched).toEqual([]);
   });
 
   it("a page without network and no shell kept: a network error, not a hang", async () => {
