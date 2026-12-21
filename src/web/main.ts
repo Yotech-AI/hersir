@@ -21,7 +21,8 @@
 // HT-154: Safari on an iPhone outside the Home Screen says so on A1, which opens I1 (Add to Home Screen) before anything
 // is stored; nothing shows between pairing and the chat any more, or before the chat. HT-172: there, adding to the Home
 // Screen is A1's first step, and signing in the second choice. A sign-in Hersir Cloud refused (`/callback?error=…`)
-// shows its sentence and the one way it started (SignInFailed), not A1 again.
+// shows its sentence and the one way it started (SignInFailed), not A1 again. HT-173: so does a sign-in that comes back
+// to no sign-in on its way in this browser, or one that never came back within 30 minutes (signin.ts, STALE).
 // Notifications (notify.ts, Settings' S6 and S7): with them on, each computer is told so (`remote_push_set`) as its session
 // comes up; one that was off when they were turned off is told when it comes back. HT-154: N1 reads and sets the switches
 // per kind the computer the chip shows has for this phone (`remote_push_kinds`). A tap on a notification while the PWA
@@ -59,7 +60,7 @@ import {
   type PairingView,
 } from "./screens";
 import { plugin } from "./shims";
-import { SignInError, base64url, deviceName, dropStaleSignIns, finishSignIn, startSignIn, type SignInVia } from "./signin";
+import { STALE, SignInError, base64url, deviceName, dropStaleSignIns, finishSignIn, startSignIn, type SignInVia } from "./signin";
 import { followTheme } from "./theme";
 import { WebApp } from "./WebApp";
 import { forgetOutbox } from "../components/phone/outbox";
@@ -164,8 +165,10 @@ if (callback) {
     else signInProblem = message(e);
   }
 } else {
-  // sign-ins on their way that waited too long go (HT-172)
-  dropStaleSignIns();
+  // sign-ins on their way that waited too long go (HT-172); HT-173: one that never came back here says so, with the way
+  // it started, instead of A1 with nothing said
+  const stale = dropStaleSignIns();
+  if (stale) signInFailed = { problem: STALE, via: stale };
 }
 if (!device) {
   try {

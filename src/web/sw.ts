@@ -4,7 +4,8 @@
 // - **The app shell**: at install it keeps the build's page and files in a cache of their own for that build; a page
 //   opened without network comes from it, and the PWA says No connection (S8). The page itself is asked of the network
 //   first, so a new build shows as soon as it is out; the hashed files come from the cache. Nothing from another origin
-//   (Hersir Cloud, Reverb, R2) passes through it. The dev server's worker (`npm run web`) keeps no shell.
+//   (Hersir Cloud, Reverb, R2) passes through it. The dev server's worker (`npm run web`) keeps no shell. HT-173: nor does
+//   `/callback`, the way back from signing in: the browser asks the network for it as it is.
 // - **A push** (push.ts): the computer's sealed body, opened with this device's key from IndexedDB, and always a
 //   notification: the computer's title and body (GA-321's frame N), or the fallback when it can't be opened.
 // - **A tap** on one focuses the PWA and opens its chat on that computer, or opens the PWA there.
@@ -70,13 +71,19 @@ sw.addEventListener("activate", (e) => {
   })());
 });
 
+/** HT-173: the way back from Hersir Cloud's sign-in (`/callback?code=…&state=…` or `?error=…`). */
+const CALLBACK = /^\/callback\/*$/;
+
 sw.addEventListener("fetch", (e) => {
   const req = e.request;
   if (!SHELL.length || req.method !== "GET") return;
   const url = new URL(req.url);
+  // HT-173: another origin (Hersir Cloud's sign-in and its authorize request among them) is never answered here
   if (url.origin !== sw.location.origin) return;
   if (req.mode === "navigate") {
-    // the network's page first; without network the shell's (/, /callback and /pair are the same page)
+    // HT-173: back from signing in goes to the network as it came, never from the cache and never rewritten
+    if (CALLBACK.test(url.pathname)) return;
+    // the network's page first; without network the shell's (/ and /pair are the same page)
     e.respondWith(fetch(req).catch(async () => (await caches.match("/", { cacheName: CACHE })) ?? Response.error()));
     return;
   }
