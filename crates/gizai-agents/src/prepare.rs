@@ -194,7 +194,11 @@ pub fn save_changed_copies(main: &Path, wt: &Path, copy: &[String], to: &Path) -
         if same_file(&ours, &main.join(rel)) {
             continue;
         }
-        save_file(&ours, &to.join(rel)).map_err(|e| (rel.to_string(), e.to_string()))?;
+        // a worktree that stayed is tried again (Hersir's own pass, every few minutes): what is saved already isn't copied again
+        let dest = to.join(rel);
+        if !plain_file(to, rel).is_some_and(|d| same_file(&ours, &d)) {
+            save_file(&ours, &dest).map_err(|e| (rel.to_string(), e.to_string()))?;
+        }
         saved.push(rel.to_string());
     }
     Ok(saved)
