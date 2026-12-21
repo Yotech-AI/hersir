@@ -124,7 +124,6 @@ mod ht140_claims_flow_test;
 mod ht142_teams_on_screen_flow_test;
 mod ht170_claims_read_flow_test;
 mod ht171_teams_design_flow_test;
-mod ht148_pair_request_flow_test;
 mod ht154_push_kinds_test;
 mod ht155_site_flow_test;
 // HT-169 QA: shared labels with the names of a member's own labels, with two Hersirs on the fake Hersir Cloud
@@ -163,6 +162,7 @@ mod pull_flow_test;
 mod push_after_run_test;
 mod qa_pass_pull_flow_test;
 mod refused_tool_mark_test;
+mod remote_account;
 mod remote_device_flow_test;
 mod remote_dispatch_test;
 mod remote_files_flow_test;

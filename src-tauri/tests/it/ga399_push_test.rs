@@ -1,12 +1,12 @@
 //! GA-399 QA: the computer's side of the phone's pushes (`remote::push`, `notifications`), against GA-358's fake Hersir
 //! Cloud. "PC" is the host, signed in with *Use from other devices* on; its phones are web devices (the PWA) that no
-//! Hersir plays: each is registered on the account with a box key of the test's, paired with PC at Hersir Cloud
-//! (`add_pair`), subscribed to pushes there (`set_push_subscription`), and in PC's `remote_devices` as pairing saves it,
-//! push off. Every test records PC's desktop notifications instead of showing them.
+//! Hersir plays: each is registered on the account with a box key of the test's (HT-176: that is all it takes, nothing
+//! pairs it), subscribed to pushes there (`set_push_subscription`), and in PC's `remote_devices` as Hersir Cloud's list
+//! fills it, push off. Every test records PC's desktop notifications instead of showing them.
 //!
 //! - `remote_push_set { on }` → `{ on }` turns pushes on and off for the calling device only, from any scope; bad
 //!   arguments and a removed device change nothing.
-//! - A paired phone with push on that isn't connected gets one `POST /push` when the Chief asks you a question (and
+//! - A phone of the account with push on that isn't connected gets one `POST /push` when the Chief asks you a question (and
 //!   an approval), when the Chief answers, and when an answer leaves a call or a card waiting for your OK; a phone
 //!   with push off gets none. Each opens with the phone's side of the push key to `{ kind, title, body, url, host }`
 //!   with GA-321's frame N texts and PC's name.
@@ -112,7 +112,7 @@ fn pc(f: &FakeCloud) -> Pc {
     pc
 }
 
-/// A web device paired with PC: on the account with box key `[seed; 32]`, paired and subscribed at Hersir Cloud, and in
+/// A web device of PC's account (HT-176: nothing pairs them) with box key `[seed; 32]`, subscribed at Hersir Cloud, and in
 /// PC's `remote_devices` with push off.
 fn phone(f: &FakeCloud, pc: &Pc, name: &str, seed: u8) -> Phone {
     let secret = [seed; 32];
@@ -122,7 +122,6 @@ fn phone(f: &FakeCloud, pc: &Pc, name: &str, seed: u8) -> Phone {
         device_id: id.clone(), name: name.into(), platform: "ios".into(), app_version: env!("CARGO_PKG_VERSION").into(),
         sign_pub: keys.sign_pub_b64(), box_pub: keys.box_pub_b64(), kind: "web".into(),
     }).expect("the phone registers");
-    assert!(f.add_pair(&pc.id, &id), "paired at Hersir Cloud");
     f.set_push_subscription(&id, true);
     let (box_pub, sign_pub) = (keys.box_pub().to_vec(), STANDARD.decode(keys.sign_pub_b64()).unwrap());
     let (row_id, row_name) = (id.clone(), name.to_string());
@@ -142,7 +141,7 @@ fn push_set(pc: &Pc, device: &str, args: Value) -> Result<Value, (String, String
 }
 
 fn push_on(pc: &Pc, device: &str) -> bool {
-    remote::pairing::device(&pc.st, device).expect("the device's row").push_on
+    remote::account::device(&pc.st, device).expect("the device's row").push_on
 }
 
 /// PC's box key, as Hersir Cloud lists it: the phone's side of the push key uses it.
@@ -225,7 +224,7 @@ fn remote_push_set_turns_pushes_on_and_off_for_the_calling_device_only() {
     let a = phone(&f, &pc, "Jef's iPhone", 0xa1);
     let b = phone(&f, &pc, "Jef's iPad", 0xb2);
     assert!(dispatch::SESSION.contains(&"remote_push_set"), "a session command every device may call");
-    assert!(!push_on(&pc, &a.id) && !push_on(&pc, &b.id), "paired with push off");
+    assert!(!push_on(&pc, &a.id) && !push_on(&pc, &b.id), "kept with push off");
 
     // the calling device only, word for word: { on } → { on }; a *Board and chat only* device may too
     assert_eq!(push_set(&pc, &a.id, json!({ "on": true })), Ok(json!({ "on": true })));
@@ -249,7 +248,7 @@ fn remote_push_set_turns_pushes_on_and_off_for_the_calling_device_only() {
     }
     assert!(push_on(&pc, &a.id) && push_on(&pc, &b.id));
 
-    // a device that isn't paired, or was removed: refused, no row changes
+    // a device that isn't the account's, or was removed: refused, no row changes
     let stranger = "0198f00d-0000-7000-8000-0000000000ff";
     assert_eq!(push_set(&pc, stranger, json!({ "on": true })), Err(("This device was removed from PC.".to_string(), "refused".to_string())));
     let gone = b.id.clone();
@@ -315,7 +314,7 @@ fn a_phone_with_push_on_and_not_connected_gets_one_sealed_push_when_the_chief_as
     assert!(!pc.shown().iter().any(|t| t.starts_with("PC:") || t.starts_with("The Chief waits")), "{:?}", pc.shown());
 }
 
-/// A second phone, paired and subscribed, that has push off.
+/// A second phone of the account, subscribed, that has push off.
 fn phone_off(f: &FakeCloud, pc: &Pc) -> Phone {
     let p = phone(f, pc, "Jef's old iPhone", 0x0f);
     assert!(!push_on(pc, &p.id));
@@ -541,14 +540,11 @@ fn a_connected_device_gets_no_push_and_once_it_left_it_does_and_it_turned_push_o
         remote::start(&h.st);
         until("the doorbell connects", 30, || (h.st.remote.connected() && f.online(&h.id)).then_some(()));
     };
+    // HT-176: MacBook is the account's, kept on PC as Board and chat only (before GA-381); its own switch is off
+    crate::remote_account::keep_as(&pc.st, &mac.id, "board");
+    remote::set(&mac.st, RemoteChange { on: Some(false), keep_awake: None }).unwrap();
     start(&pc);
     start(&mac);
-    let p = remote::pairing::start(&pc.st).unwrap();
-    let (st, code) = (mac.st.clone(), p.code.clone());
-    let joining = std::thread::spawn(move || remote::pairing::pair(&st, &code, None));
-    until("PC hears MacBook join", 30, || remote::status(&pc.st).pairing.and_then(|p| p.joined));
-    remote::pairing::answer(&pc.st, &p.pairing_id, true, "board").unwrap();
-    joining.join().unwrap().expect("MacBook paired");
     until("MacBook shows PC connected", 30, || remote::host_list(&mac.st).into_iter().find(|x| x.id == pc.id && x.state == "connected"));
 
     // MacBook turns push on in its own session: its row only
