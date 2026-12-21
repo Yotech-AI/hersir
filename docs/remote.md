@@ -150,6 +150,15 @@ again.". *Files* below says how a blob is sealed.
   account's other computers do the same on `device.removed`. Without Hersir Cloud nothing is removed: Remove says Hersir
   Cloud's sentence. A device removed while a computer's connection to Reverb was away is found at its next read of
   `GET /devices`.
+- **A computer the account lists is never refused as not signed in.** Picking it, *Check again* and *Tell me when PC is
+  back* look a computer this one doesn't know yet up on Hersir Cloud first (`GET /devices`, `account::host_now`): its
+  `device.added` may have been lost, or it signed in a moment ago. Only one Hersir Cloud doesn't list gets "That
+  computer isn't signed in to your Hersir Cloud account."; a listed one that is asleep or off gets "PC is offline.".
+- **A computer signed out of Hersir Cloud** (signed out, or its token ran out and Hersir Cloud answers 401) leaves Reverb
+  within a second: its devices' sessions end with `bye` `quit`, its own sessions with its hosts with `bye`, and the
+  doorbell closes, so it leaves presence and the account's other devices show it offline, not on. Its Settings → Use
+  from other devices says *Signed out of Hersir Cloud* with **Sign in**, whatever the switch says; once it is signed in
+  again the doorbell connects and it is back.
 
 ## What a device of the account may do
 
