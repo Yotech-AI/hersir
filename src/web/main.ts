@@ -230,7 +230,7 @@ function wakeCheck(c: Client) {
 
 /** HT-178: a session with every computer of the account that isn't signed out, the shown one first; one the account has
  *  asleep is asked quietly (it may have woken since), and one with Use from other devices off isn't asked. `all`: also the
- *  computers asleep that aren't shown (at the start, from what was kept, and back online). */
+ *  computers asleep that aren't shown, and those that ended a session themselves (at the start, Try again, back online). */
 function connectAll(c: Client, all = true) {
   const d = device;
   if (!d) return;
@@ -238,6 +238,8 @@ function connectAll(c: Client, all = true) {
   for (const h of order) {
     const live = c.hosts().find((x) => x.id === h.hostId);
     if (!live || live.state === "connected" || live.state === "signed_out" || live.state === "remote_off") continue;
+    // a computer that ended the session itself (an older Hersir) is asked again only when asked to (Try again, back online)
+    if (!all && (live.state === "old_version" || live.state === "removed")) continue;
     if (live.state === "offline" && !all && h.hostId !== selected && h.online !== true) continue;
     c.connect(h.hostId, true).catch(() => {});
   }

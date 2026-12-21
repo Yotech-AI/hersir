@@ -207,7 +207,10 @@ export class Client {
         const { state, message } = listedState(host);
         // a host that ended the session itself (an older Hersir; one that took this device for removed) stays so until it
         // is tried again (Check again), so it isn't asked again and again
-        if ((l.state !== "old_version" && l.state !== "removed") || state === "signed_out") { l.state = state; l.message = message; }
+        const kept = (l.state === "old_version" || l.state === "removed") && state !== "signed_out";
+        // one this page found asleep stays so while it is asked again quietly (HT-150: the chat's band doesn't come and go)
+        const quietly = l.state === "offline" && state === "connecting";
+        if (!kept && !quietly) { l.state = state; l.message = message; }
       }
     }
     for (const id of [...this.links.keys()]) if (!ids.has(id)) this.dropHost(id, gone, false);

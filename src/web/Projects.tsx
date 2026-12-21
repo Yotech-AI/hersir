@@ -33,19 +33,19 @@ export function HostTag({ name }: { name: string }) {
 }
 
 /** Projects in the side menu: every computer's, each with its computer's label. `onPick`: a project was picked (its
- *  computer and its id). Nothing shows while no computer has told its projects. */
+ *  computer and its id). A computer that can't be reached shows its line even when this browser doesn't know its
+ *  projects yet; nothing shows while no computer has told its projects and each is on. */
 export function AllProjects({ hosts, onPick }: { hosts: Host[]; onPick: (hostId: string, projectId: string) => void }) {
-  const withProjects = hosts.filter((h) => h.projects.length > 0);
-  if (withProjects.length === 0) return null;
+  const shown = hosts.map((h) => ({ h, note: hostNote(h) })).filter(({ h, note }) => h.projects.length > 0 || note);
+  if (!shown.some(({ h }) => h.projects.length > 0)) return null;
   return (
     <section className="menu-group" aria-labelledby="menu-projects">
       <h3 id="menu-projects" className="menu-head">{PROJECTS_HEAD}</h3>
-      {withProjects.map((h) => {
-        const note = hostNote(h);
+      {shown.map(({ h, note }) => {
         return (
           <div key={h.id} className="menu-projects" data-host={h.id} data-state={h.state}>
             {note && <p className="menu-note menu-host-note">{note}</p>}
-            <ul className="menu-list" aria-label={`${h.name}'s projects`}>
+            {h.projects.length > 0 && <ul className="menu-list" aria-label={`${h.name}'s projects`}>
               {h.projects.map((p) => (
                 <li key={p.id}>
                   <button type="button" className={`menu-row menu-project${isReachable(h.state) ? "" : " off"}`} data-project={p.id}
@@ -55,7 +55,7 @@ export function AllProjects({ hosts, onPick }: { hosts: Host[]; onPick: (hostId:
                   </button>
                 </li>
               ))}
-            </ul>
+            </ul>}
           </div>
         );
       })}
