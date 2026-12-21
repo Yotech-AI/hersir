@@ -35,10 +35,11 @@ them as they are now.
 
 *Use from other devices* is a this-computer setting, `remote_on`, **on by default** (HT-176): on unless it was turned off
 on this computer, also for a computer that had never set it before the update. Turning it off is how you keep a computer
-to itself. Hersir Cloud hears it (`PUT /devices/me { remote_on }`); the doorbell tells it again each time it connects,
-since each sign-in sets it off there. Only while it is on does a host join its devices' channels and answer their
-sessions. Off: each session ends with `{ "t": "bye", "why": "remote_off" }`. The tray menu has the switch too: *Remote
-use: on · Turn off*.
+to itself. Hersir Cloud hears it (`PUT /devices/me { remote_on }`). Each sign-in sets it off there, so each time the
+doorbell connects it reads the account's devices and tells it again when Hersir Cloud's differs, before it joins presence;
+a connect with nothing changed sends nothing (GA-386). Only while it is on does a host join its devices' channels and
+answer their sessions. Off: each session ends with `{ "t": "bye", "why": "remote_off" }`. The tray menu has the switch
+too: *Remote use: on · Turn off*.
 
 While it is on and this computer is signed in to Hersir Cloud, Hersir asks the system to keep the computer awake (not its
 screen): systemd-inhibit's idle and sleep locks over D-Bus on Linux, an IOKit assertion on macOS,
@@ -132,7 +133,8 @@ again.". *Files* below says how a blob is sealed.
   listening. A dropped connection is made again, 2 seconds up to a minute apart.
 - **A device** starts a session when a computer of its account is online with its switch on (presence), when Hersir
   Cloud lists a new one, on *Check again* and on a call; a handshake without an answer in 10 seconds shows the host
-  offline. After a `bye` it waits a minute before it starts one by itself; a call starts one at once.
+  offline. After a `bye` it waits a minute before it starts one by itself; a call starts one at once, and so does the
+  host joining presence again after it had left (it quit and started again, or signed out and in again).
 - **A device that leaves presence** ends its sessions on its hosts only when it isn't back within 30 seconds (then with
   `bye` `quit`, should it be there after all); one that quits says `{ "t": "bye" }` to its hosts first. A computer
   leaves presence and joins it again when its own switch changes, since presence carries `remote_on` as it was when it
@@ -158,7 +160,8 @@ again.". *Files* below says how a blob is sealed.
   within a second: its devices' sessions end with `bye` `quit`, its own sessions with its hosts with `bye`, and the
   doorbell closes, so it leaves presence and the account's other devices show it offline, not on. Its Settings → Use
   from other devices says *Signed out of Hersir Cloud* with **Sign in**, whatever the switch says; once it is signed in
-  again the doorbell connects and it is back.
+  again the doorbell connects and it is back. A computer removed from the account while its connection to Reverb was
+  away is signed out when it connects again and Hersir Cloud refuses its account's channel with a 401.
 
 ## What a device of the account may do
 
