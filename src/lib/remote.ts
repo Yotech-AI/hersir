@@ -134,9 +134,18 @@ export function connectedLine(names: string[]): string {
   return `${names.length} devices are connected`;
 }
 
-export const addDeviceTitle = (host: string) => `Add a device to ${host}`;
-export const ADD_DEVICE_TEXT = "Open Hersir on your other computer and choose Add a computer, or scan this with your phone's camera. It works for 5 minutes.";
-export const worksUntil = (at: number) => `Works until ${whenLabel(at, at)}.`;
+/** HT-174: Connect a phone (Add a device before): the button, the dialog's title and its line under the QR code. */
+export const CONNECT_PHONE = "Connect a phone";
+export const CONNECT_PHONE_TEXT = "Open app.hersir.dev on your phone and tap Connect a computer, or scan this with your phone's camera.";
+/** The HP- code, as a smaller line under it, for another computer: "Another computer? Type this code there: HP-…". */
+export const ANOTHER_COMPUTER = "Another computer? Type this code there:";
+/** While the dialog asks Hersir Cloud for a slot, and for a new one once a slot ran out (after sleep). */
+export const ASKING_CODE = "Asking Hersir Cloud for a code…";
+/** A phone kept at once (HT-174): the dialog's title, and its line with the phone's name. It closes by itself. */
+export const PHONE_CONNECTED = "Phone connected";
+export const phoneConnectedText = (phone: string, host: string) => `${phone} can now use ${host}.`;
+/** How long Phone connected shows before the dialog closes by itself. */
+export const CONNECTED_CLOSE_MS = 3000;
 export const EXPIRED = "This code has expired.";
 export const joinAsk = (device: string, host: string) => `Add ${device} to ${host}?`;
 /** HT-148: a signed-in phone's request, under the two numbers, and its no. */
@@ -175,7 +184,7 @@ export const ADD_COMPUTER = "Add a computer";
 export const addComputerText = () => `Your computers on Hersir Cloud that ${thisKind()} doesn't use yet. Pair one with the code it shows.`;
 export const PHONE_LINE = "To add your phone, open app.hersir.dev on it.";
 export const pairTitle = (host: string) => `Pair with ${host}`;
-export const pairText = (host: string) => `Type the code ${host} shows in Settings → Hersir Cloud → Use from other devices → Add a device.`;
+export const pairText = (host: string) => `Type the code ${host} shows in Settings → Hersir Cloud → Use from other devices → Connect a phone.`;
 /** An account's computer not paired yet: " · online · not paired", " · offline since yesterday · not paired". */
 export const unpairedLine = (online: boolean, lastSeenAt: number | null, now: number) =>
   ` · ${online ? "online" : lastSeenAt != null ? `offline since ${since(lastSeenAt, now)}` : "offline"} · not paired`;

@@ -1,15 +1,15 @@
 // Settings → Hersir Cloud → Use from other devices (GA-328; GA-317's sheet B, B1 to B4 and B6 to B9, and frame 1; research
 // 3.13 and 5.8), after Cloud Backup: the switch, Keep this computer awake, the devices paired with it (connected now or when
-// last seen, what each may do) with Last actions and Remove…, and Add a device (PairDialog). The controls save at once
+// last seen, what each may do) with Last actions and Remove…, and Connect a phone (PairDialog, HT-174). The controls save at once
 // (remote_set). The switch can't be turned on while signed out or without a plan: the reason is its hint; an unreachable
 // Hersir Cloud is a warning line. Then Add a computer, the other way round: this computer working on another's projects.
 import { useEffect, useRef, useState } from "react";
-import { History, Laptop, MonitorSmartphone, Plus, Smartphone, Trash2, TriangleAlert } from "lucide-react";
+import { History, Laptop, MonitorSmartphone, Smartphone, Trash2, TriangleAlert } from "lucide-react";
 import { remoteDeviceLog, remoteRemoveDevice, remoteSet } from "../api";
 import type { RemoteAction, RemoteDevice } from "../types";
 import { useWorkspace } from "../lib/hosts";
 import { useRemote } from "../lib/useRemote";
-import { actionWords, ADD_COMPUTER, AWAKE_HINT, awakeLabel, deviceLine, lastActionsText, lastActionsTitle, noDevices, remoteText, removeDeviceAsk,
+import { actionWords, ADD_COMPUTER, AWAKE_HINT, awakeLabel, CONNECT_PHONE, deviceLine, lastActionsText, lastActionsTitle, noDevices, remoteText, removeDeviceAsk,
   removeDeviceText, useHint, useLabel } from "../lib/remote";
 import { backupWhen } from "../lib/backups";
 import { CloudAsk } from "./CloudRestore";
@@ -81,7 +81,7 @@ export function RemoteSettings({ shown = true }: { shown?: boolean }) {
             </ul>
           )}
           <div className="bk-actions">
-            <button type="button" className="btn sm" disabled={!s.on} onClick={() => setAsking({ kind: "pair" })}><Plus className="icon" />Add a device</button>
+            <button type="button" className="btn sm" disabled={!s.on} onClick={() => setAsking({ kind: "pair" })}><Smartphone className="icon" />{CONNECT_PHONE}</button>
           </div>
         </Field>
         {s.signedIn && (

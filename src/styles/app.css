@@ -1210,9 +1210,11 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
 .ask.remote-ask .pair-input { width: 100%; margin-top: 12px; }
 .ask.remote-ask .remote-list { margin-top: 12px; }
 .ask.remote-ask p.small { margin-top: 12px; }
-.pair-code { display: flex; align-items: center; gap: 20px; margin-top: 16px; }
-.pair-type { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.pair-hp { font-family: var(--font-mono); font-size: var(--fs-md); font-weight: 600; letter-spacing: .04em; overflow-wrap: anywhere; }
+/* HT-174: Connect a phone: the QR code, the line under it, and the HP- code for another computer as a smaller line */
+.pair-code { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 16px; text-align: center; }
+.pair-line { margin: 0; max-width: 44ch; }
+.pair-other { max-width: 100%; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.pair-hp { font-family: var(--font-mono); font-weight: 600; letter-spacing: .02em; overflow-wrap: anywhere; }
 .pair-expired { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
 /* HT-148: a phone's request, its two numbers as the phone shows them (P2) */
 .pair-numbers { display: flex; justify-content: center; gap: 12px; margin: 14px 0 12px; }
