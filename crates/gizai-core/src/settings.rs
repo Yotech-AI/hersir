@@ -21,8 +21,13 @@ pub fn set<T: Serialize>(db: &Db, key: &str, value: &T) -> Result<()> {
 
 /// `set` inside a write that is open already.
 pub(crate) fn set_in<T: Serialize>(w: &crate::db::Writer, key: &str, value: &T) -> Result<()> {
+    set_conn(w.conn(), key, value)
+}
+
+/// `set` on the writer's connection, inside a write that is open already.
+pub(crate) fn set_conn<T: Serialize>(c: &rusqlite::Connection, key: &str, value: &T) -> Result<()> {
     let json = serde_json::to_string(value)?;
-    w.conn().execute(
+    c.execute(
         "INSERT INTO settings(key, org_id, value_json, updated_at) VALUES (?1, '', ?2, ?3)
          ON CONFLICT(key, org_id) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at",
         rusqlite::params![key, json, ids::now_ms()])?;
