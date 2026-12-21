@@ -15,6 +15,7 @@ mod entitlement_test;
 mod ht136_workspaces_test;
 mod ht137_web_teams_test;
 mod ht138_shared_projects_test;
+mod ht160_fake_control_test;
 mod keys_test;
 mod no_plaintext_test;
 mod push_test;

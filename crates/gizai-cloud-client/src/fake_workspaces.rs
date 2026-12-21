@@ -741,6 +741,32 @@ impl FakeCloud {
         s.teams.workspaces.iter().find(|w| w.id == ws).map(|w| w.claim_events.clone()).unwrap_or_default()
     }
 
+    /// HT-160: every workspace, oldest first: `{ id, name, status, seats }`.
+    pub fn workspace_list(&self) -> Vec<Value> {
+        let s = self.state();
+        s.teams.workspaces.iter().map(|w| json!({ "id": w.id, "name": w.name, "status": w.status, "seats": w.seats })).collect()
+    }
+
+    /// HT-160: `ws`'s members as the fake keeps them, removed ones too: `{ member_id, account_id, email, name, role,
+    /// removed }`.
+    pub fn workspace_members(&self, ws: &str) -> Vec<Value> {
+        let s = self.state();
+        s.teams.workspaces.iter().find(|w| w.id == ws).map(|w| w.members.iter().map(|m| json!({
+            "member_id": m.member_id, "account_id": m.account, "email": m.email, "name": m.name, "role": m.role, "removed": m.removed,
+        })).collect()).unwrap_or_default()
+    }
+
+    /// HT-160: every claim of `ws`, lapsed or not, by card: `{ task_id, member_id, device_id, device_name, run_id,
+    /// expires_at, live }`.
+    pub fn workspace_claims(&self, ws: &str) -> Vec<Value> {
+        let s = self.state();
+        let now = now_ms();
+        s.teams.workspaces.iter().find(|w| w.id == ws).map(|w| w.claims.iter().map(|(task, c)| json!({
+            "task_id": task, "member_id": c.member_id, "device_id": c.device, "device_name": c.device_name, "run_id": c.run_id,
+            "expires_at": c.expires_at, "live": c.live(now),
+        })).collect()).unwrap_or_default()
+    }
+
     /// Every body computers sent to `ws`'s Teams calls, as it came, oldest first: (method, path under the workspace,
     /// body). A test reads what left a computer here.
     pub fn workspace_received(&self, ws: &str) -> Vec<(String, String, Value)> {

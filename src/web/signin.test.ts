@@ -445,3 +445,166 @@ describe("this phone's name", () => {
     for (const [ua, touch, name] of cases) expect(deviceName(ua, touch), ua).toBe(name);
   });
 });
+
+// HT-173 QA: Brave on an iPhone ended on Hersir Cloud's raw JSON for an authorize without code_challenge_method=S256.
+// Every authorize the PWA builds goes through a fake of Hersir Cloud's RequirePkceS256, which refuses otherwise word for
+// word; a browser without crypto.subtle stays and says so; a return that matches no sign-in says so with its one way.
+describe("HT-173: one authorize request, always S256", () => {
+  /** Hersir Cloud's middleware RequirePkceS256, as the fake in crates/gizai-cloud-client/src/fake.rs answers it. */
+  const HC_REFUSAL = {
+    error: "invalid_request",
+    error_description: "The request is missing a required parameter, includes an invalid parameter value, includes a parameter more than once, or is otherwise malformed.",
+    hint: "Hersir Cloud only accepts PKCE with code_challenge_method=S256.",
+  };
+  function hcAuthorize(url: string): { status: number; body: unknown } {
+    const u = new URL(url);
+    if (u.pathname !== "/oauth/authorize") return { status: 404, body: null };
+    if (u.searchParams.get("code_challenge_method") !== "S256" || !u.searchParams.get("code_challenge")) return { status: 400, body: HC_REFUSAL };
+    return { status: 302, body: null };
+  }
+  const UNSAFE = "This browser can't sign in to Hersir safely. Open app.hersir.dev in Safari.";
+  const realCrypto = globalThis.crypto;
+
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("the fake refuses a bare authorize, a plain one and one without a challenge, as Hersir Cloud does", () => {
+    expect(hcAuthorize("https://cloud.example/oauth/authorize")).toEqual({ status: 400, body: HC_REFUSAL });
+    expect(hcAuthorize("https://cloud.example/oauth/authorize?code_challenge=abc&code_challenge_method=plain").status).toBe(400);
+    expect(hcAuthorize("https://cloud.example/oauth/authorize?code_challenge_method=S256").status).toBe(400);
+    expect(hcAuthorize("https://cloud.example/oauth/authorize?code_challenge=abc&code_challenge_method=S256").status).toBe(302);
+  });
+
+  it("A1's two ways, A5 and A6 (the same start), with an after path, and each Try again: every authorize passes the fake, with the challenge of its own verifier", async () => {
+    const m = await load();
+    await m.startSignIn("https://cloud.example", undefined, "google");
+    await m.startSignIn("https://cloud.example", undefined, "email");
+    await m.startSignIn("https://cloud.example");
+    await m.startSignIn("https://cloud.example/", "/pair?code=secret", "email");
+    const kept = new Map(store);
+    // Try again after a refusal: SignInFailed starts the way it started
+    await expect(m.finishSignIn(new URLSearchParams({ error: "access_denied", state: new URL(assigned[0]).searchParams.get("state")! }), "1")).rejects.toMatchObject({ via: "google" });
+    await m.startSignIn("https://cloud.example", undefined, "google");
+    for (const [k, v] of store) kept.set(k, v);
+    expect(assigned).toHaveLength(5);
+    for (const a of assigned) {
+      expect(hcAuthorize(a), a).toEqual({ status: 302, body: null });
+      const u = new URL(a);
+      expect(`${u.origin}${u.pathname}`, "one slash, never a bare or doubled path").toBe("https://cloud.example/oauth/authorize");
+      expect(u.searchParams.getAll("code_challenge_method")).toEqual(["S256"]);
+      expect(u.searchParams.getAll("code_challenge")).toHaveLength(1);
+      const p = JSON.parse(kept.get(`hersir-sign-in:${u.searchParams.get("state")}`)!) as { verifier: string };
+      expect(u.searchParams.get("code_challenge")).toBe(b64url(await sha256(utf8(p.verifier))));
+      expect(u.searchParams.get("code_challenge")).not.toBe(p.verifier);
+    }
+    // the after path is kept here, never in the address
+    expect(assigned[3]).not.toContain("secret");
+    expect(assigned[3]).not.toContain("pair");
+  });
+
+  it("authorizeUrl puts S256 on every request and refuses what isn't an S256 challenge: there is no plain", async () => {
+    const m = await load();
+    const o = { clientId: "c", redirectUri: "https://app.hersir.dev/callback", state: "e.s", via: "email" as const };
+    const good = b64url(await sha256(utf8("v")));
+    const u = new URL(m.authorizeUrl("https://cloud.example//", { ...o, challenge: good }));
+    expect(`${u.origin}${u.pathname}`).toBe("https://cloud.example/oauth/authorize");
+    expect(Object.fromEntries(u.searchParams)).toEqual({
+      response_type: "code", client_id: "c", redirect_uri: "https://app.hersir.dev/callback", scope: "device:register", state: "e.s",
+      code_challenge: good, code_challenge_method: "S256", via: "email",
+    });
+    for (const bad of ["", "plain", "abc", `${good}=`, `${good}x`, good.replace(/.$/, "+")]) {
+      expect(() => m.authorizeUrl("https://cloud.example", { ...o, challenge: bad }), JSON.stringify(bad)).toThrow(UNSAFE);
+    }
+    expect(m.UNSAFE_BROWSER).toBe(UNSAFE);
+  });
+
+  for (const [name, c] of [
+    ["no crypto.subtle (not a secure context)", () => ({ getRandomValues: realCrypto.getRandomValues.bind(realCrypto) })],
+    ["no digest (an old WebKit)", () => ({ getRandomValues: realCrypto.getRandomValues.bind(realCrypto), subtle: {} })],
+    ["no getRandomValues", () => ({ subtle: realCrypto.subtle })],
+    ["no crypto at all", () => undefined],
+    ["a digest that fails", () => ({
+      getRandomValues: realCrypto.getRandomValues.bind(realCrypto),
+      subtle: { digest: () => Promise.reject(new DOMException("no", "NotSupportedError")), generateKey: () => Promise.reject(new Error("no")) },
+    })],
+  ] as const) {
+    it(`${name}: says "${UNSAFE}", keeps nothing and the tab stays`, async () => {
+      const m = await load();
+      vi.stubGlobal("crypto", c());
+      expect(m.canSignInSafely()).toBe(name === "a digest that fails");
+      for (const via of ["google", "email"] as const) {
+        const e = await m.startSignIn("https://cloud.example", undefined, via).catch((x: unknown) => x);
+        expect(e).toBeInstanceOf(m.SignInError);
+        expect((e as Error).message).toBe(UNSAFE);
+      }
+      expect(assigned, "the tab doesn't leave").toEqual([]);
+      expect(store.size, "nothing is kept").toBe(0);
+      expect(calls).toEqual([]);
+    });
+  }
+
+  it("with crypto.subtle the same browser signs in as before", async () => {
+    const m = await load();
+    expect(m.canSignInSafely()).toBe(true);
+    await m.startSignIn("https://cloud.example");
+    expect(assigned).toHaveLength(1);
+  });
+});
+
+describe("HT-173: a return that matches no sign-in, or one too old, says so with its way, not A1", () => {
+  const STALE = "That sign-in was started elsewhere or too long ago. Sign in again.";
+
+  it("/callback with a code for a state this browser has no sign-in for: STALE, the way from the state, else email; nothing called", async () => {
+    const m = await load();
+    for (const [q, via] of [
+      [{ code: "c", state: "g.unknown" }, "google"],
+      [{ code: "c", state: "e.unknown" }, "email"],
+      [{ code: "c", state: "someone-else" }, "email"],
+      [{ code: "c" }, "email"],
+      [{}, "email"],
+    ] as [Record<string, string>, string][]) {
+      const e = await m.finishSignIn(new URLSearchParams(q), "1").catch((x: unknown) => x);
+      expect(e, JSON.stringify(q)).toBeInstanceOf(m.SignInError);
+      expect(e, JSON.stringify(q)).toMatchObject({ message: STALE, via, code: null });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("/callback after SIGN_IN_MS: STALE with the way that sign-in started", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const t0 = new Date("2026-12-21T10:00:00Z").getTime();
+    vi.setSystemTime(t0);
+    const m = await load();
+    await m.startSignIn("https://cloud.example", undefined, "google");
+    const state = new URL(assigned[0]).searchParams.get("state")!;
+    vi.setSystemTime(t0 + 31 * 60_000);
+    await expect(m.finishSignIn(new URLSearchParams({ code: "c", state }), "1")).rejects.toMatchObject({ message: STALE, via: "google" });
+    expect(calls).toEqual([]);
+    expect(store.size).toBe(0);
+  });
+
+  it("dropStaleSignIns answers the way the latest stale sign-in started, once; none stale, nothing kept or storage refused: null", async () => {
+    const m = await load();
+    const at = (min: number) => Date.now() - min * 60_000;
+    const put1 = (state: string, min: number, via?: string) =>
+      store.set(`hersir-sign-in:${state}`, JSON.stringify({ verifier: "v", state, server: "s", redirect: "r", at: at(min), ...(via ? { via } : {}) }));
+    expect(m.dropStaleSignIns(), "nothing kept").toBeNull();
+    put1("e.fresh", 1, "email");
+    expect(m.dropStaleSignIns(), "only a fresh one").toBeNull();
+    put1("e.older", 90, "email");
+    put1("g.newer", 40, "google");
+    store.set("hersir-sign-in:broken", "{not json");
+    expect(m.dropStaleSignIns()).toBe("google");
+    expect([...store.keys()]).toEqual(["hersir-sign-in:e.fresh"]);
+    expect(m.dropStaleSignIns(), "once: they are gone").toBeNull();
+    // an older sign-in without via (before HT-172): the way from its state
+    put1("g.noVia", 45);
+    expect(m.dropStaleSignIns()).toBe("google");
+    put1("x.noVia", 45);
+    expect(m.dropStaleSignIns()).toBe("email");
+    // only one that can't be read: tidied, but nothing to say
+    store.set("hersir-sign-in:broken", "{not json");
+    expect(m.dropStaleSignIns()).toBeNull();
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, get: () => { throw new DOMException("denied", "SecurityError"); } });
+    expect(m.dropStaleSignIns()).toBeNull();
+  });
+});

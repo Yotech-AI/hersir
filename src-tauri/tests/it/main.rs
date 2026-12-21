@@ -111,6 +111,7 @@ mod ht107_antigravity_flow_test;
 mod ht108_codex_run_flow_test;
 mod ht116_worktrees_flow_test;
 mod ht162_worktrees_flow_test;
+mod ht160_sign_in_without_a_browser_test;
 mod ht168_worktrees_flow_test;
 mod ht166_sccache_hint_flow_test;
 mod ht113_team_rules_flow_test;
