@@ -383,7 +383,8 @@ and are never committed. Hersir empties that folder when the run ends.",
 /// `.gizai-tmp`, which matches `worktree::SCRATCH` even when git doesn't ignore it.
 pub fn scratch_line(temp_dir: Option<&str>) -> String {
     let place = match temp_dir {
-        Some(d) => format!("go in `$TMPDIR` (`{d}`), never in the worktree"),
+        // the path first: in acceptEdits a command with `$TMPDIR` in it is refused (`temp_line`)
+        Some(d) => format!("go in `{d}`, the run's temp folder ($TMPDIR), never in the worktree"),
         None => "go in `.gizai-tmp` at the worktree's top, never elsewhere in the worktree".to_string(),
     };
     format!("Temporary output, test logs, JSON reports and screenshots {place} unless this prompt names a place there for them: \
