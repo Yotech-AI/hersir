@@ -1,5 +1,6 @@
 // HT-39 QA: the chat's messages in Figma's look (hersir-slim, frame 01 15:162). Your message is a bubble on --bubble with no
-// line, label or time (radius 16, padding 10 16, at most 532 wide, 16 on 25), a project you name in --accent-hover. The
+// line or label (radius 16, padding 10 16, at most 532 wide, 16 on 25), a project you name in --accent-hover. As in T3
+// Code, under each message its time and Copy show only while the pointer is on it (always on a touch screen). The
 // Chief's answer has no avatar, no name and no indent: its text runs the column's 760, --text, 16 on 26; under the last
 // message of a written answer one quiet row, 28 high: Copy (28 × 28), which puts the answer's text on the clipboard, then the
 // time in --text-3, 12. While the Chief answers: Hersir's mark (the sidebar's, 14, --accent) and "The Chief is answering" in
@@ -71,16 +72,36 @@ const answer = (items: ChatMessage[], live?: React.ReactNode) =>
 beforeEach(() => { h.copies = []; });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
+/** The row under a message: Copy, then its time (T3 Code's). */
+const foot = (at: number) => `<div class="answer-foot"><button type="button" class="answer-copy" aria-label="Copy" title="Copy"><svg [^>]*lucide-copy[^>]*>.*?</svg></button>`
+  + `<span class="answer-time">${timeOfDay(at)}</span></div>`;
+
 describe("your message", () => {
-  it("is its bubble alone: no label, no time and no avatar", () => {
+  it("is its bubble, no label and no avatar, then Copy and its time (T3 Code's row, shown on hover)", () => {
     const html = yours([msg("u1", "user", "Plan the week")]);
-    expect(html).toBe('<div class="chat-group user"><div class="chat-msg user"><div class="bubble">Plan the week</div></div></div>');
-    expect(html).not.toContain(timeOfDay(T));
+    expect(html).toMatch(new RegExp(`^<div class="chat-group user"><div class="chat-msg user"><div class="bubble">Plan the week</div>${foot(T)}</div></div>$`));
+  });
+
+  it("has a row of its own under each of your messages, with that message's time", () => {
+    const later = T + 120_000;
+    const html = yours([msg("u1", "user", "Plan the week"), msg("u2", "user", "And next week", later)]);
+    expect(html.match(/class="answer-foot"/g)).toHaveLength(2);
+    expect(html.indexOf(timeOfDay(T))).toBeLessThan(html.indexOf("And next week"));
+    expect(html.indexOf(timeOfDay(later))).toBeGreaterThan(html.indexOf("And next week"));
+  });
+
+  it("Copy puts that message's text on the clipboard", async () => {
+    const written: string[] = [];
+    vi.stubGlobal("navigator", { clipboard: { writeText: (t: string) => { written.push(t); return Promise.resolve(); } } });
+    yours([msg("u1", "user", "Plan the week")]);
+    h.copies[0]!.onClick!();
+    await Promise.resolve();
+    expect(written).toEqual(["Plan the week"]);
   });
 
   it("keeps 'From Claude Desktop' above one that came from there", () => {
     const html = yours([msg("u1", "user", "Which cards are stuck?", T, { meta: { from: "claude-desktop" } })]);
-    expect(html).toBe('<div class="chat-group user"><div class="chat-msg user"><div class="msg-from">From Claude Desktop</div><div class="bubble">Which cards are stuck?</div></div></div>');
+    expect(html).toMatch(new RegExp(`^<div class="chat-group user"><div class="chat-msg user"><div class="msg-from">From Claude Desktop</div><div class="bubble">Which cards are stuck\\?</div>${foot(T)}</div></div>$`));
   });
 
   it("shows a project you name (@shop-api) as a project link in the bubble", () => {
@@ -158,6 +179,34 @@ describe("the Chief's answer", () => {
     const time = decl(".answer-time");
     expect([time.get("font-size"), time.get("color")]).toEqual(["12px", "var(--text-3)"]);
     expect(all.filter((r) => /\.chat-head\b/.test(r.selector))).toEqual([]);
+  });
+});
+
+// T3 Code's message row: hidden (its room kept, so nothing moves) until the pointer is on the message, or Tab is in the row;
+// always shown on a touch screen. Under your message Copy is on the right, by the bubble's edge, the time left of it.
+describe("the row under a message (T3 Code's, on hover)", () => {
+  const flat = components.replace(/\/\*[\s\S]*?\*\//g, "");
+  it("is hidden with its room kept, and fades in", () => {
+    // its first rule, outside the @media blocks (decl merges those in)
+    const row = all.find((r) => r.selector === ".answer-foot")!.decl;
+    expect(row.get("opacity")).toBe("0");
+    expect(row.get("transition")).toBe("opacity .2s");
+    expect(row.get("height")).toBe("28px");
+  });
+  it("shows while the pointer is on your message or the answer, or while Tab is in it", () => {
+    for (const sel of [".chat-msg.user:hover > .answer-foot", ".chat-group.agent:hover .answer-foot", ".answer-foot:focus-within"]) {
+      expect(decl(sel).get("opacity"), sel).toBe("1");
+    }
+  });
+  it("always shows on a touch screen, and doesn't fade when motion is reduced", () => {
+    expect(flat).toMatch(/@media \(hover: none\) \{\s*\.answer-foot \{ opacity: 1; \}/);
+    expect(flat).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.answer-foot \{ transition: none; \}/);
+  });
+  it("puts Copy on the right under your message, the time left of it, in 24 + 6 under the bubble (was 18 with no row)", () => {
+    const yoursRow = decl(".chat-msg.user > .answer-foot");
+    expect(yoursRow.get("flex-direction")).toBe("row-reverse");
+    expect(yoursRow.get("height")).toBe("24px");
+    expect(decl(".chat-group.user").get("margin-bottom")).toBe("6px");
   });
 });
 

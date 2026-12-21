@@ -1,8 +1,9 @@
 // One speaker's run of messages: your text on the right (with its links to Gizai items as chips, and the files you added),
 // the Chief's text and tool calls on the left, with one row of buttons under the whole answer (GA-298, AnswerRow.tsx): Open
 // GA-12, Open board, Open in Editor and Open in terminal (GA-279's), each opening in the chat's side island.
-// HT-39 (Figma frame 01): your message is a bubble with no line, label or time; the Chief's answer has no avatar, name or
-// indent and runs the column's width, with one quiet row under it: Copy (the answer's text) and the time.
+// HT-39 (Figma frame 01): your message is a bubble with no line or label; the Chief's answer has no avatar, name or
+// indent and runs the column's width. As in T3 Code, under each of your messages and under a written answer one quiet row,
+// Copy and the time, shown while the pointer is on it (AnswerFoot).
 // HT-48: a Coordinator's answer (HT-45) has a small head: its project's colour dot and "HT Coordinator"; a click opens its
 // conversation beside the chat. The Chief's own answers have none.
 // HT-70: a question or an approval has the same links under it as its block under Waiting for you (WaitingLinks.tsx).
@@ -135,7 +136,7 @@ export const MessageGroup = memo(function MessageGroup({ g, live, noteActions, a
   if (g.side === "user") {
     return (
       <div className="chat-group user">
-        {g.items.map((m) => <div key={m.id} className="chat-msg user"><UserBubble text={m.bodyMd ?? ""} files={m.files} meta={m.meta} /></div>)}
+        {g.items.map((m) => <div key={m.id} className="chat-msg user"><UserBubble text={m.bodyMd ?? ""} files={m.files} meta={m.meta} /><AnswerFoot items={[m]} /></div>)}
       </div>
     );
   }
@@ -212,8 +213,8 @@ function CoordinatorHead({ projectKey }: { projectKey: string }) {
   );
 }
 
-/** HT-39: under a written answer, one quiet row: Copy, which puts the answer's text (its messages, not its tool calls) on
- *  the clipboard and shows a tick for two seconds, then the time of its last message. */
+/** HT-39: under a written answer, or one of your messages, one quiet row: Copy, which puts the text (its messages, not its
+ *  tool calls) on the clipboard and shows a tick for two seconds, then the time of its last message. */
 const AnswerFoot = memo(function AnswerFoot({ items }: { items: ChatMessage[] }) {
   const [copied, setCopied] = useState(false);
   const text = useMemo(() => items.filter((m) => m.role !== "tool").map((m) => (m.bodyMd ?? "").trim()).filter(Boolean).join("\n\n"), [items]);

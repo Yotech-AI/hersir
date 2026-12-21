@@ -775,7 +775,8 @@ const dayOf = (r: FakeNode) => byClass(r, "chat-day").reduce((n, d) => n + boxHe
 const said = (r: FakeNode) => byClass(r, "chat-group")[0]!.textContent;
 const saidAt = (r: FakeNode) => rect(byClass(r, "chat-group")[0]!).top;
 /** The number of the message a row shows (its first message), from the message text (the row also says when). */
-const numberIn = (n: FakeNode) => { const m = /(?:Answer|Question) (\d+)\b/.exec((byClass(n, "chat-msg")[0] ?? n).textContent); return m ? Number(m[1]) : null; };
+// your message's bubble, not its row: the time under it (T3 Code's row) would run on from its last digits
+const numberIn = (n: FakeNode) => { const m = /(?:Answer|Question) (\d+)\b/.exec((byClass(n, "bubble")[0] ?? byClass(n, "chat-msg")[0] ?? n).textContent); return m ? Number(m[1]) : null; };
 function realChat() {
   h.real = true;
   pages.forgetKept();
