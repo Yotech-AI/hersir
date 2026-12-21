@@ -1,8 +1,10 @@
 // GA-138 QA, HT-116 QA: Settings → Data → every card's worktree, by project, with the disk use per project and in total,
 // and a note on a project over its cap. A worktree with uncommitted changes lists them under its row (each file's path
-// and whether it is new, changed or deleted; at most 10, then "and N more"). Its Remove, and that of one with commits that
-// aren't pushed, asks to Remove anyway. Remove runs in the background (HT-116): the progress shows ("Removed 2 of 4 ·
+// and whether it is new, changed or deleted; at most 10, then "and N more"). Its Remove asks to Remove anyway. Remove runs in the background (HT-116): the progress shows ("Removed 2 of 4 ·
 // 3.0 MB freed"), you can leave the page meanwhile, and it ends with what stayed and why.
+// HT-168 QA: a row lists only the files that keep its worktree (the backend leaves out agents' scratch and mode changes).
+// Remove anyway's question names those files (the first 5, then "and N more") and says they go into git's stash; a
+// worktree with commits that aren't pushed says it stays, with OK and no Remove anyway.
 // HT-162 QA: while it runs, Stop ends it after the worktree it is on; the line says "stopping after GA-121", and at the end
 // how many went and "stopped". The worktrees it didn't get to stay listed and aren't counted as kept.
 // HT-166 QA: when `sccacheHint` answers true, one plain muted line "Install sccache to share Rust builds between cards."
@@ -326,7 +328,7 @@ describe("Settings → Data: Remove anyway (GA-138, HT-116)", () => {
     await show([w, worktree(120, [])]);
     await press(removeOf(w));
     expect(dialog()).toEqual([{ label: "Remove a worktree with work only here",
-      text: "GA-122 has 1 uncommitted change. Remove it anyway? Hersir puts uncommitted changes in git's stash first, and commits stay on its branch, so nothing is lost." }]);
+      text: "GA-122 has 1 uncommitted change: src/lib.rs. Remove it anyway? It goes into git's stash first, as \"GA-122 leftover, removed in Settings\", so you can get it back. Agents' scratch files are deleted." }]);
     expect(button("Keep")).toBeTruthy();
     expect(button("Remove anyway")).toBeTruthy();
     await press(button("Keep"));
@@ -335,14 +337,37 @@ describe("Settings → Data: Remove anyway (GA-138, HT-116)", () => {
     expect(under("GA-122")).not.toBeNull();
   });
 
-  it("says changes for more than one, and asks it too for commits that aren't pushed", async () => {
+  // HT-168: the question names the files that go into the stash, the first 5 and then "and N more"
+  it("names the files for more than one, the first 5 and then and N more", async () => {
+    const three = worktree(121, [file("a.rs", "changed"), file("b.rs", "new"), file("c.rs", "deleted")]);
+    const many = worktree(126, ["1.md", "2.md", "3.md", "4.md", "5.md", "6.md", "7.md", "8.md", "9.md", "10.md"].map((f) => file(f, "new")), 4);
+    const five = worktree(127, ["a", "b", "c", "d", "e"].map((f) => file(f, "new")));
+    await show([three, many, five]);
+    await press(removeOf(three));
+    expect(dialog()).toEqual([{ label: "Remove a worktree with work only here",
+      text: "GA-121 has 3 uncommitted changes: a.rs, b.rs and c.rs. Remove it anyway? They go into git's stash first, as \"GA-121 leftover, removed in Settings\", so you can get them back. Agents' scratch files are deleted." }]);
+    expect(button("Remove anyway")).toBeTruthy();
+    await press(removeOf(many));
+    expect(dialog()[0]!.text.split("?")[0]).toBe("GA-126 has 14 uncommitted changes: 1.md, 2.md, 3.md, 4.md, 5.md and 9 more. Remove it anyway");
+    await press(removeOf(five));
+    expect(dialog()[0]!.text.split("?")[0], "all 5 named: no and N more").toBe("GA-127 has 5 uncommitted changes: a, b, c, d and e. Remove it anyway");
+  });
+
+  // HT-168: no override for commits that aren't pushed: Remove says why the worktree stays, with no Remove anyway
+  it("with commits that aren't pushed it says the worktree stays, with OK and no Remove anyway, with or without changes", async () => {
     const w = worktree(121, [file("a.rs", "changed"), file("b.rs", "new"), file("c.rs", "deleted")], 0, { unpushed: 2 });
-    const pushed = worktree(125, [], 0, { unpushed: 1 });
-    await show([w, pushed]);
+    const clean = worktree(125, [], 0, { unpushed: 1 });
+    await show([w, clean]);
     await press(removeOf(w));
-    expect(dialog()[0]!.text).toBe("GA-121 has 3 uncommitted changes and 2 commits that aren't pushed. Remove it anyway? Hersir puts uncommitted changes in git's stash first, and commits stay on its branch, so nothing is lost.");
-    await press(removeOf(pushed));
-    expect(dialog()[0]!.text.split(".")[0], "one commit isn't pushed").toBe("GA-125 has 1 commit that isn't pushed");
+    expect(dialog()).toEqual([{ label: "A worktree that stays", text: "GA-121 stays: its branch has 2 commits that aren't pushed. Push them, then remove it." }]);
+    expect(() => button("Remove anyway")).toThrow();
+    expect(() => button("Remove")).toThrow();
+    await press(button("OK"));
+    expect(dialog()).toEqual([]);
+    await press(removeOf(clean));
+    expect(dialog()).toEqual([{ label: "A worktree that stays", text: "GA-125 stays: its branch has 1 commit that isn't pushed. Push it, then remove it." }]);
+    expect(h.started).toEqual([]);
+    expect(under("GA-121")!.line).toContain("2 commits not pushed");
   });
 
   it("Remove anyway starts a removal in the background with anyway, then the row is gone and nothing stayed", async () => {
@@ -387,7 +412,7 @@ describe("Settings → Data: Remove in the background (HT-116)", () => {
     const w = worktree(120, []);
     await show([w, worktree(122, ONE)]);
     await press(removeOf(w));
-    expect(dialog()).toEqual([{ label: "Remove worktrees", text: "Remove GA-120's worktree (1.0 MB)? Its folder is deleted, ignored files too; a .env that differs from your checkout's is saved first. Committed work stays on its branch, and a branch with commits main doesn't have is kept. One with uncommitted changes, or commits that aren't pushed, stays." }]);
+    expect(dialog()).toEqual([{ label: "Remove worktrees", text: "Remove GA-120's worktree (1.0 MB)? Its folder is deleted, ignored files and agents' scratch files too; a .env that differs from your checkout's is saved first. Committed work stays on its branch, and a branch with commits main doesn't have is kept. One with uncommitted changes, or commits that aren't pushed, stays." }]);
     await press(button("Remove"));
     expect(h.started).toEqual([{ ids: ["t-120"], anyway: false }]);
     await advance();
@@ -475,7 +500,7 @@ describe("Settings → Data: Remove in the background (HT-116)", () => {
     await press(removeOf(clean));
     expect(dialog().map((d) => d.text.split("?")[0])).toEqual(["Remove GA-120's worktree (1.0 MB)"]);
     await press(removeOf(left));
-    expect(dialog().map((d) => d.text.split(".")[0])).toEqual(["GA-122 has 1 uncommitted change"]);
+    expect(dialog().map((d) => d.text.split(":")[0])).toEqual(["GA-122 has 1 uncommitted change"]);
     expect(h.started).toEqual([]);
   });
 });
