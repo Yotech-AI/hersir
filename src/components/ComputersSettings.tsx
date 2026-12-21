@@ -2,35 +2,27 @@
 // computer first), each with its mark (a monitor for this computer, initials for another), its name and its state in words,
 // and its count of what needs you while it can be used. The computer the window shows reads "Shown now"; any other has
 // Show, which closes Settings and switches the window to it (lib/hosts.ts select), an offline one to its offline page.
-// Under the rows Add a computer opens its dialog. A Hersir without Remote (no hosts command) has no hosts, and no section.
+// HT-176: every other computer signed in to your Hersir Cloud account is listed by itself; nothing pairs them. A Hersir
+// without Remote (no hosts command) has no hosts, and no section.
 // HostChip.tsx: the chip at the top left that says which other computer the window shows; a click opens this section.
-import { useState } from "react";
-import { Monitor, MonitorSmartphone } from "lucide-react";
+import { Monitor } from "lucide-react";
 import type { Host } from "../types";
 import { select, useWorkspace } from "../lib/hosts";
-import { ADD_COMPUTER, computerState, COMPUTERS_TEXT, initials, isReachable, needYou } from "../lib/remote";
+import { computerState, COMPUTERS_TEXT, initials, isReachable, needYou } from "../lib/remote";
 import { FormSection } from "./Form";
-import { AddComputer } from "./AddComputer";
 
 /** `onShown`: Show was clicked (the Settings window closes). */
 export function ComputersSettings({ onShown }: { onShown?: () => void }) {
   const ws = useWorkspace();
-  const [adding, setAdding] = useState(false);
   if (ws.hosts.length === 0) return null;
   const now = Date.now();
   const show = (id: string) => { onShown?.(); void select(id); };
   return (
-    <>
-      <FormSection id="computers" title="Computers" text={COMPUTERS_TEXT}>
-        <ul className="host-list" aria-label="Computers">
-          {ws.hosts.map((h) => <HostRow key={h.id} host={h} on={h.id === ws.shown?.id} now={now} onShow={show} />)}
-        </ul>
-        <div className="bk-actions">
-          <button type="button" className="btn sm" onClick={() => setAdding(true)}><MonitorSmartphone className="icon" />{ADD_COMPUTER}</button>
-        </div>
-      </FormSection>
-      {adding && <AddComputer onClose={() => setAdding(false)} />}
-    </>
+    <FormSection id="computers" title="Computers" text={COMPUTERS_TEXT}>
+      <ul className="host-list" aria-label="Computers">
+        {ws.hosts.map((h) => <HostRow key={h.id} host={h} on={h.id === ws.shown?.id} now={now} onShow={show} />)}
+      </ul>
+    </FormSection>
   );
 }
 

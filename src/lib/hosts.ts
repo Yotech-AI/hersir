@@ -165,7 +165,7 @@ export function putHost(h: Host) {
   take(state.hosts.map((x) => (x.id === h.id ? h : x)));
 }
 
-/** New hosts after pairing (host_pair's answer). */
+/** Hosts as a whole list, in place of the ones kept (tests). */
 export function putHosts(list: Host[]) { if (Array.isArray(list)) take(list); }
 
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };

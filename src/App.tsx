@@ -19,10 +19,8 @@ import { dismissHostError, leaveBand, startHosts, useWorkspace } from "./lib/hos
 import { editorElsewhere, isReachable, terminalElsewhere } from "./lib/remote";
 import { HostBand, HostOffline, HostOnly } from "./components/HostOffline";
 import { isSettingsKey } from "./lib/settingsWindow";
-import { PairRequests } from "./components/PairRequest";
 // GA-328: Add a computer opens from the offline page of a removed device (HT-43: Settings → Hersir Cloud → Computers has
 // its own)
-const AddComputer = lazy(() => import("./components/AddComputer").then((m) => ({ default: m.AddComputer })));
 
 // GA-178, HT-35: Hersir opens on the chat (ChatPage, imported above, so it draws at once); every other page, the board
 // (TasksPage) too, loads when it is first opened.
@@ -88,7 +86,6 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
   // GA-328: the window's workspace, this computer's or another computer's (lib/hosts.ts); a page left open on a host
   // that went offline keeps its band until you go on
   const ws = useWorkspace();
-  const [addComputer, setAddComputer] = useState(false);
   useEffect(() => { startHosts(); }, []);
   useEffect(() => { leaveBand(); }, [route]);
   // a drawer of the last host's (an agent, a card) closes when the window moves to another host
@@ -390,7 +387,7 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
           {/* while a page's code loads the first time, the page area stays empty (no spinner); useRoute's transition keeps
               the page you came from until the next one is ready (GA-178) */}
           {ws.switching ? null : cut && shown && !band ? (
-            <HostOffline host={shown} marked={page.page === "project" ? page.id : page.project} onAddComputer={() => setAddComputer(true)} />
+            <HostOffline host={shown} marked={page.page === "project" ? page.id : page.project} />
           ) : (
           <Suspense fallback={null}>
             {/* #/waiting is the web app's place on a phone (HT-146): here Waiting for you is at the chat's end */}
@@ -418,9 +415,6 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
         {inWindow(route) && !ws.switching && <Suspense fallback={null}><SettingsWindow route={route} onClose={closeWindow} /></Suspense>}
         <CommandPalette open={palette} onClose={() => setPalette(false)} />
         <CloseGuard />
-        {/* HT-148: a signed-in phone asks this computer to add it: the window asks by itself, over any page */}
-        <PairRequests host={ws.own?.name ?? "this computer"} />
-        {addComputer && <Suspense fallback={null}><AddComputer onClose={() => setAddComputer(false)} /></Suspense>}
       </div>
     </DrawerHost>
   );

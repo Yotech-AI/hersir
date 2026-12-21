@@ -1,23 +1,23 @@
-// Settings → Hersir Cloud → Use from other devices (GA-328; GA-317's sheet B, B1 to B4 and B6 to B9, and frame 1; research
-// 3.13 and 5.8), after Cloud Backup: the switch, Keep this computer awake, the devices paired with it (connected now or when
-// last seen, what each may do) with Last actions and Remove…, and Add a device (PairDialog). The controls save at once
-// (remote_set). The switch can't be turned on while signed out or without a plan: the reason is its hint; an unreachable
-// Hersir Cloud is a warning line. Then Add a computer, the other way round: this computer working on another's projects.
+// Settings → Hersir Cloud → Use from other devices (GA-328; GA-317's sheet B, B1 to B4, B8 and B9, and frame 1; research
+// 3.13 and 5.8), after Cloud Backup: the switch (on by default since HT-176; off keeps this computer to itself), Keep this
+// computer awake, and the account's other devices (HT-176: every device signed in to your Hersir Cloud account, no
+// pairing): each with its kind, connected, online or when it was last seen, Last actions and Remove from account (which
+// signs it out of Hersir Cloud). The controls save at once (remote_set). The switch can't be turned on while signed out or
+// without a plan: the reason is its hint; an unreachable Hersir Cloud is a warning line.
 import { useEffect, useRef, useState } from "react";
-import { History, Laptop, MonitorSmartphone, Plus, Smartphone, Trash2, TriangleAlert } from "lucide-react";
+import { History, Laptop, Smartphone, Trash2, TriangleAlert } from "lucide-react";
 import { remoteDeviceLog, remoteRemoveDevice, remoteSet } from "../api";
 import type { RemoteAction, RemoteDevice } from "../types";
 import { useWorkspace } from "../lib/hosts";
 import { useRemote } from "../lib/useRemote";
-import { actionWords, ADD_COMPUTER, AWAKE_HINT, awakeLabel, deviceLine, lastActionsText, lastActionsTitle, noDevices, remoteText, removeDeviceAsk,
-  removeDeviceText, useHint, useLabel } from "../lib/remote";
+import { actionWords, AWAKE_HINT, awakeLabel, deviceLine, DEVICES_HINT, lastActionsText, lastActionsTitle, noDevices, remoteText, REMOVE_FROM_ACCOUNT,
+  removeDeviceAsk, removeDeviceText, useHint, useLabel } from "../lib/remote";
 import { backupWhen } from "../lib/backups";
 import { CloudAsk } from "./CloudRestore";
 import { Field, FieldControls, FormSection } from "./Form";
-import { AddComputer } from "./AddComputer";
-import { AskBox, PairDialog } from "./PairDialog";
+import { AskBox } from "./AskBox";
 
-type Asking = { kind: "pair" } | { kind: "log"; device: RemoteDevice } | { kind: "remove"; device: RemoteDevice } | { kind: "add-computer" };
+type Asking = { kind: "log"; device: RemoteDevice } | { kind: "remove"; device: RemoteDevice };
 
 export function RemoteSettings({ shown = true }: { shown?: boolean }) {
   const ws = useWorkspace();
@@ -58,7 +58,7 @@ export function RemoteSettings({ shown = true }: { shown?: boolean }) {
         <Field label="Keep awake" hint={AWAKE_HINT}>
           <label className="check"><input type="checkbox" checked={s.keepAwake} disabled={!s.on || busy === "set"} onChange={(e) => set({ keepAwake: e.target.checked })} />{awakeLabel(host)}</label>
         </Field>
-        <Field label="Your devices" wide error={err.devices}>
+        <Field label="Your devices" wide error={err.devices} hint={DEVICES_HINT}>
           {s.devices.length === 0 ? <span className="faint">{noDevices(host)}</span> : (
             <ul className="backup-list remote-list" aria-label="Your devices">
               {s.devices.map((d) => {
@@ -72,33 +72,21 @@ export function RemoteSettings({ shown = true }: { shown?: boolean }) {
                     <span className="bk-do">
                       <button type="button" className="btn sm ghost" aria-label={`${d.name}'s last actions`} onClick={() => setAsking({ kind: "log", device: d })}>
                         <History className="icon" />Last actions</button>
-                      <button type="button" className="btn sm ghost" aria-label={`Remove ${d.name}…`} disabled={busy === `remove-${d.id}`}
-                        onClick={() => setAsking({ kind: "remove", device: d })}><Trash2 className="icon" />Remove…</button>
+                      <button type="button" className="btn sm ghost" aria-label={`Remove ${d.name} from your account…`} disabled={busy === `remove-${d.id}`}
+                        onClick={() => setAsking({ kind: "remove", device: d })}><Trash2 className="icon" />{REMOVE_FROM_ACCOUNT}…</button>
                     </span>
                   </div></li>
                 );
               })}
             </ul>
           )}
-          <div className="bk-actions">
-            <button type="button" className="btn sm" disabled={!s.on} onClick={() => setAsking({ kind: "pair" })}><Plus className="icon" />Add a device</button>
-          </div>
         </Field>
-        {s.signedIn && (
-          <Field label="Your other computers" hint="Work on another computer's projects from here: pair with the code it shows.">
-            <div className="bk-actions">
-              <button type="button" className="btn sm" onClick={() => setAsking({ kind: "add-computer" })}><MonitorSmartphone className="icon" />{ADD_COMPUTER}</button>
-            </div>
-          </Field>
-        )}
       </FormSection>
-      {asking?.kind === "pair" && <PairDialog host={host} onDone={(next) => { take(next); setAsking(null); }} />}
       {asking?.kind === "log" && <LastActions device={asking.device} host={host} onClose={() => setAsking(null)} />}
       {asking?.kind === "remove" && (
-        <CloudAsk id="remote-remove" title={removeDeviceAsk(asking.device.name)} text={removeDeviceText(host)} action="Remove" danger
+        <CloudAsk id="remote-remove" title={removeDeviceAsk(asking.device.name)} text={removeDeviceText(host)} action={REMOVE_FROM_ACCOUNT} danger
           onAction={() => remove(asking.device)} onCancel={() => setAsking(null)} />
       )}
-      {asking?.kind === "add-computer" && <AddComputer onClose={() => setAsking(null)} />}
     </>
   );
 }
