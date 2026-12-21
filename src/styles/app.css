@@ -1203,6 +1203,8 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
 
 /* Use from other devices (sheet B): the account's devices (HT-176) */
 .remote-list .bk-when { display: inline-flex; align-items: center; gap: 6px; }
+.gh-line.remote-signed-out { flex-wrap: wrap; align-items: center; }
+.gh-line.remote-signed-out .icon { margin-top: 0; }
 .remote-list .remote-dot { margin-left: 2px; }
 .ask.remote-ask.wide { width: min(520px, 100%); }
 .ask.remote-ask .field { margin-top: 14px; }

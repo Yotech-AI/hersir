@@ -4,7 +4,8 @@
 //! outbox, and hands what comes in to them. A connection that drops is made again, with a growing pause (2 s up to a
 //! minute); meanwhile every other device counts as offline. HT-176: each time it connects, the account's devices are read
 //! (`account::refresh`) before the sessions' channels and presence are joined, and again on `device.added` and
-//! `device.removed`: the server's events are hints that a connection that was away misses.
+//! `device.removed`: the server's events are hints that a connection that was away misses. A computer signed out
+//! meanwhile (its token ran out: a 401) leaves Reverb within a second, so it isn't left listed as online.
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -283,6 +284,21 @@ fn connected(st: &AppState, account: &str, sock: &mut Socket, stop: &AtomicBool)
         flush(sock, &joined, &mut held)?;
         if ticked.elapsed() >= TICK {
             ticked = Instant::now();
+            // HT-176: signed out meanwhile (a 401: its token ran out or was revoked; Sign out; another account): its
+            // sessions hear bye, then this computer leaves Reverb, so the account's other devices see it offline (not On)
+            // at once; it connects again once it is signed in
+            if crate::cloud::signed_account(st).as_deref() != Some(account) {
+                eprintln!("hersir: signed out of Hersir Cloud, so this computer leaves Reverb until it is signed in again");
+                noise::end_all_hosted(st, "quit");
+                noise::bye_to_hosts(st);
+                let out = std::mem::take(&mut lock(&st.remote.live).outbox);
+                held.extend(out.into_iter().filter_map(|o| match o {
+                    Out::Frame { channel, frame } => Some((channel, frame)),
+                    _ => None,
+                }));
+                flush(sock, &joined, &mut held)?;
+                return Ok(());
+            }
             noise::tick(st);
             super::sweep_now_and_then(st);
         }

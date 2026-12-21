@@ -118,6 +118,9 @@ export const useLabel = (host: string) => `Use ${host}'s projects from my other 
 export const useHint = (host: string) => `Through Hersir Cloud, end to end encrypted. ${cap(host)} must stay on.`;
 export const awakeLabel = (host: string) => `Keep ${host} awake while this is on`;
 export const AWAKE_HINT = "On by default without a battery. Hersir can't wake a computer that sleeps.";
+/** HT-176: this computer isn't signed in to Hersir Cloud (its token ran out, it was signed out, or it never signed in):
+ *  your devices can't reach it, and the others don't list it as on. Shown with Sign in. */
+export const SIGNED_OUT = "Signed out of Hersir Cloud";
 /** HT-176: the devices are the account's own: no pairing. */
 export const DEVICES_HINT = "Every device signed in to your Hersir Cloud account. Remove one to sign it out.";
 export const noDevices = (host: string) =>

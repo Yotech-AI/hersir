@@ -356,6 +356,12 @@ pub(crate) fn signed_in(st: &AppState) -> bool {
     account(st, &st.cloud.config()).is_some()
 }
 
+/// HT-176: the account this computer is signed in to now (None: signed out), without the keychain: the doorbell looks at
+/// it every second, and leaves Reverb once it changed.
+pub(crate) fn signed_account(st: &AppState) -> Option<String> {
+    account(st, &st.cloud.config()).map(|a| a.id)
+}
+
 fn write_account(st: &AppState, a: Option<&AccountSetting>) -> Result<(), String> {
     settings::set(&st.db, ACCOUNT_KEY, &a).map_err(|e| e.to_string())
 }

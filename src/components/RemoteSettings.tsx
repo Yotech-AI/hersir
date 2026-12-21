@@ -3,15 +3,16 @@
 // computer awake, and the account's other devices (HT-176: every device signed in to your Hersir Cloud account, no
 // pairing): each with its kind, connected, online or when it was last seen, Last actions and Remove from account (which
 // signs it out of Hersir Cloud). The controls save at once (remote_set). The switch can't be turned on while signed out or
-// without a plan: the reason is its hint; an unreachable Hersir Cloud is a warning line.
+// without a plan: the reason is its hint; an unreachable Hersir Cloud is a warning line. Signed out (HT-176: its token
+// ran out, or it signed out) shows "Signed out of Hersir Cloud" with Sign in, whatever the switch says.
 import { useEffect, useRef, useState } from "react";
-import { History, Laptop, Smartphone, Trash2, TriangleAlert } from "lucide-react";
-import { remoteDeviceLog, remoteRemoveDevice, remoteSet } from "../api";
+import { History, Laptop, LogIn, Smartphone, Trash2, TriangleAlert } from "lucide-react";
+import { cloudSignIn, remoteDeviceLog, remoteRemoveDevice, remoteSet } from "../api";
 import type { RemoteAction, RemoteDevice } from "../types";
 import { useWorkspace } from "../lib/hosts";
 import { useRemote } from "../lib/useRemote";
 import { actionWords, AWAKE_HINT, awakeLabel, deviceLine, DEVICES_HINT, lastActionsText, lastActionsTitle, noDevices, remoteText, REMOVE_FROM_ACCOUNT,
-  removeDeviceAsk, removeDeviceText, useHint, useLabel } from "../lib/remote";
+  removeDeviceAsk, removeDeviceText, SIGNED_OUT, useHint, useLabel } from "../lib/remote";
 import { backupWhen } from "../lib/backups";
 import { CloudAsk } from "./CloudRestore";
 import { Field, FieldControls, FormSection } from "./Form";
@@ -45,6 +46,9 @@ export function RemoteSettings({ shown = true }: { shown?: boolean }) {
   };
   const set = (change: { on?: boolean; keepAwake?: boolean }) => run("set", "on", async () => take(await remoteSet(change)));
   const remove = (d: RemoteDevice) => { setAsking(null); run(`remove-${d.id}`, "devices", async () => take(await remoteRemoveDevice(d.id))); };
+  // HT-176: Sign in opens the browser, as Settings → Hersir Cloud's does; remote-changed follows once it is signed in
+  const signIn = () => run("signIn", "on", () => cloudSignIn());
+  const signedOut = s.problem?.kind === "signed_out";
   const blocked = !s.on && (s.problem?.kind === "signed_out" || s.problem?.kind === "plan");
   const warning = s.problem && !blocked && s.problem.kind !== "signed_out" && s.problem.kind !== "plan" ? s.problem.message : null;
 
@@ -54,6 +58,10 @@ export function RemoteSettings({ shown = true }: { shown?: boolean }) {
         <Field label="Use from other devices" error={err.on} hint={blocked ? s.problem?.message : useHint(host)}><FieldControls>
           <label className="check"><input type="checkbox" checked={s.on} disabled={blocked || busy === "set"} onChange={(e) => set({ on: e.target.checked })} />{useLabel(host)}</label>
           {warning && <div className="gh-line warning" role="status"><TriangleAlert className="icon" /><span>{warning}</span></div>}
+          {signedOut && (
+            <div className="gh-line warning remote-signed-out" role="status"><TriangleAlert className="icon" /><span>{SIGNED_OUT}</span>
+              <button type="button" className="btn sm" disabled={busy === "signIn"} onClick={signIn}><LogIn className="icon" />Sign in</button></div>
+          )}
         </FieldControls></Field>
         <Field label="Keep awake" hint={AWAKE_HINT}>
           <label className="check"><input type="checkbox" checked={s.keepAwake} disabled={!s.on || busy === "set"} onChange={(e) => set({ keepAwake: e.target.checked })} />{awakeLabel(host)}</label>
