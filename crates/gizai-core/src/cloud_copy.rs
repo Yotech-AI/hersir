@@ -16,8 +16,9 @@
 //!   `backend`, `bug`, `frontend` and `qa`. A shared label with the name of a live label here *is* that label here
 //!   (merged, `put_label`): the cards' labels point at it, and its id maps to the shared one per workspace in the settings
 //!   (`cloud_label_map`, no table of its own). The workspace's changes never change this computer's label, which its own
-//!   projects use too: a colour isn't taken; a new name moves the copies' cards to the label with that name (this
-//!   computer's, or the shared label's own row); a removal takes it from the copies' cards. Going up (`to_shared`), a
+//!   projects use too: a colour isn't taken, only kept in the map; a new name moves the copies' cards to the label with
+//!   that name (this computer's, or the shared label's own row, with the workspace's colour); a removal takes it from the
+//!   copies' cards. Going up (`to_shared`), a
 //!   card's label goes by the shared id, and a change of this computer's own merged label stays here. Two workspaces with
 //!   the same name each map to the one label here.
 //! - **Members are actors** (`set_members`, `members`): each member of a workspace is a person actor with
@@ -441,6 +442,10 @@ struct WsLabels {
     /// when it was merged (no card of the workspace's projects here carried it); one it knew goes as itself.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     up: BTreeMap<String, String>,
+    /// The workspace's colour of a shared label merged here (`here`'s keys), as its last change had it: this computer's
+    /// label keeps its own, and a rename that makes it a row of its own here again takes this one (`relabel`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    color: BTreeMap<String, Value>,
 }
 
 fn label_maps(c: &Connection) -> Result<BTreeMap<String, WsLabels>> {
@@ -469,6 +474,9 @@ fn set_merged(c: &Connection, ws: &str, shared: &str, local: Option<&str>) -> Re
     }
     m.here.remove(shared);
     m.up.retain(|_, s| s != shared);
+    if local.is_none() {
+        m.color.remove(shared);
+    }
     if let Some(local) = local {
         m.here.insert(shared.to_string(), local.to_string());
         if !m.up.contains_key(local) && !known_label(c, ws, local)? {
@@ -477,6 +485,22 @@ fn set_merged(c: &Connection, ws: &str, shared: &str, local: Option<&str>) -> Re
     }
     maps.retain(|_, m| !m.here.is_empty() || !m.up.is_empty());
     crate::settings::set_conn(c, LABELS_KEY, &maps)
+}
+
+/// Keeps the workspace's colour of its label `shared`, merged here (`WsLabels::color`).
+fn keep_color(c: &Connection, ws: &str, shared: &str, color: &Value) -> Result<()> {
+    let mut maps = label_maps(c)?;
+    let Some(m) = maps.get_mut(ws).filter(|m| m.here.contains_key(shared)) else { return Ok(()) };
+    if m.color.get(shared) == Some(color) {
+        return Ok(());
+    }
+    m.color.insert(shared.to_string(), color.clone());
+    crate::settings::set_conn(c, LABELS_KEY, &maps)
+}
+
+/// The workspace's colour of its label `shared`, merged here, when a change of it said one.
+fn kept_color(c: &Connection, ws: &str, shared: &str) -> Result<Option<Value>> {
+    Ok(label_map(c, ws)?.color.remove(shared))
 }
 
 /// The live label of this computer the shared label `shared` of `ws` is here, when it is merged with one.
@@ -541,19 +565,22 @@ fn put_label(c: &Connection, ws: &str, t: &SharedTable, row: &Map<String, Value>
 }
 
 /// A change of the workspace to its label `shared`, which is this computer's `local` here. This computer's label keeps
-/// its name and colour, as the member's own projects have it: a colour isn't taken; a new name moves the copies' cards to
-/// the label with that name (`relabel`); a removal takes it from the copies' cards, and the labels are apart again. True
-/// when the copies' cards changed.
+/// its name and colour, as the member's own projects have it: a colour is only kept for the shared label (`keep_color`);
+/// a new name moves the copies' cards to the label with that name (`relabel`); a removal takes it from the copies' cards,
+/// and the labels are apart again. True when the copies' cards changed.
 fn merged_label(c: &Connection, ws: &str, t: &SharedTable, shared: &str, local: &str, row: &Map<String, Value>, version: Option<i64>) -> Result<bool> {
     if is_deleted(row) {
         let n = c.execute(&format!("DELETE FROM task_labels WHERE label_id = ?2 AND task_id IN ({COPY_CARDS})"), params![ws, local])?;
         set_merged(c, ws, shared, None)?;
         return Ok(n > 0);
     }
+    if let Some(color) = row.get("color") {
+        keep_color(c, ws, shared, color)?;
+    }
     let name: String = c.query_row("SELECT name FROM labels WHERE id = ?1", [local], |r| r.get(0))?;
     match row.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()) {
         Some(new) if !new.eq_ignore_ascii_case(name.trim()) => {
-            relabel(c, ws, t, shared, local, new, row.get("color"), version)?;
+            relabel(c, ws, t, shared, local, new, version)?;
             Ok(true)
         }
         _ => Ok(false),
@@ -561,15 +588,15 @@ fn merged_label(c: &Connection, ws: &str, t: &SharedTable, shared: &str, local: 
 }
 
 /// The workspace renamed its label `shared`, which is `from` here: the copies' cards carry the label with the new name
-/// instead, this computer's own when it has one, else the shared label's own row (made here, or renamed) with `color`,
-/// or `from`'s colour when the change has none. No label of this computer is renamed. The label it is here now.
-#[allow(clippy::too_many_arguments)]
-fn relabel(c: &Connection, ws: &str, t: &SharedTable, shared: &str, from: &str, name: &str, color: Option<&Value>, version: Option<i64>) -> Result<String> {
+/// instead, this computer's own when it has one, else the shared label's own row (made here, or renamed) with the
+/// workspace's colour (`kept_color`; `from`'s only when no change of it said one). No label of this computer is renamed.
+/// The label it is here now.
+fn relabel(c: &Connection, ws: &str, t: &SharedTable, shared: &str, from: &str, name: &str, version: Option<i64>) -> Result<String> {
     let to = match label_named(c, name, from)? {
         Some(to) => to,
         None => {
-            let color = match color {
-                Some(v) => v.clone(),
+            let color = match kept_color(c, ws, shared)? {
+                Some(v) => v,
                 None => c.query_row("SELECT color FROM labels WHERE id = ?1", [from], |r| r.get::<_, Option<String>>(0))?
                     .map_or(Value::Null, Value::String),
             };
