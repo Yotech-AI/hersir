@@ -264,9 +264,13 @@ PWA does what a desktop does as a device (*The account's devices*), from `GET /d
   which is never tried. Its page says "PC is signed out" and "Sign in to Hersir on PC with the same account. It shows
   up here by itself.", with no button; one signed out while its chat shows gets that page, never the band (P13).
 - **Projects of every computer together**: the side menu (☰) has Projects, each computer's projects in the switcher's
-  order, each with a small label with its computer's name. The projects of a computer that can't be reached now sit
+  order, each with a small label with its computer's name: the desktop's own label (*Which computer*), plain small grey
+  text, cut with … when the name is long. The projects of a computer that can't be reached now sit
   under one line, "PC is offline · last seen 14:05" (or why else). A project opens its read-only board on a phone, on
   its own computer, and that computer's chat at 600 px and wider.
+- **Chat messages from another device** (HT-179) have that device's label over them, by the desktop's rule
+  (*Which computer*): another phone or browser by its name, and a message typed on the computer itself by the name of
+  the computer whose chat you see. A message sent from this browser has none.
 - **No computer on the account**: one sentence, "Sign in to Hersir on your computer with the same account. It shows up
   here by itself.", and no button; the computer shows up there by itself once it signs in.
 - **An old pairing link** (`/pair#…`): its part after `#` leaves the address before anything else and is never read;
@@ -327,6 +331,14 @@ this computer's own have none.
   on the host has none. The Chief's and a Coordinator's chat show the label over a message of yours whose device isn't
   this computer: its `device`, or, on another computer's workspace, that computer for a message typed there
   (`lib/remote.ts` `messageDevice`). No new column: the meta holds it.
+- **On app.hersir.dev** (HT-179) the chat has the same labels, sent or queued, in any chat it shows. There every computer
+  is another one, so "this device" is the browser: `main.ts` gives its own device id (`client.ts` `deviceId`) to
+  `lib/webApp.ts` (`setWebDevice`), and `messageDevice` compares with that, ignoring upper and lower case. The browser
+  isn't added to the hosts, so *Switch computer*, Projects and the computer the app opens on don't list it. A message on
+  its way (*Sending…*) has no label, and none once it is sent: the host's copy names this browser. The side menu's
+  Projects use the same label, at the web app's smallest text size (13 px); there every project has one.
+- **A message without a device** counts as typed on the computer whose chat it is in. That includes one sent from another
+  device before that computer had HT-177: nothing says where it came from.
 
 ### A long chat
 

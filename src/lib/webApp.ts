@@ -10,6 +10,17 @@ export function markWebApp(): void {
   web = true;
 }
 
+let device: { id: string } | null = null;
+
+/** HT-179: this browser as a device of your account (its Hersir Cloud id), so the chat knows which messages were sent from
+ *  here. It is no computer and has no projects, so it isn't one of lib/hosts' hosts. Null in the desktop app. */
+export const webDevice = (): { id: string } | null => device;
+
+/** src/web/main.ts, once signed in and before the chat is drawn. */
+export function setWebDevice(id: string): void {
+  device = { id };
+}
+
 /** What the web app shows for every place but the Chief's chat, word for word. */
 export const ON_A_COMPUTER = "Open this on a computer.";
 

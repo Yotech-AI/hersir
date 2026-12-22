@@ -134,9 +134,10 @@ export const projectTop = (h: Pick<Host, "name" | "state" | "offlineSince">, now
 export const railTip = (project: string, h: Pick<Host, "name" | "state">): string =>
   `${project}: ${h.state === "offline" ? `${h.name} is offline` : `runs on ${h.name}`}`;
 
-/** The device of your account a message of yours was written on, when it isn't this computer (HT-177): the one its meta names
+/** The device of your account a message of yours was written on, when it isn't this one (HT-177): the one its meta names
  *  (`device`, which the host's dispatch keeps for a message from another device), else, on another computer's workspace, that
- *  computer itself (a message typed there). Null on this computer's own messages, and without hosts (no label). */
+ *  computer itself (a message typed there). `own`: this computer, or on app.hersir.dev this browser (HT-179, lib/webApp's
+ *  `webDevice`). Null on this device's own messages, and without hosts (no label). */
 export function messageDevice(meta: { device?: { id?: string; name?: string } | null } | null | undefined,
                               own: Pick<Host, "id"> | null, shown: Pick<Host, "id" | "name" | "state"> | null): { id: string; name: string } | null {
   if (!own) return null;
