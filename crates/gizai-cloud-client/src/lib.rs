@@ -9,9 +9,10 @@
 //! - `entitlement`: the plan, checked against Hersir Cloud's signature before it is read.
 //! - `backup` and `restore`: a snapshot to Hersir Cloud, and back into a format-1 folder (docs/backup-format.md) that
 //!   `gizai_core::restore` takes as it is.
-//! - `relay`, `pairing`, `noise`, `pusher` and `blob`: Hersir on your other computers (GA-325, GA-374): the relay's calls,
-//!   pairing codes and MACs, the Noise session, Reverb's protocol, and the files between a host and a device.
-//! - `push`: a host's sealed push to a paired web device, the PWA (GA-399): the push key, the sealed body and
+//! - `relay`, `noise`, `pusher` and `blob`: Hersir on your other computers (GA-325, GA-374): the relay's calls, the
+//!   Noise session, Reverb's protocol, and the files between a host and a device. HT-176: the devices of one account
+//!   trust each other through Hersir Cloud's sign-in, with the keys `GET /devices` lists; nothing pairs them.
+//! - `push`: a host's sealed push to a web device of the account, the PWA (GA-399): the push key, the sealed body and
 //!   `POST /push`.
 //! - `workspaces`: Hersir Cloud Teams (HT-136): the account's workspaces, a workspace opened on this computer, projects
 //!   shared with it, their rows, and the changes sent and read back.
@@ -30,7 +31,6 @@ pub mod entitlement;
 pub mod fake;
 pub mod keys;
 pub mod noise;
-pub mod pairing;
 pub mod push;
 pub mod pusher;
 pub mod relay;

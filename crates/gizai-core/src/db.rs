@@ -463,7 +463,17 @@ impl Writer<'_> {
         self.change(table, row_id, "delete", None)
     }
 
+    /// HT-171: a change in the log by `actor` instead of this write's own: another member's change of a shared project,
+    /// pulled from Hersir Cloud, is theirs in the card's activity. `op`: insert, update or delete.
+    pub fn change_by(&self, actor: Option<&str>, table: &str, row_id: &str, op: &str, diff: Option<serde_json::Value>) -> Result<()> {
+        self.log(actor, table, row_id, op, diff)
+    }
+
     fn change(&self, table: &str, row_id: &str, op: &str, diff: Option<serde_json::Value>) -> Result<()> {
+        self.log(self.actor.as_deref(), table, row_id, op, diff)
+    }
+
+    fn log(&self, actor: Option<&str>, table: &str, row_id: &str, op: &str, diff: Option<serde_json::Value>) -> Result<()> {
         let now = ids::now_ms();
         let n = self.counter.fetch_add(1, Ordering::SeqCst) % 10_000;
         let hlc = format!("{now}-{n:04}-{}", &self.device_id[..8.min(self.device_id.len())]);
@@ -471,7 +481,7 @@ impl Writer<'_> {
             "INSERT INTO changes(id, hlc, device_id, actor_id, run_id, table_name, row_id, op, diff_json, schema_version)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             rusqlite::params![
-                ids::new_id(), hlc, self.device_id, self.actor, self.run_id, table, row_id, op,
+                ids::new_id(), hlc, self.device_id, actor, self.run_id, table, row_id, op,
                 diff.map(|d| d.to_string()), SCHEMA_VERSION
             ],
         )?;

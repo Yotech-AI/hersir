@@ -1,5 +1,6 @@
 //! Remote's session between a device and a host (PROTOCOL.md, *The session*; research 3.13 and 5.8; GA-325):
-//! `Noise_KK_25519_AESGCM_SHA256` with `snow`, both sides knowing the other's X25519 key from pairing.
+//! `Noise_KK_25519_AESGCM_SHA256` with `snow`, both sides knowing the other's X25519 key from Hersir Cloud's
+//! `GET /devices` (HT-176).
 //!
 //! - **The handshake**: the prologue is `"hersir-remote/1" ‖ host id ‖ device id` (the ids in lowercase); the device
 //!   starts. Its payload is `{ "v": 1, "app": "hersir-desktop 0.22.0", "scope_seen": "full" | "board" }`, the host's
@@ -203,8 +204,8 @@ impl std::fmt::Debug for HostHandshake {
 }
 
 impl HostHandshake {
-    /// Reads a device's first frame: the handshake, and the device's payload. It fails unless the device has the key the
-    /// host pinned at pairing (`device_box_pub`).
+    /// Reads a device's first frame: the handshake, and the device's payload. It fails unless the device has the key
+    /// `GET /devices` lists for it (`device_box_pub`).
     pub fn read(box_secret: &[u8; 32], device_box_pub: &[u8; 32], host_id: &str, device_id: &str, frame: &Frame)
         -> Result<(HostHandshake, Value)> {
         HostHandshake::read_with(box_secret, device_box_pub, host_id, device_id, frame, None)

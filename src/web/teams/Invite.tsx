@@ -11,7 +11,7 @@ import { Icon } from "../Icon";
 import { CloudError } from "../errors";
 import type { WebDevice } from "../device";
 import type { SignInVia } from "../signin";
-import { Mark } from "../screens";
+import { Mark, Problem } from "../screens";
 import { acceptInvite, refusalBody, type Workspace } from "./api";
 import { message } from "./parts";
 import { WsMark } from "./Workspace";
@@ -32,15 +32,22 @@ function Page({ who, mark, children }: { who?: string | null; mark?: string | nu
   );
 }
 
-/** Signed out (TW31): sign in or make an account, and come back. */
-export function InviteSignedOut({ onSignIn }: { onSignIn: (via: SignInVia) => void }) {
+/** Signed out (TW31): sign in or make an account, and come back. HT-173: a sign-in that can't start (a browser without
+ *  `crypto.subtle`, storage refused) says why here, and the tab stays. */
+export function InviteSignedOut({ onSignIn }: { onSignIn: (via: SignInVia) => void | Promise<void> }) {
+  const [err, setErr] = useState<string | null>(null);
+  const go = (via: SignInVia) => {
+    setErr(null);
+    Promise.resolve().then(() => onSignIn(via)).catch((e: unknown) => setErr(message(e)));
+  };
   return (
     <Page>
       <h1>{INVITE_SIGNED_OUT_TITLE}</h1>
       <p>{INVITE_SIGNED_OUT}</p>
+      <Problem text={err} />
       <div className="acts">
-        <button type="button" className="btn google" onClick={() => onSignIn("google")}>Continue with Google</button>
-        <button type="button" className="btn" onClick={() => onSignIn("email")}>Continue with email</button>
+        <button type="button" className="btn google" onClick={() => go("google")}>Continue with Google</button>
+        <button type="button" className="btn" onClick={() => go("email")}>Continue with email</button>
       </div>
       <p className="small">{INVITE_ONCE}</p>
     </Page>

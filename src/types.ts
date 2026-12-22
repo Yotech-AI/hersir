@@ -787,13 +787,20 @@ export type WorkspaceRole = "owner" | "admin" | "member" | "viewer";
 export type Workspace = { id: string; name: string; role: WorkspaceRole; memberId: string; openHere: boolean };
 export type SharedProject = { projectId: string; workspaceId: string; mode: "host" | "copy" };
 export type OutboxItem = { id: string; what: string; at: number; refused: string | null };
+/** HT-171: what the outbox sends of each item besides HT-136's OutboxItem (which stays word for word): the refusal's code
+ *  (`version`, `deleted`, `role`, `looks_secret` …), its workspace, the card it is of, the table and row it changes (a
+ *  comment's id), and what you wrote in it (a comment, a description, a title), so a screen tells it where it happened. */
+export type OutboxEntry = OutboxItem & {
+  error?: string | null; workspaceId?: string; taskId?: string | null; tbl?: string; rowId?: string; text?: string | null };
 /** HT-139: research 5.3's `Member`, word for word; named apart from a team's `Member` above. */
 export type WorkspaceMember = { memberId: string; actorId: string; name: string; role: WorkspaceRole; isYou: boolean };
 /** HT-140: whose a shared card's claim is (research 5.3, word for word): the member, their computer, when its lease ends (ms). */
 export type CardClaim = { taskId: string; memberId: string; memberName: string; deviceName: string; expiresAt: number; isYours: boolean };
 /** HT-142: a project a workspace shares, for Open on this computer: its columns, its repository, whether it is here already
  *  (shared from here or opened here), and the sentence when a project here has its key. */
-export type WorkspaceColumn = { id: string; name: string; category: string };
+export type WorkspaceColumn = { id: string; name: string; category: string;
+  /** HT-171: the column its finished cards go to; one without can't start cards by itself. */
+  nextStateId?: string | null };
 export type WorkspaceProject = {
   workspaceId: string; projectId: string; key: string; name: string; color: string | null; repoUrl: string | null; defaultBranch: string | null;
   columns: WorkspaceColumn[]; here: boolean; keyTaken: string | null;
@@ -801,23 +808,25 @@ export type WorkspaceProject = {
 /** HT-142: a shared card's description (or acceptance criteria) Hersir Cloud refused because someone changed it meanwhile
  *  (409 version): the outbox item, which field, your text, and the refusal's sentence. */
 export type CardConflict = { id: string; field: "descriptionMd" | "acceptanceMd"; mine: string; message: string };
+/** HT-171: a run of a shared card as the team sees it (research 3.2's run summary): the agent, whose member and which
+ *  computer ran it, its CLI and model, when it started and ended (ms), its status and outcome. */
+export type RunSummary = {
+  runId: string; taskId: string; agentName: string; agentRole: string | null; memberId: string | null; computerName: string;
+  cli: string | null; model: string | null; startedAt: number | null; endedAt: number | null; status: string; outcome: string | null;
+  summary: string | null; branch: string | null;
+};
 
 // ---- Hersir on your other computers (GA-328; research 5.8, Hersir's commands for the remote screens) ----
 // A host holds projects and does their work; a device (this window, on another computer) shows a host's workspace.
 export type RemoteScope = "full" | "board";
+// HT-176: a device of the account this computer hosts: every device signed in to your Hersir Cloud account (no pairing).
+// `online`: in the account's presence now; `lastSeenAt`: its last session here or its last call to Hersir Cloud; `pairedAt`:
+// when this computer first kept it (the name stays, as the column's).
 export type RemoteDevice = { id: string; name: string; kind: "desktop" | "web"; scope: RemoteScope;
-  connected: boolean; lastSeenAt: number | null; pairedAt: number; push: boolean };
+  connected: boolean; online: boolean; lastSeenAt: number | null; pairedAt: number; push: boolean };
 export type RemoteStatus = { on: boolean; keepAwake: boolean; signedIn: boolean; plan: boolean;
-  devices: RemoteDevice[];                       // paired with this host
-  problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string };
-  pairing: Pairing | null;                       // the pairing this host offers now: how Add a device hears that a device joined
-  request: PairRequest | null };                 // HT-148: a signed-in phone's request this computer asks about now
-// HT-148: a signed-in phone asks this computer to add it: "Add iPhone to PC?" with the two numbers the phone shows too
-// (three digits each), Add and Not this phone, until `expiresAt` (its 2 minutes)
-export type PairRequest = { id: string; deviceId: string; name: string; numbers: [string, string]; expiresAt: number };
-export type Pairing = { pairingId: string; qr: string; code: string; expiresAt: number;   // qr: the https://app.hersir.dev/pair#… link
-  joined: null | { deviceId: string; name: string; kind: "desktop" | "web" };
-  problem: string | null };                      // why it ended, a sentence: a code that didn't match, or ran out
+  devices: RemoteDevice[];                       // the account's other devices, not removed
+  problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string } };
 export type RemoteAction = { at: number; cmd: string; target: string | null };
 export type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed";
 export type HostProject = { id: string; key: string; name: string; color: string | null; repoUrl: string | null };

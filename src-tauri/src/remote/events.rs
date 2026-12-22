@@ -122,7 +122,7 @@ fn own_event(note: &Note) -> Option<&'static str> {
         Note::BackupsChanged(_) => "backups-changed",
         Note::RestoreChanged(_) => "restore-changed",
         Note::UpdateChanged => "update-changed",
-        // another computer's event never goes on (two desktops pair both ways), and the rest are this window's own
+        // another computer's event never goes on (two desktops each host the other), and the rest are this window's own
         _ => return None,
     })
 }

@@ -426,6 +426,8 @@ remote_commands! {
     // HT-142: a workspace's shared projects for Open on this computer, and a shared card's refused description
     read workspace_projects = workspaces::workspace_projects [st] (workspace_id: String);
     read card_conflict = workspaces::card_conflict [st] (task_id: String);
+    // HT-171: a shared card's run summaries (a teammate's run)
+    read card_run_summaries = workspaces::card_run_summaries [st] (task_id: String);
     // Files: list and remove (as they are)
     read list_files = commands::list_files [st] (owner_type: String, owner_id: String);
     write remove_file = commands::remove_file [app st] (id: String);
@@ -498,10 +500,9 @@ pub const HOST_ONLY: &[&str] = &[
     // HT-155: Refresh reads a project's website from the host
     "refresh_project_site",
     // Use from other devices: this computer's own devices and hosts
-    "remote_status", "remote_set", "remote_pair_start", "remote_pair_answer", "remote_pair_cancel",
-    // HT-148: Add or Not this phone on a signed-in phone's request
-    "remote_pair_request_answer",
-    "remote_remove_device", "remote_disconnect_all", "remote_device_log", "hosts", "host_pair", "host_select",
+    "remote_status", "remote_set",
+    // HT-176: Remove from account
+    "remote_remove_device", "remote_disconnect_all", "remote_device_log", "hosts", "host_select",
     "host_check_again", "host_notify_when_back", "repo_elsewhere",
     // the Docs page's server on the host's own address (127.0.0.1)
     "docs_serve",

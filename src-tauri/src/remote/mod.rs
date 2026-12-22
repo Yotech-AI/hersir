@@ -1,17 +1,20 @@
 //! Hersir on your other computers (GA-325; research 3.11 to 3.13, 3.15 and 5.8; PROTOCOL.md, *The relay*): the connection,
-//! pairing and the encrypted session. A project lives on its **host**, the computer that made it; another computer's
-//! Hersir pairs with that host and sends the host's own commands through Hersir Cloud, end to end encrypted.
+//! the account's devices and the encrypted session. A project lives on its **host**, the computer that made it; another
+//! device signed in to the same Hersir Cloud account sends the host's own commands through Hersir Cloud, end to end
+//! encrypted. HT-176: the same account is the trust; nothing pairs two devices.
 //!
-//! - **The switch** *Use from other devices* (`remote_on`, a this-computer setting, off by default) tells Hersir Cloud
-//!   (`PUT /devices/me`), and only while it is on does this computer answer its devices' sessions. Off: its sessions end
-//!   with `bye` `remote_off`. The tray has it too.
-//! - **Keep-awake**: while the switch is on, Hersir asks the system to keep this computer awake (not its screen), unless
-//!   *Keep PC awake* (`remote_keep_awake`) is off; it is on by default on a computer without a battery (question 21).
+//! - **The switch** *Use from other devices* (`remote_on`, a this-computer setting, on by default since HT-176, also for
+//!   a computer that never set it) tells Hersir Cloud (`PUT /devices/me`), and only while it is on does this computer
+//!   answer its devices' sessions. Off keeps the computer to itself: its sessions end with `bye` `remote_off`. The tray
+//!   has it too.
+//! - **Keep-awake**: while the switch is on and this computer is signed in to Hersir Cloud, Hersir asks the system to
+//!   keep it awake (not its screen), unless *Keep PC awake* (`remote_keep_awake`) is off; it is on by default on a
+//!   computer without a battery (question 21).
 //! - **The doorbell** (`doorbell`): one connection to Reverb while signed in, on `private-account.<user>` and
 //!   `presence-account.<user>`, which say which devices are online, and each session's `private-remote.<host>.<device>`.
-//! - **Pairing** (`pairing`): on a host, *Add a device* shows a code; a device types it (`host_pair`); the MACs keep
-//!   Hersir Cloud from putting its own keys in between. Two desktops pair both ways at once. Each side asks Hersir Cloud
-//!   every 3 seconds while it waits for the other, since Reverb's events are only hints (GA-383).
+//! - **The account's devices** (`account`, HT-176): every other device signed in to the account (`GET /devices`) is a
+//!   device this computer hosts, and every other desktop a host it can use; read at each connection, on `device.added`
+//!   and `device.removed`, every 5 minutes and on Check again. *Remove from account* is `DELETE /devices/{id}`.
 //! - **Sessions** (`noise`): Noise KK in `client-m` frames; a changed, replayed or reordered frame, a removed device, the
 //!   switch turned off or 12 hours end one. A call to a host that is off is refused at once ("PC is offline."), never
 //!   queued (question 20).
@@ -23,13 +26,14 @@
 //!   host's files and answers over 1 MiB come back as blobs.
 //! - **The host's directory** (`directory`, GA-374): its projects, no data, kept on the device for the rail, an offline
 //!   host's page and the project form's note (`repo_elsewhere`); *Tell me when PC is back* (`host_notify_when_back`).
-//! - **Pushes to the phone** (`push`, GA-399): when the Chief asks, answers or waits for your OK, a host sends each paired
-//!   web device with push on that isn't connected a push sealed with their push key (`POST /push`); the device turns it on
+//! - **Pushes to the phone** (`push`, GA-399): when the Chief asks, answers or waits for your OK, a host sends each
+//!   web device of the account with push on that isn't connected a push sealed with their push key (`POST /push`); the device turns it on
 //!   and off with `remote_push_set`, and HT-154 its switches per kind with `remote_push_kinds`.
 //!
 //! Each change goes to the window as `remote-changed` (this computer as a host: `RemoteStatus`) and `hosts-changed` (the
 //! hosts this computer uses: `Host`s). Usable without a Tauri app (tests): the doorbell starts with `start`, and a test
 //! points it at the fake Hersir Cloud through `cloud::Cloud::set_config` (Reverb is on the fake's own port).
+pub mod account;
 pub mod check_web;
 pub mod directory;
 pub mod dispatch;
@@ -38,10 +42,9 @@ pub mod events;
 pub mod files;
 pub mod forward;
 pub mod noise;
-pub mod pairing;
 pub mod push;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -83,12 +86,13 @@ pub const TURN_ON_FIRST: &str = "Turn on Use from other devices first.";
 pub const SIGN_IN_FIRST: &str = "Sign in to Hersir Cloud first: Hersir Cloud above.";
 pub const NO_PLAN: &str = "Use from other devices needs a Hersir Cloud plan: choose one on the account page.";
 
-pub fn expired(host: &str) -> String {
-    format!("That code has expired: show a new one on {host}.")
-}
-
 pub fn removed(host: &str) -> String {
     format!("This device was removed from {host}.")
+}
+
+/// HT-176: what a call on its way to a computer says when that computer left the account (removed, or signed out).
+pub fn left_account(host: &str) -> String {
+    format!("{host} is no longer signed in to your Hersir Cloud account.")
 }
 
 pub fn offline(host: &str) -> String {
@@ -113,7 +117,7 @@ pub fn unknown_command(host: &str) -> String {
 
 // ---- what the window gets (research 5.8's contract) ----
 
-/// A device paired with this host (`RemoteDevice`).
+/// A device of the account this computer hosts (`RemoteDevice`): Settings → Use from other devices lists them (HT-176).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteDevice {
@@ -121,10 +125,15 @@ pub struct RemoteDevice {
     pub name: String,
     /// "desktop" or "web".
     pub kind: String,
-    /// "full" (everything a remote device may) or "board" (board and chat only).
+    /// "full" (everything a remote device may) or "board" (board and chat only, a device kept so before GA-381).
     pub scope: String,
+    /// It has a session with this computer now.
     pub connected: bool,
+    /// HT-176: it is online now (in the account's presence channel).
+    pub online: bool,
+    /// When it was last seen: its last session here, or its last call to Hersir Cloud, whichever came later.
     pub last_seen_at: Option<i64>,
+    /// When this computer first kept it.
     pub paired_at: i64,
     pub push: bool,
 }
@@ -138,8 +147,8 @@ pub struct Problem {
     pub message: String,
 }
 
-/// Settings → Hersir Cloud → Use from other devices (`RemoteStatus`). `pairing` (beyond 5.8's type) is the pairing this
-/// host offers now, so the window hears when a device joins it.
+/// Settings → Hersir Cloud → Use from other devices (`RemoteStatus`): the switch, keep-awake, and the account's other
+/// devices (HT-176).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteStatus {
@@ -149,44 +158,6 @@ pub struct RemoteStatus {
     pub plan: bool,
     pub devices: Vec<RemoteDevice>,
     pub problem: Option<Problem>,
-    pub pairing: Option<Pairing>,
-    /// HT-148: a signed-in phone's request this computer asks about now ("Add iPhone to PC?"), the first that came of
-    /// those that wait.
-    pub request: Option<PairRequest>,
-}
-
-/// HT-148: a signed-in phone asks this computer to add it (`pairing.requested`): its id and name, the two numbers it shows
-/// too (`gizai_cloud_client::pairing::pairing_numbers`, three digits each) and when its 2 minutes end.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PairRequest {
-    pub id: String,
-    pub device_id: String,
-    pub name: String,
-    pub numbers: [String; 2],
-    pub expires_at: i64,
-}
-
-/// A device that joined a pairing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Joined {
-    pub device_id: String,
-    pub name: String,
-    pub kind: String,
-}
-
-/// A pairing a host offers (`Pairing`): the QR code's link, the code to type, until when, and the device that joined.
-/// `problem` (beyond 5.8's type): why it ended (a code that didn't match), so the window can offer a new one.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Pairing {
-    pub pairing_id: String,
-    pub qr: String,
-    pub code: String,
-    pub expires_at: i64,
-    pub joined: Option<Joined>,
-    pub problem: Option<String>,
 }
 
 /// A project in a host's directory.
@@ -257,7 +228,7 @@ pub struct Remote {
     /// None: `Relay::for_server` of the cloud config at first use.
     relay: Mutex<Option<Relay>>,
     pub(crate) live: Mutex<Live>,
-    /// Woken when a session, an answer or a pairing moves.
+    /// Woken when a session or an answer moves.
     pub(crate) moved: Condvar,
     awake: Mutex<Awake>,
     /// Whether this computer has a battery; None until asked (a test may set it).
@@ -271,9 +242,6 @@ pub struct Remote {
     pub(crate) events: Mutex<events::Queues>,
     /// When the uploads older than 24 hours were last deleted (GA-374, `files::sweep_uploads`).
     swept: Mutex<Option<Instant>>,
-    /// Held while the list of devices Hersir Cloud still has to hear were removed changes (GA-380,
-    /// `pairing::UNPAIR_KEY`).
-    pub(crate) unpairing: Mutex<()>,
     /// Tests: the version this Hersir's sessions say it runs instead of its own (`set_app_version`, GA-386).
     app_version: Mutex<Option<String>>,
     /// Held while the check of app.hersir.dev runs (GA-401, `check_web`), so there is one at a time.
@@ -327,15 +295,6 @@ pub(crate) struct Live {
     pub online: HashMap<String, Member>,
     /// When a device left presence (ms), while it is away.
     pub offline_since: HashMap<String, i64>,
-    /// The pairing this host offers.
-    pub host_pairing: Option<pairing::HostPairing>,
-    /// The pairings whose `pairing.joined` came, the newest last (at most `pairing::HEARD_KEPT`): whether a pairing's
-    /// event came after the asking found its device (GA-383).
-    pub heard_joined: VecDeque<String>,
-    /// The pairing this device joined, while it waits for the host.
-    pub device_pairing: Option<pairing::DevicePairing>,
-    /// HT-148: the signed-in phones' requests this computer asks about, the first that came first.
-    pub requests: Vec<pairing::PhoneRequest>,
     /// This computer as a host: a session per device.
     pub host_sessions: HashMap<String, noise::HostSession>,
     /// This computer as a device: a session per host.
@@ -437,9 +396,10 @@ impl Remote {
 
 // ---- this computer's settings ----
 
-/// Whether *Use from other devices* is on.
+/// Whether *Use from other devices* is on: on unless it was turned off here (HT-176: on by default, also for a computer
+/// that had never set it before).
 pub fn is_on(st: &AppState) -> bool {
-    settings::get::<bool>(&st.db, ON_KEY).ok().flatten().unwrap_or(false)
+    settings::get::<bool>(&st.db, ON_KEY).ok().flatten().unwrap_or(true)
 }
 
 /// Whether this computer has a battery: asked of the system once.
@@ -501,9 +461,10 @@ fn battery() -> bool {
     }
 }
 
-/// Holds or lets go of the system's keep-awake request, as the switch and keep-awake say.
+/// Holds or lets go of the system's keep-awake request, as the switch and keep-awake say, while this computer is signed
+/// in to Hersir Cloud (HT-176: the switch is on by default, and a computer that isn't signed in can't be reached).
 pub fn apply_awake(st: &AppState) {
-    let want = is_on(st) && keep_awake(st);
+    let want = is_on(st) && keep_awake(st) && crate::cloud::signed_in(st);
     let mut a = lock(&st.remote.awake);
     if let Some(t) = a.test.as_mut() {
         *t = want;
@@ -565,12 +526,12 @@ pub fn hosts_changed(st: &AppState) {
 
 // ---- Tell me when PC is back (GA-374) ----
 
-/// `host_notify_when_back`: a desktop notification once, when this paired host can be used again (presence shows it
-/// with its switch on), or no more of it. A host that is back already is told about at once.
+/// `host_notify_when_back`: a desktop notification once, when this host can be used again (presence shows it with its
+/// switch on), or no more of it. A host that is back already is told about at once.
 pub fn notify_when_back(st: &AppState, host_id: &str, on: bool) -> Result<(), String> {
     let id = host_id.trim().to_ascii_lowercase();
-    if pairing::host(st, &id).is_none() {
-        return Err("That computer isn't paired with this one.".into());
+    if account::host_now(st, &id).is_none() {
+        return Err(account::NOT_ACCOUNTS.into());
     }
     {
         let mut live = lock(&st.remote.live);
@@ -589,7 +550,7 @@ fn tell_back(st: &AppState) {
     if lock(&st.remote.live).notify_back.is_empty() {
         return;
     }
-    let names: HashMap<String, String> = pairing::hosts(st).into_iter().map(|h| (h.host_id, h.name)).collect();
+    let names: HashMap<String, String> = account::hosts(st).into_iter().map(|h| (h.host_id, h.name)).collect();
     let back: Vec<String> = {
         let mut live = lock(&st.remote.live);
         let asked: Vec<String> = live.notify_back.iter().cloned().collect();
@@ -600,7 +561,7 @@ fn tell_back(st: &AppState) {
         for id in &back {
             live.notify_back.remove(id);
         }
-        // a host that is no longer paired isn't waited for
+        // a host that is no longer the account's isn't waited for
         live.notify_back.retain(|id| names.contains_key(id));
         back
     };
@@ -673,8 +634,9 @@ pub fn status(st: &AppState) -> RemoteStatus {
         None
     };
     // a device that left presence isn't connected, though its session waits a moment for it (`noise::AWAY_GRACE`)
-    let devices = pairing::devices(st).into_iter().map(|d| RemoteDevice {
+    let devices = account::devices(st).into_iter().map(|d| RemoteDevice {
         connected: connected(&live, &d.device_id),
+        online: live.online.contains_key(&d.device_id),
         id: d.device_id,
         name: d.name,
         kind: d.kind,
@@ -683,10 +645,7 @@ pub fn status(st: &AppState) -> RemoteStatus {
         paired_at: d.paired_at,
         push: d.push_on,
     }).collect();
-    RemoteStatus {
-        on, keep_awake: keep_awake(st), signed_in, plan, devices, problem, pairing: live.host_pairing.as_ref().map(|p| p.shown()),
-        request: live.requests.first().map(|r| r.shown()),
-    }
+    RemoteStatus { on, keep_awake: keep_awake(st), signed_in, plan, devices, problem }
 }
 
 /// The hosts this computer uses, this computer first.
@@ -709,7 +668,7 @@ pub fn host_list(st: &AppState) -> Vec<Host> {
         message: None,
     }];
     let live = lock(&st.remote.live);
-    for h in pairing::hosts(st) {
+    for h in account::hosts(st) {
         let (state, message) = host_state(&live, &h.host_id, &h.name);
         let projects: Vec<HostProject> = h.directory_json.as_deref().and_then(|j| serde_json::from_str::<Value>(j).ok())
             .and_then(|v| v.get("projects").cloned()).and_then(|p| serde_json::from_value(p).ok()).unwrap_or_default();
@@ -767,14 +726,6 @@ pub fn set(st: &AppState, change: RemoteChange) -> Result<RemoteStatus, String> 
         } else {
             settings::set(&st.db, ON_KEY, &false).map_err(|e| e.to_string())?;
             noise::end_all_hosted(st, "remote_off");
-            // HT-148: the phones' requests go unanswered (each ends on Hersir Cloud after its 2 minutes)
-            lock(&st.remote.live).requests.clear();
-            let offered = lock(&st.remote.live).host_pairing.take();
-            if let Some(p) = offered {
-                // its asking stops at once (GA-383)
-                st.remote.moved.notify_all();
-                pairing::cancel_quietly(st, &p.pairing_id);
-            }
             // Hersir Cloud hears it when it can; the switch is off here either way
             if let Ok(s) = crate::cloud::signed(st)
                 && let Err(e) = s.api.update_device(&gizai_cloud_client::api::DeviceChanges { remote_on: Some(false), ..Default::default() })
@@ -829,13 +780,8 @@ pub fn start(st: &AppState) {
     doorbell::start(st);
 }
 
-/// At quit, and in tests: every session ends (`bye` `quit` to its devices, `bye` to its hosts), the pairing this host
-/// offers is let go here, so its asking stops (GA-383; Hersir Cloud ends it after its 5 minutes), and the doorbell stops.
+/// At quit, and in tests: every session ends (`bye` `quit` to its devices, `bye` to its hosts), and the doorbell stops.
 pub fn stop(st: &AppState) {
-    lock(&st.remote.live).requests.clear();
-    if lock(&st.remote.live).host_pairing.take().is_some() {
-        st.remote.moved.notify_all();
-    }
     let had = !lock(&st.remote.live).host_sessions.is_empty();
     noise::end_all_hosted(st, "quit");
     let had = noise::bye_to_hosts(st) || had;
@@ -902,30 +848,10 @@ pub async fn remote_set(st: tauri::State<'_, AppState>, s: RemoteChange) -> R<Re
     off(&st, move |st| set(st, s)).await
 }
 
-#[tauri::command]
-pub async fn remote_pair_start(st: tauri::State<'_, AppState>) -> R<Pairing> {
-    off(&st, pairing::start).await
-}
-
-#[tauri::command]
-pub async fn remote_pair_answer(st: tauri::State<'_, AppState>, pairing_id: String, add: bool, scope: String) -> R<RemoteStatus> {
-    off(&st, move |st| pairing::answer(st, &pairing_id, add, &scope)).await
-}
-
-/// HT-148: Add (`add` true) or Not this phone on a signed-in phone's request ("Add iPhone to PC?").
-#[tauri::command]
-pub async fn remote_pair_request_answer(st: tauri::State<'_, AppState>, id: String, add: bool) -> R<RemoteStatus> {
-    off(&st, move |st| pairing::answer_request(st, &id, add)).await
-}
-
-#[tauri::command]
-pub async fn remote_pair_cancel(st: tauri::State<'_, AppState>, pairing_id: String) -> R<()> {
-    off(&st, move |st| pairing::cancel(st, &pairing_id)).await
-}
-
+/// `remote_remove_device`: *Remove from account* (HT-176): `DELETE /devices/{id}`, and the device's sessions end at once.
 #[tauri::command]
 pub async fn remote_remove_device(st: tauri::State<'_, AppState>, id: String) -> R<RemoteStatus> {
-    off(&st, move |st| pairing::remove_device(st, &id)).await
+    off(&st, move |st| account::remove(st, &id)).await
 }
 
 /// `remote_device_log`: what a device did on this host in the last 30 days (`remote_log`), newest first, at most 50.
@@ -947,13 +873,6 @@ pub async fn remote_disconnect_all(st: tauri::State<'_, AppState>) -> R<()> {
 #[tauri::command]
 pub async fn hosts(st: tauri::State<'_, AppState>) -> R<Vec<Host>> {
     off(&st, |st| Ok(host_list(st))).await
-}
-
-/// `host_pair`: the `HP-` code a host shows; `host_id` (beyond 5.8's contract, optional) is the computer *Add a
-/// computer* paired with, for its name in a refusal before the host is known.
-#[tauri::command]
-pub async fn host_pair(st: tauri::State<'_, AppState>, code: String, host_id: Option<String>) -> R<Vec<Host>> {
-    off(&st, move |st| pairing::pair(st, &code, host_id.as_deref())).await
 }
 
 #[tauri::command]

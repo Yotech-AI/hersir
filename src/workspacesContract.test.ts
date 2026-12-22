@@ -5,6 +5,9 @@
 // without VITE_HERSIR_TEAMS=1 (a release build) Share with a workspace and Settings → Hersir Cloud → Workspaces show
 // nothing, with it they show.
 // HT-140 QA: takeCard, releaseCard and cardClaim (CardClaim word for word, all on ALLOWED) and the claims-changed event.
+// HT-171 QA: openSharedProject takes `auto` (Starts cards by itself; none when left out) and stays on HOST_ONLY;
+// cardRunSummaries (a read on ALLOWED); the workspace-removed event; OutboxItem stays HT-136's word for word, the outbox's
+// extra fields are OutboxEntry.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +18,7 @@ import dispatchRs from "../src-tauri/src/remote/dispatch.rs?raw";
 import workspacesRs from "../src-tauri/src/workspaces.rs?raw";
 import cloudCopyRs from "../crates/gizai-core/src/cloud_copy.rs?raw";
 import claimsRs from "../src-tauri/src/claims.rs?raw";
+import cloudShareRs from "../crates/gizai-core/src/cloud_share.rs?raw";
 import runsRs from "../src-tauri/src/runs.rs?raw";
 import viteConfig from "../vite.config.ts?raw";
 import appReady from "../scripts/app-ready.sh?raw";
@@ -69,7 +73,8 @@ describe("the types (src/types.ts) are the card's contract, word for word", () =
   it("HT-139: the Rust Member sends the same fields, camelCased", () => {
     expect(cloudCopyRs).toMatch(/#\[serde\(rename_all = "camelCase"\)\]\s*pub struct Member \{\s*pub member_id: String,\s*pub actor_id: String,\s*pub name: String,\s*pub role: String,\s*pub is_you: bool,\s*\}/);
     expect(workspacesRs).toMatch(/pub async fn members\(st: tauri::State<'_, AppState>, workspace_id: String\) -> R<Vec<Member>>/);
-    expect(workspacesRs).toMatch(/pub async fn open_shared_project\(st: tauri::State<'_, AppState>, workspace_id: String, project_id: String, folder: String,\s*columns: BTreeMap<String, Vec<String>>\) -> R<\(\)>/);
+    // HT-171: and `auto`, the columns that start cards by themselves (none when the window leaves it out)
+    expect(workspacesRs).toMatch(/pub async fn open_shared_project\(st: tauri::State<'_, AppState>, workspace_id: String, project_id: String, folder: String,\s*columns: BTreeMap<String, Vec<String>>, auto: Option<Vec<String>>\) -> R<\(\)>/);
   });
 
   it("HT-140: CardClaim is the card's contract, word for word", () => {
@@ -85,6 +90,21 @@ describe("the types (src/types.ts) are the card's contract, word for word", () =
 
   it("HT-140: the claims-changed event carries the card's id (null: several)", () => {
     expect(runsRs).toContain('Note::ClaimsChanged(task_id) => ("claims-changed".into(), value(to_value(task_id))),');
+  });
+
+  it("HT-171: OutboxEntry is OutboxItem and the outbox's extra fields; the Rust OutboxItem sends them camelCased", () => {
+    expect(typeText(typesTs, "OutboxEntry")).toBe(squash(`type OutboxEntry = OutboxItem & {
+      error?: string | null; workspaceId?: string; taskId?: string | null; tbl?: string; rowId?: string; text?: string | null };`));
+    expect(cloudShareRs).toMatch(/#\[serde\(rename_all = "camelCase"\)\]\s*pub struct OutboxItem \{\s*pub id: String,\s*pub what: String,\s*pub at: i64,\s*pub refused: Option<String>,\s*#\[serde\(default\)\]\s*pub error: Option<String>,\s*#\[serde\(default\)\]\s*pub workspace_id: String,\s*#\[serde\(default\)\]\s*pub task_id: Option<String>,/);
+  });
+
+  it("HT-171: RunSummary has the Rust RunSummary's fields, camelCased, and card_run_summaries answers it", () => {
+    const fields = (src: string) => [...src.matchAll(/pub (\w+):/g)].map((m) => m[1]!.replace(/_(\w)/g, (_, c: string) => c.toUpperCase()));
+    const rust = cloudShareRs.slice(cloudShareRs.indexOf("pub struct RunSummary {"), cloudShareRs.indexOf("}", cloudShareRs.indexOf("pub struct RunSummary {")));
+    const ts = typeText(typesTs, "RunSummary");
+    expect(fields(rust).length).toBe(14);
+    for (const f of fields(rust)) expect(ts, f).toContain(`${f}:`);
+    expect(workspacesRs).toMatch(/pub async fn card_run_summaries\(st: tauri::State<'_, AppState>, task_id: String\) -> R<Vec<cloud_share::RunSummary>>/);
   });
 
   it("the Rust side sends the same fields, camelCased", () => {
@@ -106,12 +126,17 @@ describe("the commands (src/api.ts)", () => {
     ["outboxDrop", () => api.outboxDrop("o1"), "outbox_drop", { id: "o1" }, "write"],
     // HT-139
     ["openSharedProject", () => api.openSharedProject("ws1", "p1", "/home/me/kade", { s1: ["a1", "a2"] }), "open_shared_project",
-      { workspaceId: "ws1", projectId: "p1", folder: "/home/me/kade", columns: { s1: ["a1", "a2"] } }, "host"],
+      { workspaceId: "ws1", projectId: "p1", folder: "/home/me/kade", columns: { s1: ["a1", "a2"] }, auto: [] }, "host"],
+    // HT-171: Starts cards by itself
+    ["openSharedProject", () => api.openSharedProject("ws1", "p1", "/home/me/kade", { s1: ["a1"] }, ["s1"]), "open_shared_project",
+      { workspaceId: "ws1", projectId: "p1", folder: "/home/me/kade", columns: { s1: ["a1"] }, auto: ["s1"] }, "host"],
     ["members", () => api.members("ws1"), "members", { workspaceId: "ws1" }, "read"],
     // HT-140: Take (a write, like Run), Release and whose a card's claim is, all on ALLOWED
     ["takeCard", () => api.takeCard("t1"), "take_card", { taskId: "t1" }, "write"],
     ["releaseCard", () => api.releaseCard("t1"), "release_card", { taskId: "t1" }, "write"],
     ["cardClaim", () => api.cardClaim("t1"), "card_claim", { taskId: "t1" }, "read"],
+    // HT-171: a shared card's run summaries (a teammate's run), a read
+    ["cardRunSummaries", () => api.cardRunSummaries("t1"), "card_run_summaries", { taskId: "t1" }, "read"],
   ];
   for (const [fn, call, cmd, args, where] of cases) {
     it(`${fn} sends ${cmd}${args ? ` with ${Object.keys(args).join(", ")}` : ""}, registered with Tauri, ${where === "host" ? "on HOST_ONLY" : `a ${where} on ALLOWED`}`, async () => {
@@ -135,6 +160,13 @@ describe("the commands (src/api.ts)", () => {
     await api.onWorkspacesChanged(() => {});
     await api.onOutboxChanged(() => {});
     expect(listened).toEqual(["workspaces-changed", "outbox-changed"]);
+  });
+
+  it("HT-171: onWorkspaceRemoved listens to workspace-removed and gives the workspace's name, as runs.rs sends it", async () => {
+    listened.length = 0;
+    await api.onWorkspaceRemoved(() => {});
+    expect(listened).toEqual(["workspace-removed"]);
+    expect(runsRs).toContain('Note::WorkspaceRemoved(name) => ("workspace-removed".into(), json!({ "name": name })),');
   });
 
   it("HT-140: onClaimsChanged listens to claims-changed", async () => {

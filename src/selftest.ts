@@ -6269,9 +6269,17 @@ async function chatCardsProbe(phase: "a" | "b") {
 //    scrolls it into view when it isn't, notes its box (in the screen's pixels) and clicks it; with GIZAI_TOUR_DIR set
 //    (scripts/tour-capture.sh) it takes a still before the click and one <ms> after it (1500 by default), and at the end
 //    writes the steps with their stills and boxes to steps.json next to them;
+//  - "see:<selector>" or "see@<ms>:<selector>" (HT-160, the Teams steps): waits until the element shows (10 s, or <ms>),
+//    an error in the report when it doesn't; no click and no still;
+//  - "type:<selector>|<text>" (HT-160): types the text into that input, textarea or select as a person would (React's
+//    onChange sees it), then leaves it (its onBlur runs); an error in the report when there is none. A text of
+//    "{text:<selector>}" is what that element shows, "{last:<selector>}" the part of it after its last dash (the last
+//    group of a recovery code, which Settings → Hersir Cloud asks for before Cloud Backup is on);
 //  - any other step clicks that CSS selector, 1.2 s after the step before.
-// A selector may end in :text(<words>): the first element it matches whose text has those words.
+// A selector may end in :text(<words>): the first element it matches whose text has those words. With a named click, a
+// see: or a type: among the steps, they are reported at the end (steps.json in GIZAI_TOUR_DIR), with their errors.
 const STEP_NAME = /^([a-z0-9][a-z0-9-]*)(?:@(\d+))?=(.+)$/;
+const STEP_SEE = /^see(?:@(\d+))?:(.+)$/;
 
 type TourStep = { name: string; selector: string; before: string; after: string; box: { x: number; y: number; width: number; height: number } };
 
@@ -6321,6 +6329,39 @@ export async function runSteps(steps: string[], api: { still: (name: string) => 
       const at = { bubbles: true, clientX: r.left + Math.min(8, r.width / 2), clientY: r.top + r.height / 2 };
       el.dispatchEvent(new MouseEvent("mouseover", { ...at, relatedTarget: document.body }));
       el.dispatchEvent(new MouseEvent("mousemove", at));
+      continue;
+    }
+    const see = STEP_SEE.exec(step);
+    if (see) {
+      named = true;
+      const [, ms = "10000", selector] = see;
+      if (!(await waitFor(() => findStep(selector), Number(ms)))) errors.push(`${step}: not shown within ${ms} ms`);
+      continue;
+    }
+    if (step.startsWith("type:")) {
+      named = true;
+      const bar = step.indexOf("|");
+      const selector = step.slice(5, bar < 0 ? undefined : bar);
+      let text = bar < 0 ? "" : step.slice(bar + 1);
+      const from = /^\{(text|last):(.+)\}$/.exec(text);
+      if (from) {
+        const src = await waitFor(() => findStep(from[2]), 10000);
+        if (!src) { errors.push(`${step}: nothing shows ${from[2]}`); continue; }
+        text = (src.textContent ?? "").trim();
+        if (from[1] === "last") text = text.split("-").pop() ?? "";
+      }
+      const el = (await waitFor(() => findStep(selector), 10000)) as (HTMLInputElement & { blur?: () => void }) | null;
+      if (!el) { errors.push(`${step}: nothing to type in`); continue; }
+      el.scrollIntoView({ block: "nearest", inline: "nearest" });
+      el.focus();
+      // the prototype's setter, past React's own on the element, so React sees a change
+      const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")?.set;
+      if (setter) setter.call(el, text); else el.value = text;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      await settled(100);
+      el.blur?.();
+      await settled(300);
       continue;
     }
     if (step.startsWith("scroll:")) {

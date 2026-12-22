@@ -41,11 +41,12 @@ import { ScreenshotsView } from "../components/screenshots/ScreenshotsView";
 import { roundCount } from "../lib/screenshots";
 import { reveal } from "../lib/reveal";
 import { CARD_THREAD, takeRunsTab } from "../lib/cardPage";
-import type { CardChanges, ChangeEntry, ScreenshotSet, WorkspaceMember } from "../types";
-import { useClaim, useMembers, useSharedOf } from "../lib/useTeams";
+import type { CardChanges, CardClaim, ChangeEntry, RunSummary, ScreenshotSet, WorkspaceMember } from "../types";
+import { useCardRefusals, useClaim, useMembers, useSharedOf } from "../lib/useTeams";
 import { wroteLine } from "../lib/teams";
-import { SharedRun } from "../components/teams/SharedRun";
+import { HeldElsewhere, SharedRun } from "../components/teams/SharedRun";
 import { ConflictBlock, useCardConflict } from "../components/teams/Conflict";
+import { CardGone, SecretComment } from "../components/teams/CardNotices";
 
 function readPref(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } }
 function writePref(k: string, v: string) { try { localStorage.setItem(k, v); } catch { /* private mode */ } }
@@ -174,7 +175,9 @@ function useScreenshots(id: string) {
  *  shows; `members`, the workspace's, for the assignee picker; `workspace`, its name. */
 export type SharedCard = { crumbs: ReactNode; projectHref: string; writable?: boolean; workspace?: string; members?: WorkspaceMember[] | null;
   /** Your actor id in the workspace (Assign to me). */
-  you?: string | null };
+  you?: string | null;
+  /** HT-171: whose it is (Hersir Cloud's claims; null: nobody's), and its run summaries, for Taken by and the holder's run. */
+  claim?: CardClaim | null; runs?: RunSummary[] };
 
 /** HT-142: "Written by Lotte de Vries on 9 Dec · changed by Ana Ruiz 1 h ago", from the card's activity. */
 function wrote(activity: ChangeEntry[] | null | undefined): string | null {
@@ -257,6 +260,9 @@ export function TaskPage({ id, view = "card", run, youId, shared }: {
   const wsMembers = useMembers(of?.workspace.id);
   const claim = useClaim(id, !!of);
   const conflict = useCardConflict(id, !!of);
+  // HT-171: its changes that can't go, told where they happened: the card deleted while you wrote (TC02), a comment that
+  // looks like a secret (TC05)
+  const refusals = useCardRefusals(of ? task?.id ?? id : null);
 
   if (error) return <div className="error-banner">{error}</div>;
   if (!task) return null;
@@ -365,6 +371,7 @@ export function TaskPage({ id, view = "card", run, youId, shared }: {
                     <span className="grow">Archived {relTime(task.archivedAt!)}{task.archivedBy ? ` by ${task.archivedBy}` : ""}. It is read-only: Restore puts it back at the bottom of {task.stateName}.</span>
                   </div>
                 )}
+                {refusals.filter((r) => r.error === "deleted").map((r) => <CardGone key={r.id} item={r} />)}
                 <TitleInput title={task.title} readOnly={readOnly} onSave={(t) => updateTask(id, { title: t }).catch(fail)} />
                 {byLine && <p className="wrote">{byLine}</p>}
                 {conflict?.field === "descriptionMd" && <ConflictBlock task={task} conflict={conflict} label="Description" />}
@@ -379,7 +386,8 @@ export function TaskPage({ id, view = "card", run, youId, shared }: {
                   <div className="block-head"><h3>Attachments</h3><span className="faint" style={{ fontSize: "var(--fs-sm)" }}>Screenshots, exports, specs</span></div>
                   <FileDrop ownerType="task" ownerId={task.id} readOnly={archived || viewer} />
                 </section>}
-                {team && of && !archived ? <SharedRun task={task} team={team} of={of} />
+                {team && of && !archived ? <SharedRun task={task} team={team} of={of} activity={activity} />
+                  : shared?.claim ? <HeldElsewhere claim={shared.claim} runs={shared.runs ?? []} />
                   : team && !readOnly && !shared && <RunPanel task={task} team={team} />}
                 {!readOnly && !shared && <PullPanel task={task} live={live} mergeTo={mergeTo} changes={changes.data} />}
 
@@ -397,6 +405,8 @@ export function TaskPage({ id, view = "card", run, youId, shared }: {
                         <div className="body">
                           <div className="by"><b>{c.authorName}</b><span className="faint" title={new Date(c.createdAt).toLocaleString("en-GB")}>{relTime(c.createdAt)}</span>{c.runId && <span className="badge info">from a run</span>}</div>
                           <MarkdownView md={c.bodyMd} />
+                          {refusals.filter((r) => r.error === "looks_secret" && r.tbl === "comments" && r.rowId === c.id)
+                            .map((r) => <SecretComment key={r.id} item={r} />)}
                         </div>
                       </div>
                     ))}
@@ -420,7 +430,7 @@ export function TaskPage({ id, view = "card", run, youId, shared }: {
         {showProps && team && people && <Properties task={task} team={team} people={people} onError={setErr} onClose={() => openProps(false)} readOnly={readOnly}
           onWeb={shared && { projectHref: shared.projectHref }}
           teams={of ? { workspace: of.workspace.name, members: wsMembers, claim }
-            : shared?.workspace ? { workspace: shared.workspace, members: shared.members ?? null, you: shared.you ?? null } : null}
+            : shared?.workspace ? { workspace: shared.workspace, members: shared.members ?? null, you: shared.you ?? null, claim: shared.claim } : null}
           changes={changes.data}
           onReadComments={() => { setTab("comments"); setReadReason((n) => n + 1); }} />}
       </div>

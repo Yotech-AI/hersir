@@ -1,5 +1,5 @@
-//! GA-374 QA: Hersir on your other computers (3 of 4), end to end. Two Hersirs in one test, paired through the fake Hersir
-//! Cloud's relay as in GA-373; "PC" is the host (it runs MacBook's calls with the real commands, over Tauri's mock app),
+//! GA-374 QA: Hersir on your other computers (3 of 4), end to end. Two Hersirs in one test, signed in to the same account
+//! of the fake Hersir Cloud (HT-176: nothing pairs them), through its relay as in GA-373; "PC" is the host (it runs MacBook's calls with the real commands, over Tauri's mock app),
 //! "MacBook" the device.
 //!
 //! - Files from MacBook to PC: a file added to a card, checked for a chat message and sent with one to the Chief goes
@@ -136,20 +136,18 @@ fn host_state(h: &Hersir, id: &str) -> String {
     remote::host_list(&h.st).into_iter().find(|x| x.id == id).map(|x| x.state).unwrap_or_default()
 }
 
+/// PC (switch on, hosting) and MacBook, signed in to the same account (MacBook kept with `scope` on PC), their session up.
+/// MacBook's own switch is off.
 fn paired(f: &FakeCloud, scope: &str) -> (Hersir, Hersir) {
     let mut pc = hersir(f, "PC", false);
     let mac = hersir(f, "MacBook", true);
     hosting(&mut pc);
     remote::set(&pc.st, RemoteChange { on: Some(true), keep_awake: None }).unwrap();
+    remote::set(&mac.st, RemoteChange { on: Some(false), keep_awake: None }).unwrap();
+    crate::remote_account::keep_as(&pc.st, &mac.id, scope);
     start(&pc, f);
     start(&mac, f);
-    let p = remote::pairing::start(&pc.st).unwrap();
-    let st = mac.st.clone();
-    let code = p.code.clone();
-    let joining = std::thread::spawn(move || remote::pairing::pair(&st, &code, None));
-    until("PC hears MacBook join", 30, || remote::status(&pc.st).pairing.and_then(|p| p.joined));
-    remote::pairing::answer(&pc.st, &p.pairing_id, true, scope).unwrap();
-    joining.join().unwrap().expect("MacBook paired");
+    // HT-176: nothing pairs them: the same account, and MacBook starts its session with PC by itself
     until("MacBook shows PC connected", 30, || (host_state(&mac, &pc.id) == "connected").then_some(()));
     until("PC shows MacBook connected", 30, || remote::status(&pc.st).devices.into_iter().find(|d| d.id == mac.id && d.connected));
     (pc, mac)
@@ -601,7 +599,7 @@ fn remote_directory_holds_projects_only_and_repo_elsewhere_finds_the_pcs_project
         remote::host_list(&mac.st).into_iter().find(|h| h.id == pc.id && h.projects.iter().any(|p| p.key == "KADE"))
     });
     assert_eq!(host.projects.len(), 1);
-    let kept: Value = serde_json::from_str(&remote::pairing::host(&mac.st, &pc.id).unwrap().directory_json.unwrap()).unwrap();
+    let kept: Value = serde_json::from_str(&remote::account::host(&mac.st, &pc.id).unwrap().directory_json.unwrap()).unwrap();
     assert_eq!(keys(&kept), BTreeSet::from(["projects".into()]), "{kept}");
 
     // the same repository, written another way: PC's project
@@ -635,7 +633,8 @@ fn remote_directory_holds_projects_only_and_repo_elsewhere_finds_the_pcs_project
 fn tell_me_when_pc_is_back_gives_one_notification_when_pc_is_back() {
     let f = FakeCloud::start().unwrap();
     let (pc, mac) = paired(&f, "full");
-    assert_eq!(remote::notify_when_back(&mac.st, "not-a-paired-computer", true), Err("That computer isn't paired with this one.".into()));
+    // HT-176: a computer the account doesn't list
+    assert_eq!(remote::notify_when_back(&mac.st, "not-a-paired-computer", true), Err("That computer isn't signed in to your Hersir Cloud account.".into()));
     remote::stop(&pc.st);
     until("MacBook shows PC offline", 60, || (host_state(&mac, &pc.id) == "offline").then_some(()));
     assert_eq!(call(&mac, &pc, "list_labels", json!({})).unwrap_err(), OFFLINE);

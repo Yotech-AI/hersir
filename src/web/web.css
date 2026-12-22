@@ -170,13 +170,14 @@ a { color: var(--accent-text); }
    wider one (an iPad) */
 .app.web-app:not(.phone) { padding-top: env(safe-area-inset-top, 0px); }
 
-/* HT-154: A1's last line in Safari on an iPhone (Meta text-3, centred, low under the two ways in), its Show me how in the
-   accent's text colour on a line of its own; and I1, Add to Home Screen, a sheet from the bottom: why in Body text-2,
-   centred, then three rows (Safari's icon in text-2, the step in Body, 1px apart) and Got it, a 52px secondary pill */
-.web-foot.web-install { margin-top: var(--pwa-space-7); }
-.web-link { display: block; margin: 2px auto 0; padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; letter-spacing: inherit;
-  cursor: pointer; }
-.web-link:hover { text-decoration: underline; }
+/* HT-172: A1's first step in Safari on an iPhone (it was HT-154's last line): Add Hersir to your Home Screen first in Body
+   text, Show me how under it, the 52px primary pill; then Sign in here anyway in Meta text-2, centred, over the two ways
+   in, the second choice. HT-154: I1, Add to Home Screen, a sheet from the bottom: why in Body text-2, centred, then three
+   rows (Safari's icon in text-2, the step in Body, 1px apart) and Got it, a 52px secondary pill */
+.web-first { display: flex; flex-direction: column; gap: var(--pwa-space-4); }
+.web-first-text { margin: 0; color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-anyway { margin: var(--pwa-space-7) 0 var(--pwa-space-4); color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing);
+  text-align: center; }
 .web-home p { margin: 0 0 var(--pwa-space-4); color: var(--text-2); font: var(--type-body); letter-spacing: var(--type-body-spacing); text-align: center; }
 .web-home-steps { margin: 0 0 var(--pwa-space-5); padding: 0; list-style: none; }
 .web-home-steps li { display: flex; align-items: center; gap: var(--pwa-space-3); min-height: 48px; color: var(--text); font: var(--type-body);

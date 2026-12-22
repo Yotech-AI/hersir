@@ -1,4 +1,4 @@
-// A dialog over the window, as BackupSettings' ask (GA-328's Add a device and Add a computer; HT-148's phone request): its
+// A dialog over the window, as BackupSettings' ask (Use from other devices' Last actions): its
 // title, what it holds and its buttons. Escape and a click outside close it; Tab stays inside.
 import { useEffect, useRef, type ReactNode } from "react";
 

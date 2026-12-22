@@ -1,6 +1,6 @@
 //! HT-154 QA: the computer's side of N1, a switch per kind of push for each phone (`remote::push::Kinds`,
 //! `remote_push_kinds`), against GA-358's fake Hersir Cloud. "PC" is the host, signed in with *Use from other devices*
-//! on; its phones are web devices (the PWA) that no Hersir plays, paired and subscribed at Hersir Cloud and in PC's
+//! on; its phones are web devices (the PWA) that no Hersir plays, on the account (HT-176: nothing pairs them) and subscribed at Hersir Cloud and in PC's
 //! `remote_devices`, as GA-399's tests make them.
 //!
 //! - `remote_push_kinds {}` → `{ on, kinds }` reads the calling device's switches (on, on, on, off until it sets them);
@@ -92,7 +92,7 @@ fn pc(f: &FakeCloud) -> Pc {
     Pc { st, id, lead, dir }
 }
 
-/// A web device paired with PC with box key `[seed; 32]`, subscribed at Hersir Cloud, push off.
+/// A web device of PC's account (HT-176: nothing pairs them) with box key `[seed; 32]`, subscribed at Hersir Cloud, push off.
 fn phone(f: &FakeCloud, pc: &Pc, name: &str, seed: u8) -> Phone {
     let secret = [seed; 32];
     let id = format!("0198f00d-0000-7000-8000-0000000000{seed:02x}");
@@ -101,7 +101,6 @@ fn phone(f: &FakeCloud, pc: &Pc, name: &str, seed: u8) -> Phone {
         device_id: id.clone(), name: name.into(), platform: "ios".into(), app_version: env!("CARGO_PKG_VERSION").into(),
         sign_pub: keys.sign_pub_b64(), box_pub: keys.box_pub_b64(), kind: "web".into(),
     }).expect("the phone registers");
-    assert!(f.add_pair(&pc.id, &id), "paired at Hersir Cloud");
     f.set_push_subscription(&id, true);
     let (box_pub, sign_pub) = (keys.box_pub().to_vec(), STANDARD.decode(keys.sign_pub_b64()).unwrap());
     let (row_id, row_name) = (id.clone(), name.to_string());
@@ -227,7 +226,7 @@ fn remote_push_kinds_reads_and_sets_the_calling_devices_switches_only_and_keeps_
     }
     assert_eq!(kinds_call(&pc, &a.id, json!({})), Ok(answer(false, false, false, false, true)));
 
-    // a device that isn't paired, or was removed: refused, and its switches don't change
+    // a device that isn't the account's, or was removed: refused, and its switches don't change
     let stranger = "0198f00d-0000-7000-8000-0000000000ff";
     assert_eq!(kinds_call(&pc, stranger, json!({ "kinds": { "runFailed": true } })), Err((REMOVED.to_string(), "refused".to_string())));
     assert_eq!(gizai_core::settings::get::<Value>(&pc.st.db, &format!("{KINDS_KEY}{stranger}")).unwrap(), None);

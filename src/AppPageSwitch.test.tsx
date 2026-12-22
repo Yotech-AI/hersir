@@ -136,8 +136,7 @@ vi.mock("./api", () => {
     youId: () => Promise.resolve((h.info as { you_id?: string } | null)?.you_id ?? ""), // GA-374: this computer's own here
     getDoc: ok(), getTask: ok({ descriptionMd: "" }), getTeam: ok({ states: [] }), listRuns: ok([]), saveDoc: ok(), updateTask: ok(),
     listClients: ok([]), listProjects: ok([]), listTasks: ok([]),
-    // HT-148: the window asks about a phone's request by itself (PairRequests in App), listening to remote-changed
-    onRemoteChanged: () => Promise.resolve(() => {}), remotePairRequestAnswer: ok(),
+    onRemoteChanged: () => Promise.resolve(() => {}),
   };
 });
 vi.mock("./selftest", () => { h.loaded.push("selftest"); return {}; });

@@ -15,7 +15,8 @@ const ICON: Record<HostState, LucideIcon> = {
   this: Monitor, connected: MonitorSmartphone, connecting: LoaderCircle, offline: MonitorOff, remote_off: Unplug, old_version: CircleArrowUp, removed: Link2Off,
 };
 
-/** `bar`: its own top bar with the host's name; the web app's phone layout (GA-397) draws the phone's top bar instead. */
+/** `bar`: its own top bar with the host's name; the web app's phone layout (GA-397) draws the phone's top bar instead.
+ *  `onAddComputer`: the web app's pairing, for a host that removed it (HT-176: the desktop has none, and checks again). */
 export function HostOffline({ host, marked, onAddComputer, bar = true }: { host: Host; marked?: string; onAddComputer?: () => void; bar?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -65,7 +66,7 @@ export function HostOffline({ host, marked, onAddComputer, bar = true }: { host:
         )}
         <div className="host-off-actions">
           {plan ? <button type="button" className="btn" onClick={renew}><ExternalLink className="icon" />Renew on the account page</button>
-            : host.state === "removed" ? <button type="button" className="btn" onClick={onAddComputer}>{ADD_COMPUTER}</button>
+            : host.state === "removed" && onAddComputer ? <button type="button" className="btn" onClick={onAddComputer}>{ADD_COMPUTER}</button>
             : host.state === "connecting" ? null
             : (
               <>

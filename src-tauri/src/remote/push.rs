@@ -1,5 +1,5 @@
 //! Pushes to the phone (GA-399; research 3.14 and 5.8; docs/remote.md, *Pushes to the phone*): this computer, as a host,
-//! sends each paired web device (the PWA) a sealed push when the Chief asks, answers or waits for your OK, so the phone
+//! sends each web device of the account (the PWA) a sealed push when the Chief asks, answers or waits for your OK, so the phone
 //! shows it while the PWA is closed. Hersir Cloud passes it on without being able to read it; card 5's service worker
 //! opens it.
 //!
@@ -14,7 +14,7 @@
 //!   (`agentAsks`, `notifications::look`'s `run_asks`), a card lands in Review and waits for your review (`review`, `look`'s
 //!   `Waiting` items) and a card's run ends failed (`runFailed`, `notifications::run_failed`). These follow the phone's own
 //!   switches only, not the desktop's.
-//! - **Who gets it**: each paired web device with push on (`remote_devices.push_on`, which the device sets with the session
+//! - **Who gets it**: each web device of the account with push on (`remote_devices.push_on`, which the device sets with the session
 //!   command `remote_push_set`) that isn't removed and isn't connected now: a connected one has the session. Nothing while
 //!   *Use from other devices* is off, while signed out of Hersir Cloud, or while Hersir quits.
 //! - **HT-154: its switches per kind** (the PWA's N1, *Tell me on this phone when*): `push_on` is the master switch (Turn off
@@ -25,7 +25,7 @@
 //!   computer has its own for each phone.
 //! - **At most one push of a kind per device every 30 seconds** (`EVERY`); one Hersir Cloud didn't take doesn't count.
 //! - **Sealed** (`gizai_cloud_client::push`): with the push key, `HKDF-SHA256(X25519(this computer's box key, the
-//!   device's box_pub pinned at pairing), "hersir-push-1" ‖ host id ‖ device id)`, derived for each push and never
+//!   device's box_pub as `GET /devices` lists it), "hersir-push-1" ‖ host id ‖ device id)`, derived for each push and never
 //!   stored or sent; as `"HP1" ‖ nonce ‖ AES-256-GCM(push key, { kind, title, body, url, host })`, at most 2,048 bytes
 //!   (the text is shortened to fit, never posted over it), in `POST /push { to, body }`.
 //! - **Hersir Cloud's answer**: 202 sent; `409 no_subscription` (the device subscribes again), `402`, `429` and any other
@@ -38,7 +38,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Caller, changed, is_on, lock, pairing};
+use super::{Caller, account, changed, is_on, lock};
 use crate::AppState;
 
 /// At most one push of a kind to a device in this long.
@@ -130,16 +130,16 @@ pub fn message(st: &AppState, kind: PushKind, title: &str, body: &str, url: &str
     }
 }
 
-/// Whether any push could go now: *Use from other devices* is on and a paired web device has push on (connected or
+/// Whether any push could go now: *Use from other devices* is on and a web device of the account has push on (connected or
 /// not). Without one, `notifications` doesn't work out what a push would say.
 pub fn wanted(st: &AppState) -> bool {
-    is_on(st) && pairing::devices(st).iter().any(|d| d.kind == "web" && d.push_on)
+    is_on(st) && account::devices(st).iter().any(|d| d.kind == "web" && d.push_on)
 }
 
-/// The paired web devices that get a push now: push on, not removed, not connected. `send` keeps those with its kind's
+/// The web devices of the account that get a push now: push on, not removed, not connected. `send` keeps those with its kind's
 /// switch on (HT-154).
-pub fn recipients(st: &AppState) -> Vec<pairing::DeviceRow> {
-    let devices: Vec<pairing::DeviceRow> = pairing::devices(st).into_iter().filter(|d| d.kind == "web" && d.push_on).collect();
+pub fn recipients(st: &AppState) -> Vec<account::DeviceRow> {
+    let devices: Vec<account::DeviceRow> = account::devices(st).into_iter().filter(|d| d.kind == "web" && d.push_on).collect();
     if devices.is_empty() {
         return devices;
     }
@@ -147,7 +147,7 @@ pub fn recipients(st: &AppState) -> Vec<pairing::DeviceRow> {
     devices.into_iter().filter(|d| !super::connected(&live, &d.device_id)).collect()
 }
 
-/// Sends a push of `kind` (`title` and `body` as the desktop says them, `url` what a tap opens) to each paired web device
+/// Sends a push of `kind` (`title` and `body` as the desktop says them, `url` what a tap opens) to each web device of the account
 /// with push on and that kind's switch on (HT-154) that isn't connected now, at most one of a kind per device every 30
 /// seconds. Nothing while *Use from other devices* is off or Hersir quits. Hersir Cloud is asked on a thread of its own,
 /// signed in there; it never says anything to you. Returns the devices it goes to, before Hersir Cloud answers.
@@ -155,13 +155,13 @@ pub fn send(st: &AppState, kind: PushKind, title: &str, body: &str, url: &str) -
     if crate::runs::is_closing(st) || !is_on(st) {
         return vec![];
     }
-    let devices: Vec<pairing::DeviceRow> = recipients(st).into_iter().filter(|d| kinds(st, &d.device_id).on(kind)).collect();
+    let devices: Vec<account::DeviceRow> = recipients(st).into_iter().filter(|d| kinds(st, &d.device_id).on(kind)).collect();
     if devices.is_empty() {
         return vec![];
     }
     // each device's 30 seconds for this kind are taken now, so a burst sends one
     let now = Instant::now();
-    let devices: Vec<pairing::DeviceRow> = {
+    let devices: Vec<account::DeviceRow> = {
         let mut pushed = lock(&st.remote.pushed);
         devices.into_iter().filter(|d| {
             let at = (d.device_id.clone(), kind);
@@ -180,7 +180,7 @@ pub fn send(st: &AppState, kind: PushKind, title: &str, body: &str, url: &str) -
     let st = st.clone();
     let _ = std::thread::Builder::new().name("hersir-push".into()).spawn(move || {
         // not sent: the device's 30 seconds for this kind are given back
-        let give_back = |d: &pairing::DeviceRow| {
+        let give_back = |d: &account::DeviceRow| {
             let mut pushed = lock(&st.remote.pushed);
             if pushed.get(&(d.device_id.clone(), kind)) == Some(&now) {
                 pushed.remove(&(d.device_id.clone(), kind));
@@ -205,7 +205,7 @@ pub fn send(st: &AppState, kind: PushKind, title: &str, body: &str, url: &str) -
 
 /// Seals `message` for one device and posts it. Err(None): Hersir Cloud says the device has no push subscription (it
 /// subscribes again), which isn't worth a line in the log; Err(Some(why)) for anything else.
-fn send_one(st: &AppState, s: &crate::cloud::Signed, d: &pairing::DeviceRow, message: &Push) -> Result<(), Option<String>> {
+fn send_one(st: &AppState, s: &crate::cloud::Signed, d: &account::DeviceRow, message: &Push) -> Result<(), Option<String>> {
     let device_box: [u8; 32] = d.box_pub.as_slice().try_into().map_err(|_| Some("its key isn't 32 bytes".to_string()))?;
     let host = st.db.device_id().to_ascii_lowercase();
     let key = push::key(&s.keys.box_secret(), &device_box, &host, &d.device_id).map_err(|e| Some(e.to_string()))?;
@@ -256,7 +256,7 @@ pub fn set_kinds(st: &AppState, caller: &Caller, args: &Value) -> Result<Value, 
         Some(_) => return Err(bad()),
     };
     let id = caller.device_id.trim().to_ascii_lowercase();
-    let Some(device) = pairing::device(st, &id).filter(|d| d.removed_at.is_none()) else {
+    let Some(device) = account::device(st, &id).filter(|d| d.removed_at.is_none()) else {
         return Err((super::removed(&crate::cloud::computer_name(st)), "refused".into()));
     };
     let mut now = kinds(st, &id);
