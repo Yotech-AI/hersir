@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { crc32, deflateSync, inflateRawSync, inflateSync } from "node:zlib";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { CONTROL } from "../../playwright.config";
+import { noQuestions } from "./computer";
 
 const ANSWER = "Here is the overview.";
 const ON_A_COMPUTER = "Open this on a computer.";
@@ -68,6 +69,7 @@ test.afterEach(async ({ page }) => {
 
 /** Opens the web app (on #/chat) and waits for the Chief's chat on PC. */
 async function openChat(page: Page, at = "/") {
+  await noQuestions(page.request);
   await page.goto(at);
   await expect(page).toHaveURL(/#\/chat/);
   await expect(page.getByText("Ask the Chief on PC. @ names a project")).toBeVisible({ timeout: 30_000 });
@@ -342,7 +344,14 @@ test("every address but the chat's says Open this on a computer, a card link in 
   // and that answer is copied into this chat with the card's link. The host still refuses the Chief's own create_task.
   const title = unique("Web card");
   await send(page, `create task ${title} in KADE`);
-  // the tool card copied from the Coordinator's create_task: "KADE-<n> <title>", a link to the card
+  // the tool card copied from the Coordinator's create_task: "KADE-<n> <title>", a link to the card, in the answer's
+  // steps: open while it is written, folded into "1 step" once it is (then its Copy shows)
+  const made = page.locator(".chat-group.agent.coordinator").last();
+  await expect(made).toContainText("Done: KADE-", { timeout: 30_000 });
+  await expect(made.locator(".answer-foot")).toHaveCount(1, { timeout: 30_000 });
+  const steps = made.getByRole("button", { name: "1 step", exact: true });
+  await expect(steps).toHaveAttribute("aria-expanded", "false");
+  await steps.click();
   const link = page.locator(".chat-group.agent").getByRole("link", { name: new RegExp(`^KADE-\\d+ ${title}$`) });
   await expect(link).toBeVisible({ timeout: 30_000 });
   await link.click();

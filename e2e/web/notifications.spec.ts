@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { randomBytes, webcrypto } from "node:crypto";
 import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import { CONTROL, FIXTURE_FILE, SIGN_IN_PWA, VAPID_PUBLIC_KEY } from "../../playwright.config";
+import { noQuestions } from "./computer";
 
 type Fixture = { deviceId: string; boxSecret: string; hosts: { hostId: string; name: string; boxPub: string }[] };
 type Shown = { title: string; body: string; tag: string; data: { url?: string; host?: string | null } | null };
@@ -44,7 +45,8 @@ async function control<T>(request: APIRequestContext, path: string): Promise<T> 
 
 /** Every CSP violation and uncaught error of the page, checked after each test (as the other specs). */
 const problems = new WeakMap<Page, string[]>();
-test.beforeEach(async ({ page, context, browserName, baseURL }) => {
+test.beforeEach(async ({ page, context, browserName, baseURL, request }) => {
+  await noQuestions(request);
   // headless Chromium starts with notifications denied, and a page reads the permission once: grant it before any page
   // loads (a phone where you said yes when asked; requestPermission still answers, and is counted, in the tests below)
   if (browserName === "chromium") await context.grantPermissions(["notifications"], { origin: new URL(baseURL!).origin });
@@ -209,7 +211,9 @@ test.describe("pushes", () => {
     const word = randomBytes(6).toString("hex");
     const asked = await askedItem(request, word);
     await page.goto("/#/chat");
-    await expect(page.getByText("Ask the Chief on PC. @ names a project")).toBeVisible({ timeout: 45_000 });
+    // what waits is in the sheet above the text box, and your own answer goes in the box
+    await expect(page.getByRole("region", { name: `Question ${word}` }).getByText(`Shall I go on with ${word}?`)).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByRole("textbox", { name: "Type your own answer" })).toBeVisible();
     await workerReady(page);
     const w = context.serviceWorkers().find((x) => x.url().startsWith(origin(page)));
     expect(w, "the worker").toBeTruthy();

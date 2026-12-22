@@ -7,7 +7,7 @@
 // - The box: one box with radius 24; + on the left and Send on the right; Send off and dim while empty, the accent with
 //   text; while the Chief works (the fake Claude Code's FAKE_CHAT_HANG goes on until Stop) and the box is empty a square
 //   Stop in the same round button, not teal; with text, Send again. Stop ends the answer: PC writes "Stopped.", the page
-//   shows it, and Send is back.
+//   says "Stopped by you", and the button says Resume.
 // - The status line while it works: the live dot and "<step> · N s". The answer's steps fold into one line that opens.
 // - + opens one sheet, Add to this message, with Take a photo, Add photos and Add files; Escape and a tap beside it close it.
 import { randomBytes } from "node:crypto";
@@ -193,15 +193,16 @@ test("the box: + on the left and Send on the right, radius 24; Send dim while em
   await page.keyboard.press("Backspace");
   await expect(stopButton(page)).toBeVisible();
 
-  // Stop stops it: the status line goes, Send is back, dim, and PC wrote Stopped. in the chat
+  // Stop stops it: the status line goes, the button says Resume (the chat ends with your stop), PC wrote Stopped. in the
+  // chat and the page says who stopped it
   await stopButton(page).tap();
   await expect(stopButton(page)).toHaveCount(0, { timeout: 30_000 });
   await expect(status).toHaveCount(0);
-  await expect(sendButton(page)).toBeDisabled();
+  await expect(page.locator(".phone-composer-foot").getByRole("button", { name: "Resume", exact: true })).toBeEnabled();
   const r = await page.request.get(`${CONTROL}/chat`);
   const after = ((await r.json()) as Thread[]).find((th) => th.messages.some((m) => (m.text ?? "") === text))!.messages;
   expect(after.at(-1)).toMatchObject({ role: "system", text: "Stopped." });
-  await expect(page.getByText("Stopped.", { exact: true }).last()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Stopped by you", { exact: true }).last()).toBeVisible({ timeout: 30_000 });
 });
 
 test("the answer's steps fold into one line that opens and closes", async ({ page }) => {

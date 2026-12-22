@@ -26,6 +26,13 @@ const VERSION = (JSON.parse(readFileSync(new URL("../../package.json", import.me
 const b64url = (b: Buffer) => b.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
 
+/** PC's items that wait are dismissed. The specs share PC's one chat: a question an earlier spec left open would be in the
+ *  sheet above a computer's text box, whose hint is then "Type your own answer". */
+export async function noQuestions(request: APIRequestContext) {
+  const r = await request.post(`${CONTROL}/settle`);
+  expect(r.ok(), `POST /settle: ${r.status()} ${await r.text()}`).toBe(true);
+}
+
 type Listed = { id: string; name: string; kind: string; box_pub: string; revoked_at: number | null };
 type Heard = { event: string; channel?: string; data: unknown };
 

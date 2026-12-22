@@ -12,6 +12,7 @@
 import { randomBytes } from "node:crypto";
 import { expect, test, type APIRequestContext, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
 import { CONTROL } from "../../playwright.config";
+import { noQuestions } from "./computer";
 
 /** HT-149: the phone's text box hint, the same on every computer (before it, "Message the Chief on PC…"). */
 const HINT = "Message the Chief";
@@ -297,7 +298,8 @@ for (const size of SIZES) {
   });
 }
 
-test("at 600px and wider the desktop's layout stays: ☰ and the chip in the side tools, the chip opening Switch computer, and the Chat page", async ({ page }) => {
+test("at 600px and wider the desktop's layout stays: ☰ and the chip in the side tools, the chip opening Switch computer, and the Chat page", async ({ page, request }) => {
+  await noQuestions(request);
   await page.setViewportSize({ width: 800, height: 812 });
   await page.goto("/");
   await expect(page.getByText("Ask the Chief on PC. @ names a project")).toBeVisible({ timeout: 45_000 });
