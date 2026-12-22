@@ -13,6 +13,9 @@
 //! - A Coordinator's turn handed by the Chief with ask_you: the main chat gets its answer with the ask_you row under it, whose
 //!   result names the ask (item.id), which chat_item reads.
 //! - chat_item: one ask by its id, waiting or not, with answer, closed and recommended; an unknown id is refused.
+#[path = "../support/data_lock.rs"]
+mod data_lock;
+
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -503,6 +506,7 @@ async fn at_the_start_the_old_template_word_for_word_gets_the_new_lines_once_and
         (chief, ht, ga)
     };
     // the update starts
+    data_lock::released(&dir.path().join("data")).await;
     let st = gizai_lib::test_state(dir.path());
     assert_eq!(instructions(&st, &chief), Some(lead.clone()));
     assert_eq!(instructions(&st, &ht), Some(coord.clone()));
@@ -513,6 +517,7 @@ async fn at_the_start_the_old_template_word_for_word_gets_the_new_lines_once_and
     // once: the old text saved again stays at the next start
     save(&st, &chief, &old_lead);
     drop(st);
+    data_lock::released(&dir.path().join("data")).await;
     let st = gizai_lib::test_state(dir.path());
     assert_eq!(instructions(&st, &chief), Some(old_lead));
 }

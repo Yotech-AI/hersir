@@ -2,6 +2,9 @@
 //! `keychain_left_to_move` (`keychain::Left`), so the move runs once; after a Deny, `keychain_status` says so with the
 //! card's line and `keychain_try_again` asks once more; Bitbucket shows that line as it is. The state's keychain is a
 //! fake over keychains in memory, set by the test itself: never the system's, never the QA file.
+#[path = "../support/data_lock.rs"]
+mod data_lock;
+
 use std::sync::{Arc, Mutex};
 
 use gizai_agents::secrets::{DENIED, ITEM, Keychain, MemoryKeychain, MoveIn, OneItem, SAID_NO};
@@ -108,6 +111,7 @@ fn after_the_update_cloud_and_bitbucket_secrets_move_into_the_one_item_once_and_
     // the next start on the same data: one read, the one item's
     let reads = store.reads();
     drop(st);
+    data_lock::released_blocking(&tmp.path().join("data"));
     let st2 = state(tmp.path(), &store, &old);
     assert_eq!(st2.keychain.get("cloud/acc-1/device").unwrap().as_deref(), Some("dev"));
     assert_eq!(store.reads() - reads, 1);
