@@ -1,4 +1,4 @@
-// GA-400 QA: the phone's side of notifications, and installing, with the fixture's phone (paired with PC):
+// GA-400 QA: the phone's side of notifications, and installing, with the fixture's phone (a web device of PC's account):
 // - the service worker at /sw.js keeps the build's page and files, and the PWA opens without network and says No
 //   connection (S8);
 // - Chromium: a push sealed for this device (with its key from the fixture, as PC seals one: X25519 with PC's box key,
@@ -12,7 +12,7 @@
 // - Chromium: the manifest parses and Chrome finds the PWA installable;
 // - HT-154: Safari on an iPhone outside the Home Screen (an iPhone's user agent, navigator.standalone false, faked in both
 //   browsers): A1's last line opens I1 before anything is stored, Got it closes it; no line on Android, in a computer's
-//   browser or in the Home Screen app; nothing between pairing and the chat; Allow notifications there opens I1;
+//   browser or in the Home Screen app; nothing between signing in and the chat; Allow notifications there opens I1;
 // - HT-154: N1 (#/settings/notifications) reads PC's switches for this phone (on, on, on, off) and a switch changes PC's
 //   at once (web_host's GET /devices pushKinds); Settings' row opens it once notifications are on; Turn off notifications
 //   still turns pushes off on PC. A1, I1, S6, S7 and N1 are photographed at 375 and 430 px, dark and light, into the
@@ -451,7 +451,7 @@ test.describe("I1 Add to Home Screen, from A1's first step", () => {
     }
   });
 
-  test("the paired phone in Safari's tab opens the chat with nothing between; Allow notifications there opens I1", async ({ page }) => {
+  test("the signed-in phone in Safari's tab opens the chat with nothing between; Allow notifications there opens I1", async ({ page }) => {
     await iphone(page, false);
     await page.goto("/");
     await expect(page.locator(".web-app.phone .phone-top")).toBeVisible({ timeout: 45_000 });

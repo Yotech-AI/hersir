@@ -255,12 +255,14 @@ PWA does what a desktop does as a device (*The account's devices*), from `GET /d
   (`remote_directory`, read when its session comes up and when its `rows-changed` names `projects`). A reload, a tab
   opened again, a browser started again or a phone back from sleep shows them and connects at once, before the list
   is read again. Only Sign out, or this browser removed from the account (401 `removed`), forgets them. Signed in,
-  the PWA asks the browser to keep its storage (`navigator.storage.persist()`).
+  the PWA asks the browser to keep its storage (`navigator.storage.persist()`). It opens on the computer in the
+  address (`?hersir.host=`), else the one picked last in this browser (localStorage `hersir-last-computer`, unless it
+  is signed out now), else the first in the list, and writes that one in the address.
 - **States in the switcher**: On; Asleep since when Hersir Cloud last saw it (or since this page lost it, for one it
   was connected to), asked again every 30 seconds while its chat shows and on `device.online`; Remote use off; and
   for a computer the account lists as removed (`revoked_at`) or without keys, "Signed out. Sign in on that computer.",
   which is never tried. Its page says "PC is signed out" and "Sign in to Hersir on PC with the same account. It shows
-  up here by itself.", with no button.
+  up here by itself.", with no button; one signed out while its chat shows gets that page, never the band (P13).
 - **Projects of every computer together**: the side menu (☰) has Projects, each computer's projects in the switcher's
   order, each with a small label with its computer's name. The projects of a computer that can't be reached now sit
   under one line, "PC is offline · last seen 14:05" (or why else). A project opens its read-only board on a phone, on
