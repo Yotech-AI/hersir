@@ -1,376 +1,231 @@
-// Pairing the phone with a computer (GA-397), with Hersir Cloud's calls answered here (fetch) and IndexedDB's saveHost a
-// spy: the join carries the device's MAC and never the secret; the host's MAC over both sides' keys is checked before the
-// computer is kept; a wrong MAC, an expired code or a computer that doesn't add the phone in time is refused with
-// GA-321's sentence and nothing is kept; navigator.storage.persist() is asked once it is kept.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { b64, b64url, hex, pairingMac, rand, utf8, uuid7 } from "./webcrypto.test-util";
+// HT-178: signed in means connected. What pair.ts keeps once pairing went: the account's computers as Hersir Cloud lists
+// them (`GET /devices`, answered here by a stand-in fetch), the sentences the app shows for them word for word, and the
+// client's `sync`, which starts and ends the sessions from that same list. The list and the connection read one source,
+// so a computer listed as on is never refused as "isn't signed in to your account" (the screenshot of 21 Dec 2026).
+import { afterEach, describe, expect, it } from "vitest";
+import { b64, rand } from "./webcrypto.test-util";
+import type { WebDevice, WebHost } from "./device";
 
-const saved: unknown[] = [];
-vi.mock("./device", () => ({ saveHost: async (h: unknown) => { saved.push(h); } }));
-// HT-148: Reverb as the phone hears `pairing.answered` on the account's channel; a test plays the event (`reverbs`)
-type FakeReverb = { onEvent: (e: { event: string; data: unknown }) => void; channel: string | null; closed: boolean };
-const reverbs: FakeReverb[] = [];
-vi.mock("./reverb", () => ({
-  Reverb: class {
-    onEvent: (e: { event: string; data: unknown }) => void = () => {};
-    channel: string | null = null;
-    closed = false;
-    constructor() { reverbs.push(this as unknown as FakeReverb); }
-    async connect() {}
-    async subscribe(ch: string) { this.channel = ch; }
-    close() { this.closed = true; }
-  },
-}));
-
-const { pair, whoShowed, pairingEnds, Cancelled, ASK_EVERY, askComputer, computers, NotPaired, notPairedText, notListed, REQUEST_MS, OTHER_COMPUTER } =
-  await import("./pair");
-const { pairingNumbers } = await import("./pairing");
+// the web mode of vite.config.ts defines the app's version; vitest doesn't
+(globalThis as unknown as { __APP_VERSION__: string }).__APP_VERSION__ = "0.31.0";
+const pair = await import("./pair");
+const { NO_COMPUTER, PAIRING_GONE, SIGNED_OUT_LINE, accountDevices, computers, directoryProjects, hostOf, isComputer } = pair;
+const { Client, NOT_LISTED, signedOutHost } = await import("./client");
 const { generateBoxKeys } = await import("./noise");
-const { generateSignKeys } = await import("./signin");
-import type { WebDevice } from "./device";
-
-type Call = { method: string; url: string; headers: Record<string, string>; body: string };
-type Answer = { status: number; body?: unknown };
+import pairSource from "./pair.ts?raw";
+import mainSource from "./main.ts?raw";
 
 const SERVER = "https://cloud.example";
 const g = globalThis as unknown as { fetch: typeof fetch };
 const realFetch = g.fetch;
-let calls: Call[];
-let persisted = 0;
+let calls: { method: string; url: string; auth: string | null }[] = [];
 
-function cloud(answer: (method: string, path: string, body: unknown) => Answer) {
+/** Hersir Cloud's `GET /devices`, as `list`; anything else 404. */
+function listing(list: unknown, status = 200) {
   calls = [];
   g.fetch = (async (url: string, init: RequestInit) => {
-    const method = init.method ?? "GET";
-    const body = typeof init.body === "string" ? init.body : "";
-    calls.push({ method, url, headers: init.headers as Record<string, string>, body });
-    const a = answer(method, url.replace(`${SERVER}/api/v1`, ""), body ? JSON.parse(body) : null);
-    return new Response(a.body === undefined ? "" : JSON.stringify(a.body), { status: a.status });
+    const headers = (init.headers ?? {}) as Record<string, string>;
+    calls.push({ method: init.method ?? "GET", url, auth: headers.Authorization ?? null });
+    if (url === `${SERVER}/api/v1/devices`) return new Response(JSON.stringify(list), { status });
+    return new Response(JSON.stringify({ message: "No such route." }), { status: 404 });
   }) as typeof fetch;
 }
-
-beforeEach(() => {
-  saved.length = 0;
-  reverbs.length = 0;
-  persisted = 0;
-  Object.defineProperty(globalThis.navigator, "storage", { value: { persist: async () => { persisted++; return true; } }, configurable: true });
-});
 afterEach(() => { g.fetch = realFetch; });
 
-const randomUUID = () => crypto.randomUUID();
-const mac = async (secret: Uint8Array, pairingId: string, parts: Uint8Array[]) => b64(await pairingMac(secret, pairingId, parts));
-
-async function phone(): Promise<WebDevice> {
-  const [box, sign] = await Promise.all([generateBoxKeys(), generateSignKeys()]);
-  return { deviceId: randomUUID(), token: "device-token", server: SERVER, box, sign, hosts: [], name: "iPhone (Safari)" };
+const BROWSER = "0193a5b0-7c1e-7d2a-9f00-00000000d001";
+async function browser(hosts: WebHost[] = []): Promise<WebDevice> {
+  return { deviceId: BROWSER, token: "device-token", server: SERVER, box: await generateBoxKeys(), hosts, name: "Chrome on Linux", expiresAt: 0 };
 }
 
-/** PC's side: its id and keys, and its confirmation of `d`'s join for this pairing (`hostBox`: the key Hersir Cloud hands on). */
-async function pc(d: WebDevice, pairingId: string, secret: Uint8Array, name = "iPhone (Safari)") {
-  const host = { id: randomUUID(), box: rand(32), sign: rand(32) };
-  const hostMac = (both: boolean) => mac(secret, pairingId, [utf8("host"), utf8(pairingId), utf8(host.id), utf8(d.deviceId), host.box, host.sign, d.box.pub, d.sign!.pub,
-    new Uint8Array([both ? 1 : 0])]);
-  const macs = { oneWay: await hostMac(false), bothWays: await hostMac(true) };
-  const confirmation = (hostBox: Uint8Array = host.box, both = false) => ({
-    host_id: host.id, host_box_pub: b64(hostBox), host_sign_pub: b64(host.sign), mac: both ? macs.bothWays : macs.oneWay,
-  });
-  const deviceMac = await mac(secret, pairingId, [utf8("device"), utf8(pairingId), utf8(d.deviceId), utf8(name), utf8("web"), d.box.pub, d.sign!.pub]);
-  return { host, confirmation, deviceMac };
-}
+const key = () => b64(rand(32));
+/** One of the account's devices as Hersir Cloud lists it (snake_case, its keys as base64). */
+const listed = (id: string, name: string, more: Record<string, unknown> = {}) => ({
+  id, name, kind: "desktop", platform: "linux", app_version: "0.31.0", remote_on: true, online: true, last_seen_at: 1_766_300_000_000,
+  this: false, box_pub: key(), sign_pub: key(), revoked_at: null, ...more,
+});
 
-/** Whether a request carries the secret in any form. */
-function leaks(secret: Uint8Array): Call[] {
-  const forms = [b64(secret), b64url(secret), hex(secret)];
-  return calls.filter((c) => forms.some((f) => `${c.url} ${JSON.stringify(c.headers)} ${c.body}`.includes(f)));
-}
-
-describe("pair (S4)", () => {
-  it("joins with the device's MAC, waits for PC's Add, checks PC's MAC and keeps PC; the secret is in no request", async () => {
-    const d = await phone();
-    const pairingId = uuid7();
-    const secret = rand(8);
-    const p = await pc(d, pairingId, secret);
-    let asked = 0;
-    cloud((method, path) => {
-      if (method === "POST" && path === `/pairings/${pairingId}/join`) return { status: 202, body: {} };
-      if (method === "GET" && path === `/pairings/${pairingId}/confirmation`) return ++asked === 1 ? { status: 404, body: { message: "The host hasn't confirmed this pairing." } } : { status: 200, body: p.confirmation() };
-      if (method === "GET" && path === "/devices") return { status: 200, body: [{ id: p.host.id, name: "PC", kind: "desktop" }] };
-      return { status: 404, body: {} };
-    });
-    const kept = await pair(d, { pairingId, secret, hostId: p.host.id }, "iPhone (Safari)", { hostId: p.host.id, name: "PC" }, "0.22.2", new AbortController().signal);
-
-    const join = calls.find((c) => c.method === "POST" && c.url.endsWith("/join"))!;
-    expect(join.headers.Authorization).toBe("Bearer device-token");
-    expect(JSON.parse(join.body)).toEqual({
-      device_id: d.deviceId, name: "iPhone (Safari)", kind: "web", box_pub: b64(d.box.pub), sign_pub: b64(d.sign!.pub), mac: p.deviceMac,
-    });
-    expect(asked).toBe(2);
-    expect(kept).toMatchObject({ hostId: p.host.id, name: "PC", boxPub: p.host.box, signPub: p.host.sign });
-    expect(saved).toEqual([kept]);
-    expect(persisted).toBe(1);
-    expect(leaks(secret)).toEqual([]);
-  }, 10_000 + ASK_EVERY);
-
-  it("someone else's key in PC's confirmation: PC didn't add this phone, the pair goes again, and nothing is kept", async () => {
-    const d = await phone();
-    const pairingId = uuid7();
-    const secret = rand(8);
-    const p = await pc(d, pairingId, secret);
-    cloud((method, path) => {
-      if (path.endsWith("/join")) return { status: 202, body: {} };
-      if (path.endsWith("/confirmation")) return { status: 200, body: p.confirmation(rand(32)) };
-      if (method === "DELETE") return { status: 204 };
-      return { status: 404, body: {} };
-    });
-    await expect(pair(d, { pairingId, secret, hostId: p.host.id }, "iPhone (Safari)", { hostId: p.host.id, name: "PC" }, "1", new AbortController().signal))
-      .rejects.toThrow("PC didn't add this phone.");
-    await vi.waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.url === `${SERVER}/api/v1/pairs/${p.host.id}/${d.deviceId}`)).toBe(true));
-    expect(saved).toEqual([]);
-    expect(persisted).toBe(0);
-  });
-
-  it("refuses a confirmation from another computer than the link's, or a both-ways MAC", async () => {
-    const d = await phone();
-    const pairingId = uuid7();
-    const secret = rand(8);
-    const p = await pc(d, pairingId, secret);
-    for (const confirmation of [p.confirmation(p.host.box, true), { ...p.confirmation(), host_id: randomUUID() }]) {
-      cloud((_method, path) => path.endsWith("/join") ? { status: 202, body: {} } : path.endsWith("/confirmation") ? { status: 200, body: confirmation } : { status: 204 });
-      await expect(pair(d, { pairingId, secret, hostId: p.host.id }, "iPhone (Safari)", { hostId: p.host.id, name: "PC" }, "1", new AbortController().signal))
-        .rejects.toThrow("PC didn't add this phone.");
-    }
-    expect(saved).toEqual([]);
-  });
-
-  it("an expired link: That code has expired: show a new one on PC, before any wait, and nothing is kept", async () => {
-    const d = await phone();
-    for (const status of [404, 410]) {
-      cloud(() => ({ status, body: { message: "There is no such pairing, or it expired." } }));
-      await expect(pair(d, { pairingId: uuid7(), secret: new Uint8Array(8), hostId: randomUUID() }, "iPhone (Safari)", { hostId: null, name: "PC" }, "1", new AbortController().signal))
-        .rejects.toThrow("That code has expired: show a new one on PC.");
-      expect(calls.map((c) => c.method)).toEqual(["POST"]);
-    }
-    expect(saved).toEqual([]);
-  });
-
-  it("PC that doesn't add the phone within the pairing's 5 minutes: PC didn't add this phone, and the pairing is cancelled", async () => {
-    const d = await phone();
-    const pairingId = uuid7(Date.now() - 5 * 60_000 - 10_000);
-    cloud((method, path) => path.endsWith("/join") ? { status: 202, body: {} } : method === "DELETE" ? { status: 204 } : { status: 404, body: {} });
-    await expect(pair(d, { pairingId, secret: new Uint8Array(8), hostId: randomUUID() }, "iPhone (Safari)", { hostId: null, name: "PC" }, "1", new AbortController().signal))
-      .rejects.toThrow("PC didn't add this phone.");
-    await vi.waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.url === `${SERVER}/api/v1/pairings/${pairingId}`)).toBe(true));
-    expect(saved).toEqual([]);
-  });
-
-  it("Cancel on the phone cancels the pairing on Hersir Cloud", async () => {
-    const d = await phone();
-    const pairingId = uuid7();
-    const stop = new AbortController();
-    cloud((method, path) => {
-      if (path.endsWith("/confirmation")) stop.abort();
-      return path.endsWith("/join") ? { status: 202, body: {} } : method === "DELETE" ? { status: 204 } : { status: 404, body: {} };
-    });
-    await expect(pair(d, { pairingId, secret: new Uint8Array(8), hostId: randomUUID() }, "iPhone (Safari)", { hostId: null, name: "PC" }, "1", stop.signal))
-      .rejects.toBeInstanceOf(Cancelled);
-    await vi.waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.url === `${SERVER}/api/v1/pairings/${pairingId}`)).toBe(true));
-    expect(saved).toEqual([]);
+describe("the words, word for word (the card's)", () => {
+  it("an old pairing link, no computer yet, and a computer signed out", () => {
+    expect(PAIRING_GONE).toBe("Pairing isn't needed any more. You're connected once you're signed in.");
+    expect(NO_COMPUTER).toBe("Sign in to Hersir on your computer with the same account. It shows up here by itself.");
+    expect(SIGNED_OUT_LINE).toBe("Signed out. Sign in on that computer.");
+    expect(signedOutHost("MacBook")).toBe("MacBook is signed out. Sign in on that computer.");
   });
 });
 
-describe("which computer showed it", () => {
-  it("the link names it, by the name the account knows; HT-148: without the link's computer (no typed code any more) it is the other computer", async () => {
-    const d = await phone();
-    const [pcId, macId] = [randomUUID(), randomUUID()];
-    cloud(() => ({ status: 200, body: [
-      { id: pcId, name: "PC", kind: "desktop", online: true, remote_on: true },
-      { id: macId, name: "MacBook", kind: "desktop", online: true, remote_on: true },
-    ] }));
-    expect(await whoShowed(d, { pairingId: uuid7(), secret: new Uint8Array(8), hostId: macId })).toEqual({ hostId: macId, name: "MacBook" });
-    expect(await whoShowed(d, { pairingId: uuid7(), secret: new Uint8Array(8), hostId: macId.toUpperCase() })).toEqual({ hostId: macId, name: "MacBook" });
-    expect(await whoShowed(d, { pairingId: uuid7(), secret: new Uint8Array(8) })).toEqual({ hostId: null, name: OTHER_COMPUTER });
-    const gone = randomUUID();
-    expect(await whoShowed(d, { pairingId: uuid7(), secret: new Uint8Array(8), hostId: gone })).toEqual({ hostId: gone, name: OTHER_COMPUTER });
-  });
-
-  it("the code works until the pairing's 5 minutes end, from its UUIDv7's time", () => {
-    const now = Date.now();
-    expect(pairingEnds(uuid7(now - 60_000), now)).toBe(now - 60_000 + 5 * 60_000);
-    expect(pairingEnds(randomUUID(), now)).toBe(now + 5 * 60_000);
-    expect(pairingEnds(uuid7(now - 60 * 60_000), now)).toBe(now + 5 * 60_000);
-  });
-});
-
-// ---- HT-148: a signed-in phone picks a computer and checks two numbers ----
-
-/** One of the account's computers as `GET /devices` lists it, with its keys. */
-const computerRow = (over: Record<string, unknown> = {}) => {
-  const box = rand(32);
-  const sign = rand(32);
-  return { row: { id: randomUUID(), name: "PC", kind: "desktop", online: true, remote_on: true, last_seen_at: 1, box_pub: b64(box), sign_pub: b64(sign), ...over }, box, sign };
-};
-
-describe("computers (P1): the account's computers this phone can ask", () => {
-  it("only desktops that aren't removed and aren't this phone, online first then by name, with their keys, Use from other devices and when last seen", async () => {
-    const d = await phone();
-    const pc = computerRow({ name: "PC" });
-    const mini = computerRow({ name: "Mini", online: false, remote_on: true, last_seen_at: 1_700_000_000_000 });
-    const mac = computerRow({ name: "MacBook", online: true, remote_on: false });
-    const old = computerRow({ name: "Old", revoked_at: 5 });
-    cloud(() => ({ status: 200, body: [
-      mini.row, old.row, pc.row, mac.row, { id: randomUUID(), name: "iPad", kind: "web", online: true }, { id: d.deviceId, name: "Me", kind: "desktop", online: true },
-      { id: randomUUID(), name: "No keys", kind: "desktop", online: true, remote_on: true },
-    ] }));
+describe("computers: the account's computers from GET /devices", () => {
+  it("asks Hersir Cloud with this browser's token, and keeps only computers that aren't this browser", async () => {
+    const d = await browser();
+    listing([
+      listed("PC-ID", "Linux PC"), listed(BROWSER, "Chrome on Linux", { kind: "web" }), listed("phone", "iPhone", { kind: "web" }),
+      listed("mac-id", "MacBook", { online: false }),
+    ]);
     const list = await computers(d);
-    expect(list.map((c) => c.name)).toEqual(["MacBook", "No keys", "PC", "Mini"]);
-    expect(list[0]).toEqual({ id: mac.row.id, name: "MacBook", online: true, remoteOn: false, lastSeenAt: 1, boxPub: mac.box, signPub: mac.sign });
-    expect(list[1]).toMatchObject({ boxPub: null, signPub: null, lastSeenAt: null, remoteOn: true });
-    expect(list[3]).toMatchObject({ online: false, lastSeenAt: 1_700_000_000_000 });
-    expect(calls.map((c) => [c.method, c.url])).toEqual([["GET", `${SERVER}/api/v1/devices`]]);
+    expect(calls).toEqual([{ method: "GET", url: `${SERVER}/api/v1/devices`, auth: "Bearer device-token" }]);
+    expect(list.map((c) => c.name)).toEqual(["Linux PC", "MacBook"]);
+    // ids in lowercase, as the sessions' channels have them
+    expect(list[0].id).toBe("pc-id");
+    expect(isComputer({ kind: "desktop" })).toBe(true);
+    expect(isComputer({ kind: "web" })).toBe(false);
+  });
+
+  it("each with its keys (32 bytes), online, Use from other devices and when it was last seen", async () => {
+    const box = rand(32);
+    const sign = rand(32);
+    listing([listed("pc", "Linux PC", { box_pub: b64(box), sign_pub: b64(sign), online: true, remote_on: true, last_seen_at: 1_766_300_100_000 })]);
+    const [pc] = await computers(await browser());
+    expect(pc).toEqual({
+      id: "pc", name: "Linux PC", online: true, remoteOn: true, lastSeenAt: 1_766_300_100_000, boxPub: box, signPub: sign, signedOut: false,
+    });
+  });
+
+  it("online ones first, then by name; the signed-out ones last", async () => {
+    listing([
+      listed("z", "Zed", { online: false }), listed("m", "MacBook", { online: false }), listed("s", "Studio", { revoked_at: 1_766_300_000_000 }),
+      listed("p", "PC"), listed("a", "Air"),
+    ]);
+    expect((await computers(await browser())).map((c) => c.name)).toEqual(["Air", "PC", "MacBook", "Zed", "Studio"]);
+  });
+
+  it("removed or signed out on the account (revoked_at), or without keys there: signed out, never online", async () => {
+    listing([
+      listed("gone", "Old PC", { revoked_at: 1_766_300_000_000, online: true }),
+      listed("nokey", "Mini", { box_pub: "", sign_pub: "" }),
+      listed("short", "Studio", { box_pub: b64(rand(16)) }),
+    ]);
+    const list = await computers(await browser());
+    expect(list.map((c) => [c.name, c.signedOut, c.online])).toEqual([["Mini", true, false], ["Old PC", true, false], ["Studio", true, false]]);
+  });
+
+  it("Use from other devices off (remote_on false) stays listed, with remoteOn false", async () => {
+    listing([listed("pc", "PC", { remote_on: false })]);
+    expect((await computers(await browser()))[0]).toMatchObject({ remoteOn: false, online: true, signedOut: false });
+  });
+
+  it("no computer on the account: none; a list that isn't one: none", async () => {
+    listing([listed(BROWSER, "Chrome on Linux", { kind: "web" })]);
+    expect(await computers(await browser())).toEqual([]);
+    listing({ data: [] });
+    expect(await accountDevices(await browser())).toEqual([]);
+  });
+
+  it("a 401 comes back as Hersir Cloud's refusal (main.ts signs in again), and no network as its own sentence", async () => {
+    listing({ error: "signed_out", message: "Sign in again." }, 401);
+    await expect(computers(await browser())).rejects.toMatchObject({ status: 401, code: "signed_out" });
+    g.fetch = (async () => { throw new TypeError("Failed to fetch"); }) as typeof fetch;
+    await expect(computers(await browser())).rejects.toMatchObject({ status: 0, message: "Hersir Cloud can't be reached. Check this phone's connection." });
   });
 });
 
-describe("askComputer (P2 to P6)", () => {
-  const asComputer = (r: ReturnType<typeof computerRow>) => ({
-    id: r.row.id as string, name: r.row.name as string, online: !!r.row.online, remoteOn: r.row.remote_on !== false, lastSeenAt: null,
-    boxPub: r.box, signPub: r.sign,
-  });
-
-  it("sends the phone's two keys to the computer picked, shows the numbers the computer shows too, and keeps it once the pair is there (Add)", async () => {
-    const d = await phone();
-    const c = computerRow();
-    const id = randomUUID();
-    const expires = Date.now() + REQUEST_MS;
-    let polls = 0;
-    cloud((method, path) => {
-      if (method === "POST" && path === "/pairings/requests") return { status: 201, body: { id, expires_at: expires } };
-      if (method === "GET" && path === "/pairs") {
-        polls++;
-        // a pair it has already isn't this answer; the new one comes on the third look
-        return { status: 200, body: polls >= 3 ? [{ host_id: c.row.id, device_id: d.deviceId }] : [] };
-      }
-      return { status: 404, body: {} };
+describe("hostOf: a computer as this browser keeps it", () => {
+  it("its keys and state as listed now, and its projects and first time from what was kept", async () => {
+    const box = rand(32);
+    listing([listed("pc", "Linux PC", { box_pub: b64(box), online: false, last_seen_at: 1_766_300_000_000 })]);
+    const [c] = await computers(await browser());
+    const projects = [{ id: "p1", key: "KADE", name: "Kade portal", color: null, repoUrl: null }];
+    const kept: WebHost = { hostId: "pc", name: "PC", boxPub: rand(32), pairedAt: 1_700_000_000_000, projects };
+    expect(hostOf(c, kept)).toMatchObject({
+      hostId: "pc", name: "Linux PC", boxPub: box, pairedAt: 1_700_000_000_000, online: false, remoteOn: true, lastSeenAt: 1_766_300_000_000,
+      signedOut: false, projects,
     });
-    const asked: unknown[] = [];
-    const kept = await askComputer(d, asComputer(c), "1", new AbortController().signal, (a) => asked.push(a));
-    const post = calls.find((x) => x.method === "POST")!;
-    expect(post.url).toBe(`${SERVER}/api/v1/pairings/requests`);
-    expect(post.headers.Authorization).toBe("Bearer device-token");
-    expect(JSON.parse(post.body)).toEqual({ host_device_id: c.row.id, phone_x25519_pub: b64(d.box.pub), phone_ed25519_pub: b64(d.sign!.pub) });
-    // the numbers: the computer's keys first, then the phone's, as pairing.rs works them out on the computer
-    expect(asked).toEqual([{ id, numbers: await pairingNumbers(c.box, c.sign, d.box.pub, d.sign!.pub), expiresAt: expires }]);
-    expect(kept).toMatchObject({ hostId: c.row.id, name: "PC", boxPub: c.box, signPub: c.sign });
-    expect(saved).toEqual([kept]);
-    expect(persisted).toBe(1);
-  }, 10_000 + 3 * ASK_EVERY);
-
-  it("Add heard on Reverb (pairing.answered, accepted) keeps the computer at once; another request's answer is not it", async () => {
-    const d = { ...(await phone()), account: { id: "acct-1", email: "you@example.com" } };
-    const c = computerRow();
-    const id = randomUUID();
-    cloud((method, path) => {
-      if (method === "POST" && path === "/pairings/requests") return { status: 201, body: { id, expires_at: Date.now() + REQUEST_MS } };
-      if (method === "GET" && path === "/pairs") return { status: 200, body: [] };
-      return { status: 404, body: {} };
-    });
-    const started = Date.now();
-    const p = askComputer(d, asComputer(c), "1", new AbortController().signal, () => {});
-    await vi.waitFor(() => expect(reverbs[0]?.channel).toBe("private-account.acct-1"));
-    reverbs[0].onEvent({ event: "pairing.answered", data: { id: randomUUID(), accepted: false } });
-    reverbs[0].onEvent({ event: "pairing.answered", data: { id: id.toUpperCase(), accepted: true } });
-    const kept = await p;
-    expect(kept.hostId).toBe(c.row.id);
-    expect(Date.now() - started).toBeLessThan(ASK_EVERY);
-    expect(reverbs[0].closed).toBe(true);
+    // a computer this browser didn't know: no projects yet
+    expect(hostOf(c, null).projects).toBeUndefined();
   });
 
-  it("Not this phone on the computer (pairing.answered, not accepted): P4, and nothing is kept", async () => {
-    const d = { ...(await phone()), account: { id: "acct-1", email: "you@example.com" } };
-    const c = computerRow();
-    const id = randomUUID();
-    cloud((method, path) => {
-      if (method === "POST" && path === "/pairings/requests") return { status: 201, body: { id, expires_at: Date.now() + REQUEST_MS } };
-      if (method === "GET" && path === "/pairs") return { status: 200, body: [] };
-      return { status: 404, body: {} };
-    });
-    const p = askComputer(d, asComputer(c), "1", new AbortController().signal, () => {});
-    await vi.waitFor(() => expect(reverbs[0]?.channel).toBe("private-account.acct-1"));
-    reverbs[0].onEvent({ event: "pairing.answered", data: { id, accepted: false } });
-    const e = await p.catch((x) => x);
-    expect(e).toBeInstanceOf(NotPaired);
-    expect(e.why).toBe("refused");
-    expect(e.message).toBe("Someone clicked Not this phone on PC. Nothing was paired.");
-    expect(saved).toEqual([]);
+  it("one signed out keeps an empty key, so nothing can start a session with it", async () => {
+    listing([listed("pc", "PC", { box_pub: "" })]);
+    const [c] = await computers(await browser());
+    expect(hostOf(c).boxPub).toHaveLength(0);
+    expect(hostOf(c).signedOut).toBe(true);
+  });
+});
+
+describe("directoryProjects: a computer's projects from its remote_directory answer", () => {
+  it("the fields the lists show; a project without id or name is left out; not a directory: null", () => {
+    expect(directoryProjects({ projects: [
+      { id: "p1", key: "KADE", name: "Kade portal", color: "#f80", repoUrl: "https://example.com/kade.git", extra: 1 },
+      { id: "p2", name: "Notes" }, { key: "X" }, null,
+    ] })).toEqual([
+      { id: "p1", key: "KADE", name: "Kade portal", color: "#f80", repoUrl: "https://example.com/kade.git" },
+      { id: "p2", key: "", name: "Notes", color: null, repoUrl: null },
+    ]);
+    expect(directoryProjects({})).toBeNull();
+    expect(directoryProjects(null)).toBeNull();
+  });
+});
+
+describe("Client.sync: the sessions follow the same list", () => {
+  const host = (id: string, name: string, more: Partial<WebHost> = {}): WebHost => ({ hostId: id, name, boxPub: rand(32), pairedAt: 1, ...more });
+
+  it("as listed: on is Connecting… (a session starts), asleep is offline, Use from other devices off is remote_off, signed out says so", async () => {
+    const c = new Client(await browser());
+    c.sync([
+      host("pc", "Linux PC", { online: true }), host("mac", "MacBook", { online: false }), host("mini", "Mini", { online: true, remoteOn: false }),
+      host("old", "Old PC", { signedOut: true, boxPub: new Uint8Array(0) }),
+    ]);
+    expect(c.hosts().map((h) => [h.name, h.state, h.message])).toEqual([
+      ["Linux PC", "connecting", null], ["MacBook", "offline", "MacBook is offline."], ["Mini", "remote_off", "Remote use is off on Mini."],
+      ["Old PC", "signed_out", "Old PC is signed out. Sign in on that computer."],
+    ]);
+    c.close();
   });
 
-  it("no answer within the request's 2 minutes: P5, and nothing is kept", async () => {
-    const d = await phone();
-    const c = computerRow();
-    cloud((method, path) => {
-      if (method === "POST" && path === "/pairings/requests") return { status: 201, body: { id: randomUUID(), expires_at: Date.now() + 200 } };
-      if (method === "GET" && path === "/pairs") return { status: 200, body: [] };
-      return { status: 404, body: {} };
-    });
-    const e = await askComputer(d, asComputer(c), "1", new AbortController().signal, () => {}).catch((x) => x);
-    expect(e).toBeInstanceOf(NotPaired);
-    expect(e.why).toBe("expired");
-    expect(e.message).toBe("Nobody clicked Add on PC within 2 minutes. Nothing was paired.");
-    expect(saved).toEqual([]);
-  }, 20_000);
-
-  it("a computer that isn't online (409 offline): P6; one that isn't the account's (404): Pick another computer", async () => {
-    const d = await phone();
-    const c = computerRow({ online: false });
-    cloud(() => ({ status: 409, body: { error: "offline", message: "That computer isn't online." } }));
-    const asleep = await askComputer(d, asComputer(c), "1", new AbortController().signal, () => {}).catch((x) => x);
-    expect(asleep).toBeInstanceOf(NotPaired);
-    expect(asleep.why).toBe("asleep");
-    expect(asleep.message).toBe("PC is asleep, or Hersir is closed there. Wake it and open Hersir, then ask again.");
-    cloud(() => ({ status: 404, body: { error: "no_such_device", message: "That isn't one of this account's computers." } }));
-    const gone = await askComputer(d, asComputer(c), "1", new AbortController().signal, () => {}).catch((x) => x);
-    expect(gone).not.toBeInstanceOf(NotPaired);
-    expect(gone.message).toBe(notListed("PC"));
-    expect(saved).toEqual([]);
+  it("a computer listed as on is never refused as not on the account; one signed out is refused with its own sentence, never tried", async () => {
+    const c = new Client(await browser());
+    c.sync([host("pc", "Linux PC", { online: true }), host("old", "Old PC", { signedOut: true, boxPub: new Uint8Array(0) })]);
+    // nothing listed: the one refusal that names the account
+    await expect(c.call("nobody", "chat_list")).rejects.toThrow(NOT_LISTED);
+    await expect(c.call("old", "chat_list")).rejects.toThrow("Old PC is signed out. Sign in on that computer.");
+    await expect(c.connect("old")).rejects.toThrow("Old PC is signed out. Sign in on that computer.");
+    expect(c.hosts().find((h) => h.id === "old")?.state).toBe("signed_out");
+    // the computer listed as on is the client's: it is never NOT_LISTED
+    expect(c.hosts().some((h) => h.id === "pc")).toBe(true);
+    c.close();
   });
 
-  it("a computer that is online with Use from other devices off isn't asked", async () => {
-    const d = await phone();
-    const c = computerRow({ remote_on: false });
-    cloud(() => ({ status: 500, body: {} }));
-    const e = await askComputer(d, asComputer(c), "1", new AbortController().signal, () => {}).catch((x) => x);
-    expect(e).toBeInstanceOf(NotPaired);
-    expect(e.why).toBe("remote_off");
-    expect(e.message).toBe(notPairedText("remote_off", "PC"));
-    expect(calls).toEqual([]);
+  it("one added to the account shows up, one gone goes (its calls get NOT_LISTED), and a name that changed follows", async () => {
+    const c = new Client(await browser());
+    let moved = 0;
+    c.onChange(() => { moved++; });
+    const pc = host("PC", "Linux PC", { online: false });
+    c.sync([pc]);
+    expect(c.hosts().map((h) => h.id)).toEqual(["pc"]);
+    c.sync([{ ...pc, name: "linux pc" }, host("mac", "MacBook", { online: false })]);
+    expect(c.hosts().map((h) => h.name)).toEqual(["linux pc", "MacBook"]);
+    c.sync([host("mac", "MacBook", { online: false })]);
+    expect(c.hosts().map((h) => h.id)).toEqual(["mac"]);
+    await expect(c.call("pc", "chat_list")).rejects.toThrow(NOT_LISTED);
+    expect(moved).toBeGreaterThanOrEqual(3);
+    c.close();
   });
 
-  it("Cancel on P2: Cancelled, and nothing is kept", async () => {
-    const d = await phone();
-    const c = computerRow();
-    const stop = new AbortController();
-    cloud((method, path) => {
-      if (method === "POST" && path === "/pairings/requests") return { status: 201, body: { id: randomUUID(), expires_at: Date.now() + REQUEST_MS } };
-      return { status: 200, body: [] };
-    });
-    const p = askComputer(d, asComputer(c), "1", stop.signal, () => stop.abort());
-    await expect(p).rejects.toBeInstanceOf(Cancelled);
-    expect(saved).toEqual([]);
+  it("a computer that signs in again (new keys) or out starts again; signed out and back, it is tried again", async () => {
+    const c = new Client(await browser());
+    const pc = host("pc", "PC", { online: false });
+    c.sync([pc]);
+    c.sync([{ ...pc, signedOut: true, boxPub: new Uint8Array(0) }]);
+    expect(c.hosts()[0].state).toBe("signed_out");
+    c.sync([{ ...pc, boxPub: rand(32), online: false }]);
+    expect(c.hosts()[0].state).toBe("offline");
+    c.close();
+  });
+});
+
+describe("nothing of pairing is left", () => {
+  it("pair.ts asks Hersir Cloud nothing about pairings, and has no pairing request, code or numbers", () => {
+    expect(pairSource).not.toMatch(/\/pairings|pairingNumbers|askComputer|PairRequest|notListed|confirmation/);
+    expect(Object.keys(pair).sort()).toEqual([
+      "CloudError", "NO_COMPUTER", "PAIRING_GONE", "SIGNED_OUT_LINE", "accountDevices", "cloud", "computers", "directoryProjects", "hostOf",
+      "isComputer", "signedOut",
+    ]);
   });
 
-  it("a phone's clock that is off: P2 still waits the request's 2 minutes", async () => {
-    const d = await phone();
-    const c = computerRow();
-    for (const expires of [Date.now() - 60 * 60_000, Date.now() + 60 * 60_000, "soon"]) {
-      const stop = new AbortController();
-      cloud((method, path) => {
-        if (method === "POST" && path === "/pairings/requests") return { status: 201, body: { id: randomUUID(), expires_at: expires } };
-        return { status: 200, body: [] };
-      });
-      let at = 0;
-      const before = Date.now();
-      await askComputer(d, asComputer(c), "1", stop.signal, (a) => { at = a.expiresAt; stop.abort(); }).catch(() => {});
-      expect(at - before).toBeGreaterThanOrEqual(REQUEST_MS - 50);
-      expect(at - Date.now()).toBeLessThanOrEqual(REQUEST_MS);
-    }
+  it("main.ts takes an old /pair link out of the address without reading its part after #, and says PAIRING_GONE", () => {
+    const branch = mainSource.slice(mainSource.indexOf('} else if (path === "/pair") {'), mainSource.indexOf('} else if (path === "/callback") {'));
+    expect(branch).toContain("oldPairLink = true;");
+    expect(branch).toContain('history.replaceState(null, "", "/#/chat");');
+    expect(branch).not.toMatch(/location\.hash|URLSearchParams/);
+    expect(mainSource).toContain("useState<string | null>(oldPairLink ? PAIRING_GONE : null)");
+    expect(mainSource).not.toMatch(/from "\.\/pairing"|\/pair\/start|pairingNumbers/);
   });
 });

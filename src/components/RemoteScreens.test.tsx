@@ -734,8 +734,8 @@ describe("HT-43 · the chip \"On PC\" at the top left (HostChip)", () => {
 
 // =====================================================================================================================
 describe("sheet C · the offline page (HostOffline, C2 and C3) and the band (C4)", () => {
-  const page = async (host: Host, marked?: string, onAdd?: () => void) => {
-    await mount(<HostOffline host={host} marked={marked} onAddComputer={onAdd} />);
+  const page = async (host: Host, marked?: string) => {
+    await mount(<HostOffline host={host} marked={marked} />);
   };
 
   it("C2 · PC is offline: 3.11's text word for word, its projects as chips (the clicked one marked), Check again, Tell me when PC is back", async () => {
@@ -826,12 +826,15 @@ describe("sheet C · the offline page (HostOffline, C2 and C3) and the band (C4)
     expect(cls(byClass("host-off-head")[0].all().find((n) => n.nodeName === "svg")!)).not.toContain("needs");
   });
 
-  it("C3 · removed, in the web app (its own pairing, onAddComputer): Add a computer opens it", async () => {
+  it("C3 · HT-178, on app.hersir.dev: a computer the account lists as signed out says so, with nothing to do here and no Add a computer", async () => {
     h.answers.remoteStatus = status();
-    let opened = 0;
-    await page(pc({ state: "removed" }), undefined, () => opened++);
-    await click(button("Add a computer"));
-    expect(opened).toBe(1);
+    await page(pc({ state: "signed_out" }));
+    expect(text(container.all().find((n) => n.nodeName === "H2")!)).toBe("PC is signed out");
+    expect(text(byClass("host-off-text")[0])).toBe("Sign in to Hersir on PC with the same account. It shows up here by itself.");
+    expect(byClass("host-off-actions")[0].all().filter((n) => n.nodeName === "BUTTON")).toEqual([]);
+    expect(lucide(byClass("host-off-head")[0])).toEqual(["lucide-log-out"]);
+    expect(buttons("Add a computer")).toHaveLength(0);
+    expect(shown()).not.toMatch(/pair/i);
   });
 
   it("C3 · the plan ended: every host's page says so, with Renew on the account page", async () => {

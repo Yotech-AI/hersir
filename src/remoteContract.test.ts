@@ -52,7 +52,9 @@ const hosts = await import("./lib/hosts");
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
 
 // ---- 5.8's contract, as src-tauri/src/remote/mod.rs sends it now. HT-176: pairing is gone (RemoteStatus has no pairing
-// and no request, and there is no Pairing), and a device has online: in Hersir Cloud's presence now, as GET /devices says ----
+// and no request, and there is no Pairing), and a device has online: in Hersir Cloud's presence now, as GET /devices says.
+// HT-178: HostState's signed_out, a computer app.hersir.dev's account list has as signed out or removed (the desktop's
+// hosts never have it: Rust doesn't send it) ----
 const CONTRACT = `
 type RemoteScope = "full" | "board";
 type RemoteDevice = { id: string; name: string; kind: "desktop" | "web"; scope: RemoteScope;
@@ -61,7 +63,7 @@ type RemoteStatus = { on: boolean; keepAwake: boolean; signedIn: boolean; plan: 
   devices: RemoteDevice[];                       // the account's other devices, not removed
   problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string } };
 type RemoteAction = { at: number; cmd: string; target: string | null };
-type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed";
+type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed" | "signed_out";
 type Host = { id: string; name: string; state: HostState; offlineSince: number | null; inbox: number;
   projects: { id: string; key: string; name: string; color: string | null; repoUrl: string | null }[];
   message: string | null };

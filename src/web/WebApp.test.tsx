@@ -270,10 +270,19 @@ describe("under 600px the phone's frame holds GA-397's chip, S8, P12 and P13 (GA
     expect(html).not.toContain("data-phone-chat");
   });
 
-  it("a computer that removed this phone: its page in the island with Add a computer", () => {
+  it("a computer that removed this phone: its page in the island with Check again, no Add a computer (HT-178: nothing pairs)", () => {
     const html = phoneAt("#/chat", { id: "h1", name: "PC", state: "removed", message: "This device was removed from PC." });
     expect(html).toContain(">This device was removed from PC</h2>");
-    expect(html).toContain("Add a computer");
+    expect(html).toContain("Check again");
+    expect(html).not.toContain("Add a computer");
+    expect(html).not.toContain("data-phone-chat");
+  });
+
+  it("HT-178: a computer the account lists as signed out: its page says so, with nothing to press; no chat and no error", () => {
+    const html = phoneAt("#/chat", { id: "h1", name: "PC", state: "signed_out", message: "PC is signed out. Sign in on that computer." });
+    expect(html).toContain(">PC is signed out</h2>");
+    expect(html).toContain("Sign in to Hersir on PC with the same account. It shows up here by itself.");
+    expect(html).not.toMatch(/Check again|Add a computer|isn&#x27;t signed in to your/);
     expect(html).not.toContain("data-phone-chat");
   });
 
