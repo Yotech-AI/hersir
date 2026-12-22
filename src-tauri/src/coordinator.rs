@@ -257,7 +257,14 @@ pub async fn send_yours_with(st: &AppState, project_id: &str, text: &str, files:
 /// meta (`runs_on::PICKS`): the Coordinator's turn on it makes such a project's cards with that pick.
 pub async fn send_yours_picked(st: &AppState, project_id: &str, text: &str, files: Vec<String>, picks: Vec<gizai_core::runs_on::Pick>)
     -> Result<String, String> {
+    send_yours_from(st, project_id, text, files, picks, None).await
+}
+
+/// HT-177: `send_yours_picked` for a message written on another device of your account (`from`, as the host's `dispatch`
+/// heard it), which its meta keeps (`chat::with_device`), so the Coordinator's conversation shows that device's label over it.
+pub async fn send_yours_from(st: &AppState, project_id: &str, text: &str, files: Vec<String>, picks: Vec<gizai_core::runs_on::Pick>,
+                             from: Option<gizai_core::chat::SentFrom>) -> Result<String, String> {
     let picks = gizai_core::runs_on::check_picks(&st.db, picks).map_err(|e| e.to_string())?;
-    let meta = gizai_core::runs_on::with_picks(None, &picks);
+    let meta = gizai_core::chat::with_device(gizai_core::runs_on::with_picks(None, &picks), from.as_ref());
     Ok(send_with_files(st, project_id, text, &st.you_id, meta.as_ref(), files).await?.thread_id)
 }

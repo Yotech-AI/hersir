@@ -2,8 +2,8 @@
 // fake Hersir Cloud. web_host's control port plays the sharing computer: `POST /teams/share` shares a project (To do, In
 // progress, Review, Done; KEY-1 "Sign-in page" in To do with a comment, KEY-2 "Board on the web" in In progress with
 // Frontend at work, KEY-3 "Release notes" in Done), `/teams/change` sends a change as its outbox would (Hersir Cloud rings
-// `ws.changed`), `/teams/forget` makes the fake forget the feed (`410 too_old`) and `/teams/ring?on=false` silences
-// `ws.changed`. The web app is the fixture's, built with VITE_HERSIR_TEAMS=1 (playwright.config.ts).
+// `ws.changed`), `/teams/forget` makes the fake forget the feed (`410 too_old`), `/teams/ring?on=false` silences
+// `ws.changed`, and `/teams/sharers/forget` takes the sharing computer off the account after each test. The web app is the fixture's, built with VITE_HERSIR_TEAMS=1 (playwright.config.ts).
 //
 // - a change on the sharing computer shows on the board within two seconds;
 // - HT-142: a viewer sees nothing that writes, on the board or a card's page, and the viewer's line under the board; a
@@ -56,6 +56,8 @@ const change = (request: APIRequestContext, ws: string, row: string, cols: Recor
 
 test.afterEach(async ({ request }) => {
   await control(request, "POST", "/teams/ring?on=true");
+  // HT-178: the sharing computer is a computer of the fixture's account, which the web app shows: it leaves after each test
+  await control(request, "POST", "/teams/sharers/forget");
   if (made.size === 0) return;
   const { code } = await control<{ code: string }>(request, "GET", "/signin");
   const f = JSON.parse(readFileSync(FIXTURE_FILE, "utf8")) as { token: string; server: string };

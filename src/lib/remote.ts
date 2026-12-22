@@ -46,6 +46,7 @@ export function hostWord(h: Pick<Host, "name" | "state" | "offlineSince">, now: 
     case "remote_off": return "remote use is off";
     case "old_version": return `update Hersir on ${h.name}`;
     case "removed": return "removed this device";
+    case "signed_out": return "signed out";
   }
 }
 
@@ -90,6 +91,8 @@ export function pageOf(h: Host, now: number): { title: string; text: string } {
       text: `Turn it on in Hersir on ${h.name}: Settings → Hersir Cloud → Use from other devices` };
     case "old_version": return { title: `${h.name} runs an older Hersir`, text: `Update Hersir on ${h.name} to use it from here` };
     case "removed": return { title: `This device was removed from ${h.name}`, text: `Sign in to Hersir Cloud here again to use ${h.name}: Settings → Hersir Cloud` };
+    // HT-178: on app.hersir.dev, a computer the account lists as signed out or removed
+    case "signed_out": return { title: `${h.name} is signed out`, text: `Sign in to Hersir on ${h.name} with the same account. It shows up here by itself.` };
     default: return { title: `${h.name} is offline`, text: h.message?.trim() || offlineText(h, now) };
   }
 }
@@ -108,6 +111,45 @@ export const offlineRefusal = (name: string) => `${name} is offline.`;
 export const editorElsewhere = (name: string) => `The Editor works on ${name} itself.`;
 export const terminalElsewhere = (name: string) => `The terminal works on ${name} itself.`;
 export const changeOn = (name: string) => `Change this on ${name}`;
+
+// ---- HT-177: which computer a thing is on ----
+// One small label with the computer's name as Hersir Cloud lists it ("linux pc"), only on things from another computer (or
+// the phone): this computer's own have none (ComputerLabel.tsx).
+
+/** At the top of a project that runs on another computer: "Runs on linux pc". */
+export const runsOnText = (name: string) => `Runs on ${name}`;
+
+/** At the top of a project whose computer is offline: "linux pc is offline · last seen 09:12" ("yesterday 18:40", "Tue 18
+ *  Nov, 09:12"); "linux pc is offline" while it isn't known when it was last seen. */
+export function offlineTop(h: Pick<Host, "name" | "offlineSince">, now: number): string {
+  return h.offlineSince != null ? `${h.name} is offline · last seen ${since(h.offlineSince, now)}` : `${h.name} is offline`;
+}
+
+/** At the top of a project on another computer: offline, it says so with when it was last seen (`offlineTop`); else "Runs on
+ *  linux pc". */
+export const projectTop = (h: Pick<Host, "name" | "state" | "offlineSince">, now: number): string =>
+  h.state === "offline" ? offlineTop(h, now) : runsOnText(h.name);
+
+/** The tooltip of a project of another computer in the rail: "HT: runs on linux pc", "HT: linux pc is offline". */
+export const railTip = (project: string, h: Pick<Host, "name" | "state">): string =>
+  `${project}: ${h.state === "offline" ? `${h.name} is offline` : `runs on ${h.name}`}`;
+
+/** The device of your account a message of yours was written on, when it isn't this one (HT-177): the one its meta names
+ *  (`device`, which the host's dispatch keeps for a message from another device), else, on another computer's workspace, that
+ *  computer itself (a message typed there). `own`: this computer, or on app.hersir.dev this browser (HT-179, lib/webApp's
+ *  `webDevice`). Null on this device's own messages, and without hosts (no label). */
+export function messageDevice(meta: { device?: { id?: string; name?: string } | null } | null | undefined,
+                              own: Pick<Host, "id"> | null, shown: Pick<Host, "id" | "name" | "state"> | null): { id: string; name: string } | null {
+  if (!own) return null;
+  const d = meta?.device;
+  const from = d && typeof d.id === "string" && d.id
+    ? { id: d.id, name: typeof d.name === "string" && d.name.trim() ? d.name.trim() : d.id }
+    : shown && shown.state !== "this" ? { id: shown.id, name: shown.name } : null;
+  return from && from.id.toLowerCase() !== own.id.toLowerCase() ? from : null;
+}
+
+/** The tooltip of a message's label: "Sent from linux pc". */
+export const sentFromTip = (name: string) => `Sent from ${name}`;
 
 // ---- Use from other devices, on a host (sheet B) ----
 
@@ -169,9 +211,6 @@ export function actionWords(a: Pick<RemoteAction, "cmd">): string | null {
 }
 
 // ---- On a device (sheet C) ----
-
-/** The web app's pairing, on a host that removed it (HostOffline's `onAddComputer`); the desktop has none (HT-176). */
-export const ADD_COMPUTER = "Add a computer";
 
 /** The repository note (A1, 3.11): one line per host, then what adding it here means. */
 export function repoNote(list: RepoElsewhere[], now: number): { lines: string[]; after: string } {

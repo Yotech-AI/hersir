@@ -52,7 +52,9 @@ const hosts = await import("./lib/hosts");
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
 
 // ---- 5.8's contract, as src-tauri/src/remote/mod.rs sends it now. HT-176: pairing is gone (RemoteStatus has no pairing
-// and no request, and there is no Pairing), and a device has online: in Hersir Cloud's presence now, as GET /devices says ----
+// and no request, and there is no Pairing), and a device has online: in Hersir Cloud's presence now, as GET /devices says.
+// HT-178: HostState's signed_out, a computer app.hersir.dev's account list has as signed out or removed (the desktop's
+// hosts never have it: Rust doesn't send it) ----
 const CONTRACT = `
 type RemoteScope = "full" | "board";
 type RemoteDevice = { id: string; name: string; kind: "desktop" | "web"; scope: RemoteScope;
@@ -61,7 +63,7 @@ type RemoteStatus = { on: boolean; keepAwake: boolean; signedIn: boolean; plan: 
   devices: RemoteDevice[];                       // the account's other devices, not removed
   problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string } };
 type RemoteAction = { at: number; cmd: string; target: string | null };
-type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed";
+type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed" | "signed_out";
 type Host = { id: string; name: string; state: HostState; offlineSince: number | null; inbox: number;
   projects: { id: string; key: string; name: string; color: string | null; repoUrl: string | null }[];
   message: string | null };
@@ -467,6 +469,20 @@ describe("the window's workspace (lib/hosts.ts)", () => {
     h.invoked.length = 0;
     await api.listTasks({} as never);
     expect(sent()).toEqual(["list_tasks"]);
+  });
+
+  it("HT-178: PC signed out on the account while its page is open: no band (it doesn't come back by itself), its own page", async () => {
+    await start([mac(), pc(), laptop()]);
+    await hosts.select("pc");
+    await hostsChanged([mac(), pc({ state: "signed_out", message: "PC is signed out. Sign in on that computer." }), laptop()]);
+    expect(ws().went).toBeNull();
+    // its session ended first (offline), then the account's list said signed out: the band goes
+    await hostsChanged([mac(), pc(), laptop()]);
+    await hostsChanged([mac(), pc({ state: "offline", offlineSince: NOW }), laptop()]);
+    expect(ws().went).toEqual({ hostId: "pc", at: NOW });
+    await hostsChanged([mac(), pc({ state: "signed_out", message: "PC is signed out. Sign in on that computer." }), laptop()]);
+    expect(ws().went).toBeNull();
+    await expect(api.listTasks({} as never)).rejects.toBe("PC is signed out. Sign in on that computer.");
   });
 
   it("another host going offline doesn't put a band over this computer's page", async () => {

@@ -145,8 +145,10 @@ async function whatTheCloudGot(request: APIRequestContext) {
     sealed: blobs.map((b) => (b.sealed ? Buffer.from(b.sealed, "base64") : Buffer.alloc(0))) };
 }
 
-/** None of `secrets` is in what the cloud got: as it is, and inflated (a frame that is only deflated would still read). */
+/** None of `secrets` is in what the cloud got: as it is, and inflated (a frame that is only deflated would still read).
+ *  What it finds is collected and checked once: an expect per frame gets slow once the fake has a run's worth. */
 function nothingReadable(got: Awaited<ReturnType<typeof whatTheCloudGot>>, secrets: Buffer[]) {
+  for (const s of secrets) expect(s.length, "a secret long enough not to match by chance").toBeGreaterThanOrEqual(8);
   const all = [got.received, ...got.frames, ...got.sealed];
   const tryInflate = (b: Buffer) => {
     const out: Buffer[] = [];
@@ -157,20 +159,23 @@ function nothingReadable(got: Awaited<ReturnType<typeof whatTheCloudGot>>, secre
     }
     return out;
   };
+  const inflated = all.flatMap(tryInflate);
+  const relayed = got.relayed.map((r) => JSON.stringify(r.data));
+  const received = got.received.toString("latin1");
+  const found: string[] = [];
   for (const s of secrets) {
-    expect(s.length, "a secret long enough not to match by chance").toBeGreaterThanOrEqual(8);
-    for (const b of all) {
-      expect(b.indexOf(s), `"${s.subarray(0, 40).toString("latin1")}" reached the cloud readable`).toBe(-1);
-      for (const x of tryInflate(b)) expect(x.indexOf(s), `"${s.subarray(0, 40).toString("latin1")}" reached the cloud deflated`).toBe(-1);
-    }
+    const name = `"${s.subarray(0, 40).toString("latin1")}"`;
+    if (all.some((b) => b.indexOf(s) !== -1)) found.push(`${name} reached the cloud readable`);
+    if (inflated.some((x) => x.indexOf(s) !== -1)) found.push(`${name} reached the cloud deflated`);
     // nor as base64 in the relay's JSON (any of its three alignments)
     for (let k = 0; k < 3; k++) {
       const b64 = s.subarray(k).toString("base64").slice(4, -4);
       if (b64.length < 16) continue;
-      for (const r of got.relayed) expect(JSON.stringify(r.data).includes(b64), "a secret reached the relay as base64").toBe(false);
-      expect(got.received.toString("latin1").includes(b64), "a secret reached the cloud as base64").toBe(false);
+      if (relayed.some((j) => j.includes(b64))) found.push(`${name} reached the relay as base64`);
+      if (received.includes(b64)) found.push(`${name} reached the cloud as base64`);
     }
   }
+  expect(found, "nothing readable reached the cloud").toEqual([]);
 }
 
 test("the Chief's chat opens on the computer and a message gets the Chief's answer", async ({ page, request }) => {
@@ -197,7 +202,7 @@ test("the Chief's chat opens on the computer and a message gets the Chief's answ
   const mine = got.relayed.filter((r) => r.channel === channel);
   expect(mine.length).toBeGreaterThan(0);
   expect(new Set(mine.map((r) => r.from))).toEqual(new Set([ready.hostId, ready.deviceId]));
-  for (const f of got.frames) expect(f.length).toBeLessThanOrEqual(FRAME);
+  expect(got.frames.filter((f) => f.length > FRAME).map((f) => f.length), "every frame within 49,152 bytes").toEqual([]);
   // the search sees what the cloud got: the channel's name is in clear in /broadcasting/auth, as it should be
   expect(got.received.indexOf(Buffer.from(channel)), "what the cloud got is searched").toBeGreaterThan(-1);
   nothingReadable(got, [Buffer.from(text), Buffer.from(ANSWER), Buffer.from("send_chat"), Buffer.from("Kade portal")]);
@@ -256,7 +261,7 @@ test("a long message goes over the relay in parts of at most 49,152 bytes, and n
     expect(r.data.p).toBeGreaterThanOrEqual(0);
     expect(r.data.p).toBeLessThan(r.data.of!);
   }
-  for (const f of got.frames) expect(f.length).toBeLessThanOrEqual(FRAME);
+  expect(got.frames.filter((f) => f.length > FRAME).map((f) => f.length), "every frame within 49,152 bytes").toEqual([]);
   nothingReadable(got, [Buffer.from(text.slice(0, 64)), Buffer.from(text.slice(40_000, 40_064)), Buffer.from(text.slice(-64))]);
 });
 

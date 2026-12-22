@@ -15,6 +15,8 @@
 // HT-151: on a phone the cards an answer links are blocks under it (phone/PhoneBlocks.tsx, design/pwa-2 C4), each opening
 // the card's page, with its pull request's block after it, in the place of the pull request rows and the row of buttons
 // (which open beside the chat, which a phone hasn't got). Copy and the time stay.
+// HT-177: a message of yours written on another computer or the phone has that device's small label over it ("linux pc").
+// HT-179: on app.hersir.dev too, where "another" is any device but this browser.
 import { createContext, memo, useContext, useMemo, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Bot, Check, ChevronRight, CircleAlert, CircleStop, Clock, Copy, Eye, GitMerge, Globe, Info, MessageCircle, Pencil, Reply, Search, SquarePen, Terminal, Wrench } from "lucide-react";
@@ -40,6 +42,10 @@ import { ProjectMark } from "../ProjectMark";
 import { useProjectByKey } from "./useChatProject";
 import { usePhoneLayout } from "../phone/usePhone";
 import { PhoneAnswerCards } from "../phone/PhoneBlocks";
+import { useWorkspace } from "../../lib/hosts";
+import { messageDevice, sentFromTip } from "../../lib/remote";
+import { webDevice } from "../../lib/webApp";
+import { ComputerLabel } from "../ComputerLabel";
 
 /** The files added to a message you sent (or queued): each opens with the system's app. */
 export function MessageFiles({ files }: { files?: FileRow[] | null }) {
@@ -63,13 +69,18 @@ export function MessageFiles({ files }: { files?: FileRow[] | null }) {
 }
 
 /** Your message: its text with item chips, and its files. GA-351: one that came from Claude Desktop (its ask_chief, `meta`) has a
- *  small line over it that says so, sent or queued. */
+ *  small line over it that says so, sent or queued. HT-177: one written on another computer or the phone has that device's
+ *  label over it (ComputerLabel, lib/remote's messageDevice); this computer's own have none. HT-179: on app.hersir.dev, whose
+ *  hosts are only other computers, this browser's own have none (webDevice). */
 export function UserBubble({ text, files, meta }: { text: string; files?: FileRow[] | null; meta?: ChatNoteMeta | null }) {
   // Jeffrey's Edit: an edited message's first line, for the Chief, shows as a small "Edited"
   const edited = editedOf(text);
   const own = edited?.text ?? text;
+  const ws = useWorkspace();
+  const device = messageDevice(meta, ws.own ?? webDevice(), ws.shown);
   return (
     <>
+      {device && <div className="msg-device"><ComputerLabel name={device.name} title={sentFromTip(device.name)} /></div>}
       {fromClaudeDesktop(meta) && <div className="msg-from">{FROM_CLAUDE_DESKTOP}</div>}
       {edited && <div className="msg-from" title={`In place of: ${edited.was}`}>Edited</div>}
       {own.trim() && <div className="bubble"><LinkedText text={own} /></div>}

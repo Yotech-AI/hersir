@@ -20,6 +20,7 @@ them as they are now.
 | The connection to Reverb (the doorbell) | `src-tauri/src/remote/doorbell.rs` |
 | The account's devices: `remote_devices` and `remote_hosts` from `GET /devices`, Remove from account (HT-176) | `src-tauri/src/remote/account.rs` |
 | Settings → Use from other devices: the switch and the account's devices | `src/components/RemoteSettings.tsx` |
+| The PWA as a device: the account's computers, the switcher, every computer's projects (HT-178) | `src/web/pair.ts`, `src/web/main.ts`, `src/web/client.ts`, `src/web/Projects.tsx` |
 | The sessions, calls and what ends them | `src-tauri/src/remote/noise.rs` |
 | What a host runs for a device: the allowlist, the two forms' fields, `remote_log` | `src-tauri/src/remote/dispatch.rs` |
 | The host's events in the session: `watch`, the 250 ms batches | `src-tauri/src/remote/events.rs` |
@@ -233,6 +234,48 @@ turn's messages. A device emits them to its window under
 their own names (`Note::Forwarded`) only while the window shows that host, and meanwhile keeps its own eight events out of
 the window. Another computer's events never go on to this computer's own devices.
 
+## The PWA as a device (HT-178)
+
+On app.hersir.dev, **signed in means connected**, in a phone's Home Screen app and in a computer's browser alike. The
+PWA does what a desktop does as a device (*The account's devices*), from `GET /devices` (`src/web/pair.ts`
+`computers`, `src/web/main.ts`):
+
+- **The account's computers** are every device of kind `desktop` that isn't this browser. Each comes with the keys it
+  registered at sign-in, and a session starts with each one that is online with Use from other devices on, with those
+  keys. Nothing is picked or paired: there are no P1 to P6 screens, no request for a computer to answer, no two
+  numbers and no QR link. The switcher (*Switch computer*, from the chip or the computer's name over the chat) and the
+  sessions read the same list, so a computer the switcher lists as on is never refused as not signed in. The
+  switcher only chooses which computer's chat you see.
+- **When it is read**: at each start, on `device.added`, `device.removed` and the account's other `device.` events
+  (`device.online`, `device.offline`), at each new connection to Reverb, every 5 minutes, when the app shows again,
+  when the switcher opens and on *Check again*; with no computer yet, also every 15 seconds. A computer that is new
+  in the list gets a session, one that left loses it (and the chat moves to another one), and one whose keys changed
+  (it signed in again) starts a new one.
+- **Kept on the device** (IndexedDB `hosts`): the list as last read, with each computer's projects as it last told them
+  (`remote_directory`, read when its session comes up and when its `rows-changed` names `projects`). A reload, a tab
+  opened again, a browser started again or a phone back from sleep shows them and connects at once, before the list
+  is read again. Only Sign out, or this browser removed from the account (401 `removed`), forgets them. Signed in,
+  the PWA asks the browser to keep its storage (`navigator.storage.persist()`). It opens on the computer in the
+  address (`?hersir.host=`), else the one picked last in this browser (localStorage `hersir-last-computer`, unless it
+  is signed out now), else the first in the list, and writes that one in the address.
+- **States in the switcher**: On; Asleep since when Hersir Cloud last saw it (or since this page lost it, for one it
+  was connected to), asked again every 30 seconds while its chat shows and on `device.online`; Remote use off; and
+  for a computer the account lists as removed (`revoked_at`) or without keys, "Signed out. Sign in on that computer.",
+  which is never tried. Its page says "PC is signed out" and "Sign in to Hersir on PC with the same account. It shows
+  up here by itself.", with no button; one signed out while its chat shows gets that page, never the band (P13).
+- **Projects of every computer together**: the side menu (☰) has Projects, each computer's projects in the switcher's
+  order, each with a small label with its computer's name: the desktop's own label (*Which computer*), plain small grey
+  text, cut with … when the name is long. The projects of a computer that can't be reached now sit
+  under one line, "PC is offline · last seen 14:05" (or why else). A project opens its read-only board on a phone, on
+  its own computer, and that computer's chat at 600 px and wider.
+- **Chat messages from another device** (HT-179) have that device's label over them, by the desktop's rule
+  (*Which computer*): another phone or browser by its name, and a message typed on the computer itself by the name of
+  the computer whose chat you see. A message sent from this browser has none.
+- **No computer on the account**: one sentence, "Sign in to Hersir on your computer with the same account. It shows up
+  here by itself.", and no button; the computer shows up there by itself once it signs in.
+- **An old pairing link** (`/pair#…`): its part after `#` leaves the address before anything else and is never read;
+  the app opens and says "Pairing isn't needed any more. You're connected once you're signed in."
+
 ## The desktop as a device
 
 The app's `invoke_handler` is `forward::handler` around `generate_handler!`'s: while the window shows another host
@@ -266,6 +309,36 @@ person. `App.tsx` reads it each time the workspace changes (once `host_select` a
 gives it to the sidebar, the chat (and its Waiting for you), a card, Memory, the Editor and the Terminal; on this
 computer's workspace it is this computer's own again. So the PC's workspace on the MacBook shows the PC's cards in
 Review and Deploy that wait for you on the PC, and counts them.
+
+### Which computer (HT-177)
+
+One small label with a computer's name as Hersir Cloud lists it ("linux pc"), in the look of Teams' claim label (Meta xs
+in text-3, no box: `ComputerLabel.tsx`), says which computer a thing is on. Only things from another computer have one;
+this computer's own have none.
+
+- **The rail** lists every computer's projects under Projects, this computer's first, then the others in the hosts'
+  order: the computer the window shows with its own rows, every other one from its directory, with its label. A click
+  opens the project on its computer at once (`lib/hosts.ts` `openOn`: `host_select`, then the route), with no Switch
+  computer step first; a computer that can't be used keeps its projects there, grayed with the offline icon, and opens
+  its offline page. Settings → Hersir Cloud → Computers stays, with each computer's state.
+- **The board**: on another computer's workspace each card has that computer's label (the Tasks page's board, last in its
+  quiet line; the chat's Board tab, before the assignee).
+- **The top of a project** on another computer says "Runs on linux pc" after its name; while that computer is offline, its
+  offline page's top bar is the project's, with "linux pc is offline · last seen 09:12".
+- **The chat**: the host keeps the device a message came from. `dispatch` sets `send_chat`'s and `message_coordinator`'s
+  `fromDevice` to the calling device's id and name, whatever the device sent, and the message's meta keeps it as
+  `device: { id, name }` (`gizai_core::chat::with_device`), sent or queued; the window never sends it, so a message typed
+  on the host has none. The Chief's and a Coordinator's chat show the label over a message of yours whose device isn't
+  this computer: its `device`, or, on another computer's workspace, that computer for a message typed there
+  (`lib/remote.ts` `messageDevice`). No new column: the meta holds it.
+- **On app.hersir.dev** (HT-179) the chat has the same labels, sent or queued, in any chat it shows. There every computer
+  is another one, so "this device" is the browser: `main.ts` gives its own device id (`client.ts` `deviceId`) to
+  `lib/webApp.ts` (`setWebDevice`), and `messageDevice` compares with that, ignoring upper and lower case. The browser
+  isn't added to the hosts, so *Switch computer*, Projects and the computer the app opens on don't list it. A message on
+  its way (*Sending…*) has no label, and none once it is sent: the host's copy names this browser. The side menu's
+  Projects use the same label, at the web app's smallest text size (13 px); there every project has one.
+- **A message without a device** counts as typed on the computer whose chat it is in. That includes one sent from another
+  device before that computer had HT-177: nothing says where it came from.
 
 ### A long chat
 
@@ -493,8 +566,8 @@ one button, the way it started, and never A1 again. Nothing depends on cookies: 
 sends the token, without credentials.
 
 **One authorize request** (HT-173): `authorizeUrl` in `src/web/signin.ts` builds the only `/oauth/authorize` address
-the PWA sends: A1's two ways, A5, A6, a pairing link or an invite opened before signing in (they wait in this tab's
-sessionStorage, not in the address) and each button after a refusal all start there, always with `code_challenge` and
+the PWA sends: A1's two ways, A5, A6, an invite opened before signing in (it waits in this tab's sessionStorage, not in
+the address) and each button after a refusal all start there, always with `code_challenge` and
 `code_challenge_method=S256`. There is no `plain`. A browser without `crypto.subtle` (a page that isn't a secure
 context, or an old WebKit) can't make the challenge, nor the device's X25519 and Ed25519 keys, so the tab stays and
 says "This browser can't sign in to Hersir safely. Open app.hersir.dev in Safari." A return to `/callback` that no

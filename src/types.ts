@@ -828,7 +828,8 @@ export type RemoteStatus = { on: boolean; keepAwake: boolean; signedIn: boolean;
   devices: RemoteDevice[];                       // the account's other devices, not removed
   problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string } };
 export type RemoteAction = { at: number; cmd: string; target: string | null };
-export type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed";
+// HT-178: `signed_out`, on app.hersir.dev only: a computer the account lists as signed out or removed
+export type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed" | "signed_out";
 export type HostProject = { id: string; key: string; name: string; color: string | null; repoUrl: string | null };
 // `inbox`: how many things wait for you on that computer (HT-13: its waiting(); the field keeps its old name, which other
 // computers send)
@@ -1018,7 +1019,10 @@ export type ChatNoteMeta = { kind?: "switch" | "limit" | "pending" | string; cli
   since?: number; projects?: unknown[]; more?: string[];
   /** HT-83: a pull request the PR check found merged (kind "merged"): the card's id and identifier, the pull request's
    *  number, link and provider, and who merged it in Hersir (null: outside Hersir). */
-  card?: string; identifier?: string; number?: number; url?: string; provider?: string; by?: string | null };
+  card?: string; identifier?: string; number?: number; url?: string; provider?: string; by?: string | null;
+  /** HT-177: a message of yours written on another device of your account: that device, its id and its name as Hersir Cloud
+   *  lists it ("linux pc"), as the host's dispatch heard it. Left out for one written on the host itself. */
+  device?: { id: string; name: string } | null };
 /** HT-61: what an answer of the Chief or a Coordinator does now, as its working line says it: starting Claude Code (until its
  *  init line), thinking, writing, running a tool (until its result), compacting the conversation, waiting for your OK on a
  *  question whether a tool may run, or trying a call again that the API refused. */

@@ -70,6 +70,7 @@ mod ht135_sharing_schema_test;
 mod ht136_cloud_share_test;
 mod ht142_card_conflict_test;
 mod ht155_site_test;
+mod ht177_sent_from_test;
 mod housekeeping_test;
 mod indexes_test;
 mod lasting_tokens_test;

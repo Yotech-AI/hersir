@@ -15,6 +15,7 @@ import type { Host } from "../types";
 import { isReachable, offlineRefusal } from "./remote";
 import { newSession } from "./session";
 import { forgetKept } from "./share";
+import { go, type Route } from "../router";
 
 export const HOST_PARAM = "hersir.host";
 
@@ -57,6 +58,7 @@ function set(next: Partial<State>) {
 function refusalOf(h: Host): string {
   switch (h.state) {
     case "removed": return `This device was removed from ${h.name}.`;
+    case "signed_out": return `${h.name} is signed out. Sign in on that computer.`;
     case "remote_off": return `Remote use is off on ${h.name}.`;
     case "old_version": return `Update Hersir on ${h.name} to do this from here.`;
     default: return offlineRefusal(h.name);
@@ -100,6 +102,8 @@ function take(list: Host[]) {
     const was = isReachable(before.state), is = isReachable(after.state);
     if (was && !is && !state.switching) next.went = { hostId: after.id, at: after.offlineSince ?? Date.now() };
     if (!was && is) { next.went = null; next.epoch = state.epoch + 1; }
+    // HT-178 (app.hersir.dev): signed out on the account, it doesn't come back by itself: its own page, never the band
+    if (after.state === "signed_out") next.went = null;
   }
   // the shown host is gone from the list (removed from the account): back to this computer
   if (state.selected && !after && list.length > 0) {
@@ -152,6 +156,16 @@ export async function select(hostId: string): Promise<void> {
     set({ selected: prev, switching: false, error: String(e) });
     writeUrl(prev && own?.id !== prev ? prev : null);
   }
+}
+
+/** HT-177: opens `to` on the computer `hostId` (the rail's projects of every computer): at once when the window shows that
+ *  computer, else the window moves there (`select`, whose switch starts in this same call, so no page of the computer it
+ *  leaves reads the new route) and the route follows. No Switch computer step first. */
+export function openOn(hostId: string, to: Route) {
+  const shown = shownHost(state) ?? thisOf(state.hosts);
+  if (!shown || shown.id === hostId) { go(to); return; }
+  void select(hostId);
+  go(to);
 }
 
 /** Leaves the band: the next page of a host that went offline is its offline page. */

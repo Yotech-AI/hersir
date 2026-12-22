@@ -11,7 +11,7 @@
 //
 // The account page isn't part of Teams: it shows without the switch.
 import { useState, type ReactNode } from "react";
-import { CreditCard, ExternalLink, Laptop, Monitor, MonitorSmartphone, Plus, Settings, Smartphone, User } from "lucide-react";
+import { CreditCard, ExternalLink, Laptop, Monitor, MonitorSmartphone, Settings, Smartphone, User } from "lucide-react";
 import { Icon } from "../Icon";
 import { BottomSheet } from "../../components/phone/PhoneShell";
 import { TEAMS_ON } from "../../lib/teams";
@@ -71,10 +71,8 @@ export type AccountModel = {
   d: WebDevice;
   /** Whether the page is drawn at a phone's width: "this phone", and Upgrade as a sheet. */
   phone: boolean;
-  /** The paired computers' names. */
+  /** The account's computers' names. */
   hosts: string[];
-  /** Add a computer (P1). */
-  pair: () => void;
 };
 
 export function AccountPage({ tab, model, back }: { tab: AccountTab; model: AccountModel; back: string | null }) {
@@ -123,7 +121,7 @@ function AccountTabPage({ model }: { model: AccountModel }) {
     return out;
   }, [owned.map((w) => w.id).join(",")]);
   const [leaving, setLeaving] = useState<{ w: Workspace; only: boolean } | null>(null);
-  const deleteSub = `Deletes your account, your backups and every pairing.${alone.data && alone.data.length
+  const deleteSub = `Deletes your account and your backups, and signs out all your devices.${alone.data && alone.data.length
     ? ` ${andList(alone.data)} ${alone.data.length === 1 ? "goes" : "go"} too: you're ${alone.data.length === 1 ? "its" : "their"} only owner.` : ""}`;
   return (
     <>
@@ -182,7 +180,7 @@ function lastSeen(x: AccountDevice): string {
 }
 
 function DevicesTab({ model }: { model: AccountModel }) {
-  const { d, phone, hosts, pair } = model;
+  const { d, phone } = model;
   const all = useLoad(() => accountDevices(d), []);
   const [name, setName] = useState<string | null>(null);
   const [shown, setShown] = useState(d.name ?? "");
@@ -213,8 +211,7 @@ function DevicesTab({ model }: { model: AccountModel }) {
         <div className="tm-rows">
           {name === null ? (
             <div className="tm-row"><Icon icon={Smartphone} size={20} />
-              <span className="tm-row-text"><span className="tm-row-title">{shown || me}</span>
-                {hosts.length > 0 && <span className="tm-row-sub">Paired with {andList(hosts)}</span>}</span>
+              <span className="tm-row-text"><span className="tm-row-title">{shown || me}</span></span>
               <button type="button" className="link tm-accent" onClick={() => setName(shown)}>Rename</button></div>
           ) : (
             <form className="tm-row" onSubmit={(e) => { e.preventDefault(); save(); }}>
@@ -231,7 +228,6 @@ function DevicesTab({ model }: { model: AccountModel }) {
         {all.error && !all.data && <p className="error-line" role="alert">{all.error}</p>}
         <div className="tm-rows">
           {computers.map(row)}
-          <button type="button" className="tm-row tm-add" onClick={pair}><Icon icon={Plus} size={20} /><span>Add a computer</span></button>
         </div>
       </section>
       {others.length > 0 && (
@@ -253,7 +249,7 @@ function RemoveDeviceAsk({ x, onCancel, onRemove }: { x: AccountDevice; onCancel
   const [busy, setBusy] = useState(false);
   return (
     <Ask title={`Remove ${x.name}?`} onCancel={onCancel} danger>
-      <p>{DEVICES_FOOT} {isComputer(x) ? `To use ${x.name} here again, sign in there and pair it.` : "To use it again, sign in there."}</p>
+      <p>{DEVICES_FOOT} {isComputer(x) ? `To use ${x.name} here again, sign in there.` : "To use it again, sign in there."}</p>
       {err && <p className="error-line" role="alert">{err}</p>}
       <div className="ask-actions">
         <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>

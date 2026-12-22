@@ -88,17 +88,12 @@ a { color: var(--accent-text); }
 .web-status { display: flex; align-items: center; gap: var(--pwa-space-3); margin: 0 0 var(--pwa-space-4); padding: var(--pwa-space-3) var(--pwa-space-4);
   border-radius: var(--radius-block); background: var(--raised); color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); }
 .web-status .icon { flex: none; }
-.web-paired { display: flex; flex-direction: column; gap: var(--pwa-space-3); margin-top: var(--pwa-space-4); padding: var(--pwa-space-4);
-  border-radius: var(--radius-block); background: var(--raised); }
-.web-paired p { display: flex; align-items: center; gap: var(--pwa-space-2); margin: 0; font: var(--type-body); letter-spacing: var(--type-body-spacing); }
-.web-paired p b { font-weight: 600; }
 .web-icon-btn { display: inline-grid; flex: none; place-content: center; width: var(--tap); height: var(--tap); padding: 0; border: 0; border-radius: var(--radius-full);
   background: transparent; color: var(--text); cursor: pointer; }
 .web-icon-btn:hover { background: var(--raised); }
 
-/* HT-147: A1, A5 and A6 sit low on the screen, in reach of a thumb: the title, the text (A5: the computers that stay
-   paired), then Continue with Google and Continue with email, two 52px secondary pills 16 apart, and a line in Meta
-   text-3 under them. Google's G keeps its own colours (Google's sign-in button rules). */
+/* HT-147: A1, A5 and A6 sit low on the screen, in reach of a thumb: the title, the text, then Continue with Google and
+   Continue with email, two 52px secondary pills 16 apart, and a line in Meta text-3 under them. Google's G keeps its own colours (Google's sign-in button rules). */
 .web-low .web-island { display: flex; flex-direction: column; }
 .web-low .web-page { flex: 1 0 auto; justify-content: flex-end; width: 100%; }
 .web-low .web-page .web-text { margin-bottom: var(--pwa-space-6); }
@@ -106,39 +101,16 @@ a { color: var(--accent-text); }
 .web-google { display: block; flex: none; width: 20px; height: 20px; }
 .web-foot { margin: var(--pwa-space-4) 0 0; color: var(--text-3); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); text-align: center;
   overflow-wrap: anywhere; }
-.web-kept { margin: calc(-1 * var(--pwa-space-3)) 0 var(--pwa-space-6); padding: 0; list-style: none; }
-.web-kept li { display: flex; align-items: flex-start; gap: var(--pwa-space-3); color: var(--text); }
-.web-kept li > .icon { flex: none; margin-top: calc(var(--pwa-space-3) + 2px); color: var(--text-2); }
-.web-kept-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; padding: var(--pwa-space-3) 0; }
-.web-kept li + li .web-kept-text { border-top: 1px solid var(--line); }
-.web-kept-name { overflow: hidden; font: var(--type-body); letter-spacing: var(--type-body-spacing); text-overflow: ellipsis; white-space: nowrap; }
-.web-kept-line { color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
-
-/* HT-148: P1 to P6 fill the island; their `web-end` part (P1's line, P2's Cancel, P3's to P6's buttons) sits at the
-   bottom, in reach of a thumb. P1: a row per computer (monitor, its name, its state after a dot, a chevron), 1px apart.
-   P2: the two numbers on raised blocks, as the computer shows them, and how long it waits. P3 to P6: an icon (success
-   for P3, danger for P4), the title and the text. */
-.web-fill .web-island { display: flex; flex-direction: column; }
-.web-fill .web-page { flex: 1 0 auto; width: 100%; }
-.web-fill .web-page > .web-end { margin-top: auto; }
-.web-fill .web-page > .web-foot.web-end { padding-top: var(--pwa-space-6); }
-.web-computers { margin: 0 0 var(--pwa-space-5); padding: 0; list-style: none; }
-.web-computers li + li .web-computer { border-top: 1px solid var(--line); }
-.web-computer { display: flex; align-items: center; gap: var(--pwa-space-3); width: 100%; min-height: var(--tap); padding: 0; border: 0;
-  background: transparent; color: var(--text); text-align: left; cursor: pointer; }
-.web-computer > .icon { flex: none; color: var(--text-2); }
-.web-computer .web-computer-go { color: var(--text-3); }
-.web-computer-line { display: inline-flex; align-items: center; gap: var(--pwa-space-2); }
-.web-numbers { display: flex; justify-content: center; gap: var(--pwa-space-3); margin: var(--pwa-space-3) 0 var(--pwa-space-4); }
-.web-number { min-width: 104px; padding: var(--pwa-space-4) var(--pwa-space-5); border-radius: var(--radius-block); background: var(--raised);
-  color: var(--text); font: 600 34px/1.14 var(--font-mono); letter-spacing: 0.06em; text-align: center; }
-.web-waiting { margin: 0 0 var(--pwa-space-5); color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); text-align: center; }
+/* HT-178: no computer on the account yet: the one sentence, after a monitor. A refused sign-in (SignInFailed) says its
+   sentence after its icon. */
+.web-none { display: flex; align-items: flex-start; gap: var(--pwa-space-3); margin: var(--pwa-space-6) 0 0; color: var(--text);
+  font: var(--type-body); letter-spacing: var(--type-body-spacing); }
+.web-none .icon { flex: none; margin-top: 1px; color: var(--text-2); }
 .web-outcome { display: flex; flex-direction: column; margin: auto 0; padding: var(--pwa-space-6) 0; }
 .web-outcome .web-outcome-icon { margin-bottom: var(--pwa-space-4); color: var(--text-2); }
 .web-outcome .web-outcome-icon.success { color: var(--success); }
 .web-outcome .web-outcome-icon.danger { color: var(--danger); }
 .web-outcome .web-text { margin-bottom: var(--pwa-space-3); }
-.web-fill .web-page > .web-outcome + .web-end { margin-top: 0; }
 
 /* S8 No connection, in the page island */
 .web-center { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: var(--pwa-space-3); padding: var(--pwa-space-5) var(--pwa-side); text-align: center; }
@@ -219,8 +191,6 @@ a { color: var(--accent-text); }
 .web-nav-row:hover { background: var(--raised-2); }
 .web-on { display: flex; align-items: center; gap: var(--pwa-space-2); margin: 0; color: var(--text); font: var(--type-body); letter-spacing: var(--type-body-spacing); }
 .web-blocked { color: var(--text); }
-.web-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--pwa-space-2); }
-.web-two .web-wide { min-width: 0; padding: 0 var(--pwa-space-3); white-space: normal; text-align: center; }
 
 /* ---------- the phone's parts (app.css's .web-app.phone) in the look: the top bar's title in Label and its icons 22px in
    text; the text box raised with its hairline and radius 24 (HT-149 draws the phone's below); your messages raised
@@ -359,6 +329,16 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
 .menu-row mark { background: none; color: var(--accent-text); font-weight: 600; }
 .web-app .menu-row.menu-all { color: var(--accent-text); }
 .menu-note { margin: 0; padding: var(--pwa-space-2) var(--pwa-space-3); color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+/* HT-178: Projects, every computer's together: a row is the project (its key in mono, its name) and its computer's name as
+   a small label at the end; the projects of a computer that can't be reached now sit under one line that says so, in
+   text-2. HT-179: the label is the desktop's (.computer-label, components.css): plain text-3 with no line around it, cut
+   with … when long; --fs-xs is 13px here. */
+.menu-project { flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--pwa-space-2); width: 100%; border: 0;
+  background: transparent; text-align: left; cursor: pointer; }
+.menu-project .menu-row-title { flex: 1; }
+.menu-project.off { color: var(--text-2); }
+.menu-host-note { padding-bottom: 0; }
+.menu-project .computer-label { flex: none; }
 .menu-you { display: flex; flex: none; align-items: center; gap: var(--pwa-space-3); min-height: 64px; padding: var(--pwa-space-3); border-top: 1px solid var(--line);
   border-radius: 0; color: var(--text); text-decoration: none; }
 .menu-you:hover, .menu-you.on { background: var(--raised); }

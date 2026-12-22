@@ -28,12 +28,14 @@ import { Board } from "../Board";
 import { useChatBoardProject } from "./useChatProject";
 import { boardBatches } from "../../lib/batches";
 import { boardOwnPage, useBoardTeam } from "./BoardTab";
+import { useWorkspace } from "../../lib/hosts";
 
 export { BoardTab, boardName, boardOwnPage } from "./BoardTab";
 
 /** The shown Board tab's body. */
 export function ChatBoardBody() {
   const { cards, project, projects, pinned } = useChatBoardProject();
+  const ws = useWorkspace();
   const { teams, first, teamId } = useBoardTeam(project);
   const { data: team } = useData(() => (teamId === undefined ? Promise.resolve(null) : getTeam(teamId)), [teamId ?? "-"]);
   const { data: fetched } = useData(() => (project === undefined ? Promise.resolve(null) : listTasks(project ? { projectId: project.id } : {})), [project === undefined ? "-" : project?.id ?? ""]);
@@ -104,7 +106,7 @@ export function ChatBoardBody() {
         <a className="link t-small open-board" href="#/board" onClick={(e) => { e.preventDefault(); boardOwnPage(project); }}>Open the board<ArrowUpRight className="icon" aria-hidden /></a>
       </div>
       {ready && states.length > 0 && <Board tasks={shown} states={states} onMove={onMove} onOpen={onOpen} working={working} members={members} compact marked={marked}
-        batches={batches} />}
+        batches={batches} computer={ws.remote ? ws.shown?.name : undefined} />}
       {ready && states.length === 0 && <div className="chat-board-empty t-body faint">This board has no columns yet.</div>}
       {failed && (
         <div className="ed-bar file failed chat-board-failed" role="alert">

@@ -973,11 +973,16 @@ pub async fn search(st: State<'_, AppState>, query: String, scope: Option<String
 /// `answers_item` (HT-7): what the Chief asked there that the message answers (`waiting_items`); None: nothing it asked.
 /// HT-23: `picks`, the text box's pills changed for projects named with @: the cards the answer makes for such a project
 /// (also those its Coordinator makes from the Chief's hand-over in that turn) run on that line; none after it.
+/// HT-177: `from_device`, the device of your account the message was written on; only a host's `dispatch` sets it, from the
+/// device a call came from (the window here never sends it): the chat shows that device's label over the message.
 /// Returns the thread id.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn send_chat(st: State<'_, AppState>, thread_id: Option<String>, text: String, cli: Option<String>, files: Option<Vec<String>>,
-                       answers_item: Option<String>, picks: Option<Vec<gizai_core::runs_on::Pick>>) -> R<String> {
-    Ok(chat::send_picked(&st, thread_id, text, cli, files.unwrap_or_default(), answers_item, picks.unwrap_or_default(), None).await?.thread_id)
+                       from_device: Option<gizai_core::chat::SentFrom>, answers_item: Option<String>,
+                       picks: Option<Vec<gizai_core::runs_on::Pick>>) -> R<String> {
+    Ok(chat::send_from(&st, thread_id, text, cli, files.unwrap_or_default(), answers_item, picks.unwrap_or_default(), from_device, None)
+        .await?.thread_id)
 }
 /// HT-7: what the Chief asked you in the main chat that still waits for you, the newest first.
 #[tauri::command]
@@ -1022,11 +1027,12 @@ pub async fn coordinators(st: State<'_, AppState>) -> R<Vec<crate::coordinator::
 /// HT-48: your message in a Coordinator's conversation beside the chat: it goes to that Coordinator directly, and its answer
 /// stays in its own thread (`coordinator::send_yours`). Returns the thread's id. HT-71: `files`, as `send_chat` takes them
 /// (checked by `check_files`), go to the Coordinator with the message. HT-23: `picks`, as `send_chat` takes them: the cards its
-/// turn on this message makes for such a project run on that line.
+/// turn on this message makes for such a project run on that line. HT-177: `from_device`, as `send_chat`'s: set by a host's
+/// `dispatch` only.
 #[tauri::command]
 pub async fn message_coordinator(st: State<'_, AppState>, project_id: String, text: String, files: Option<Vec<String>>,
-                                 picks: Option<Vec<gizai_core::runs_on::Pick>>) -> R<String> {
-    crate::coordinator::send_yours_picked(&st, &project_id, &text, files.unwrap_or_default(), picks.unwrap_or_default()).await
+                                 picks: Option<Vec<gizai_core::runs_on::Pick>>, from_device: Option<gizai_core::chat::SentFrom>) -> R<String> {
+    crate::coordinator::send_yours_from(&st, &project_id, &text, files.unwrap_or_default(), picks.unwrap_or_default(), from_device).await
 }
 /// HT-26: Merge on a card in Review beside the chat: you merge its pull request on GitHub, by the rules of the Chief's
 /// merge_pull_request but its Chief may merge switch (`tools::merge_card`); a rule that fails refuses with its reason and

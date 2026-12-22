@@ -56,13 +56,14 @@ describe("messageCoordinator", () => {
 
   it("its command takes the files and sends them with the message (HT-23: send_yours_picked, with the picks)", () => {
     const fn = command("message_coordinator");
-    expect(fn).toMatch(/project_id: String, text: String, files: Option<Vec<String>>,\s+picks: Option<Vec<gizai_core::runs_on::Pick>>\) -> R<String>/);
-    expect(fn).toContain("send_yours_picked(&st, &project_id, &text, files.unwrap_or_default(), picks.unwrap_or_default())");
+    // HT-177: and the device it was written on, which only a host's dispatch sets (from_device)
+    expect(fn).toMatch(/project_id: String, text: String, files: Option<Vec<String>>,\s+picks: Option<Vec<gizai_core::runs_on::Pick>>, from_device: Option<gizai_core::chat::SentFrom>\) -> R<String>/);
+    expect(fn).toContain("send_yours_from(&st, &project_id, &text, files.unwrap_or_default(), picks.unwrap_or_default(), from_device)");
     expect(handler).toMatch(/\bcommands::message_coordinator\b/);
   });
 
   it("is a write on its project for a device, whose files are its uploads, as send_chat's", () => {
-    expect(allowed).toContain("write message_coordinator = commands::message_coordinator [st] (project_id: String, text: String, files: Option<Vec<String>>, picks: Option<Vec<gizai_core::runs_on::Pick>>) @ Project(project_id);");
+    expect(allowed).toContain("write message_coordinator = commands::message_coordinator [st] (project_id: String, text: String, files: Option<Vec<String>>, picks: Option<Vec<gizai_core::runs_on::Pick>>, from_device: Option<gizai_core::chat::SentFrom>) @ Project(project_id);");
     expect(hostOnly).not.toMatch(/"message_coordinator"/);
     expect(dispatchRs).toContain('"send_chat" | "message_coordinator" => paths_in(args, "files"),');
     expect(filesRs).toContain('"send_chat" | "message_coordinator" => Some("files"),');

@@ -1165,10 +1165,14 @@ span.mem-tag { cursor: default; }
 .host-chip .icon { flex: none; width: 14px; height: 14px; color: var(--text-2); }
 .host-chip[data-state="old_version"] .icon { color: var(--needs); }
 .side-tools .host-chip { margin-left: 4px; }
-/* A host that can't be used: its projects from its directory, grayed, each with the offline icon */
-.side.host-cut .host-off-project .dot { opacity: .45; }
-.side.host-cut .host-off-project > span:not(.meta) { color: var(--text-3); }
-.side.host-cut .host-off-project .meta .icon { width: 14px; height: 14px; color: var(--text-3); }
+/* A host that can't be used: its projects from its directory, grayed, each with the offline icon (HT-177: also another
+   computer's in this computer's rail, after its label) */
+.side.host-cut .host-off-project .dot, .side .elsewhere.host-off-project .dot { opacity: .45; }
+.side.host-cut .host-off-project > span:not(.meta), .side .elsewhere.host-off-project > span:not(.meta) { color: var(--text-3); }
+.side.host-cut .host-off-project .meta .icon, .side .elsewhere.host-off-project .meta .icon { width: 14px; height: 14px; color: var(--text-3); }
+/* HT-177: a project's name gives way to its computer's label in the rail, which keeps at most 14 characters */
+.side .nav-item .meta { flex: none; }
+.side .nav-item .meta .computer-label { max-width: 14ch; }
 /* On a host while devices use it: the sidebar's foot */
 .host-connected { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 8px 8px 0; margin: 0 -10px; padding-inline: 18px; border-top: 1px solid var(--line);
   color: var(--text-2); font-size: var(--fs-sm); }

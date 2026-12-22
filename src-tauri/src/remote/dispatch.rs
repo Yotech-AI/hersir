@@ -22,6 +22,9 @@
 //! (`SESSION`): `remote_directory` (the host's projects, research 3.11), `remote_take_upload`, `remote_file` and
 //! `remote_push_set` (GA-399: the calling device's pushes on or off) and `remote_push_kinds` (HT-154: its switches per kind
 //! of push).
+//!
+//! HT-177: a message a device sends (`send_chat`, `message_coordinator`) is kept with that device, its id and name
+//! (`sent_from`: always the caller's, as `fromDevice`), so the Chief's and a Coordinator's chat show its label over it.
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -355,7 +358,7 @@ remote_commands! {
     read work_between = commands::work_between [st] (since: i64, until: i64);
     // HT-48: the Coordinators beside the chat: what each does, and your message in its conversation
     read coordinators = commands::coordinators [st] ();
-    write message_coordinator = commands::message_coordinator [st] (project_id: String, text: String, files: Option<Vec<String>>, picks: Option<Vec<gizai_core::runs_on::Pick>>) @ Project(project_id);
+    write message_coordinator = commands::message_coordinator [st] (project_id: String, text: String, files: Option<Vec<String>>, picks: Option<Vec<gizai_core::runs_on::Pick>>, from_device: Option<gizai_core::chat::SentFrom>) @ Project(project_id);
     write dismiss_item = commands::dismiss_item [st] (id: String) @ Item(id);
     write waiting_done = commands::waiting_done [st] (card_id: String, done: String) @ Task(card_id);
     // HT-17 (HT-19): a question whether a tool may run (not for a device with *Board and chat only*, `BOARD_REFUSED`)
@@ -433,7 +436,7 @@ remote_commands! {
     write remove_file = commands::remove_file [app st] (id: String);
     // Files in (need a change: only `remote:` uploads, GA-374; `check` and `files::resolve`)
     write add_files = commands::add_files [app st] (owner_type: String, owner_id: String, paths: Vec<String>);
-    write send_chat = commands::send_chat [st] (thread_id: Option<String>, text: String, cli: Option<String>, files: Option<Vec<String>>, answers_item: Option<String>, picks: Option<Vec<gizai_core::runs_on::Pick>>) @ Chat(thread_id);
+    write send_chat = commands::send_chat [st] (thread_id: Option<String>, text: String, cli: Option<String>, files: Option<Vec<String>>, from_device: Option<gizai_core::chat::SentFrom>, answers_item: Option<String>, picks: Option<Vec<gizai_core::runs_on::Pick>>) @ Chat(thread_id);
     read check_files = commands::check_files [] (paths: Vec<String>);
     read paste_clipboard_image = pasted::paste_clipboard_image [app st] ();
     // Files out (need a change: the file as a blob, GA-374; `files::file_out`)
@@ -672,7 +675,7 @@ pub fn handler(runner: Runner) -> Handler {
         let write = writes(cmd);
         // a queued message is gone once it is sent or removed: its chat is read first
         let before = if write { target_of(cmd).and_then(|t| t.of(st, args, None)) } else { None };
-        let local = super::files::resolve(st, cmd, args);
+        let local = sent_from(cmd, caller, super::files::resolve(st, cmd, args));
         let answer = runner(st, cmd, local).map_err(|m| (m, "failed".to_string()))?;
         let answer = if cmd == "check_files" { super::files::unresolve_check(st, args, answer) } else { answer };
         if write {
@@ -681,6 +684,23 @@ pub fn handler(runner: Runner) -> Handler {
         }
         Ok(answer)
     })
+}
+
+/// HT-177: the commands whose message keeps the device it was written on (`fromDevice`), so the chat shows its label.
+pub const SENT_FROM: [&str; 2] = ["send_chat", "message_coordinator"];
+
+/// HT-177: a message from a device (`SENT_FROM`) names that device as `fromDevice`, its id and its name as Hersir Cloud lists
+/// it, always the caller's: whatever `fromDevice` the device sent itself is replaced. Other commands' arguments stay as they are.
+pub fn sent_from(cmd: &str, caller: &Caller, mut args: Value) -> Value {
+    if SENT_FROM.contains(&cmd) {
+        if !args.is_object() {
+            args = Value::Object(Default::default());
+        }
+        if let Some(o) = args.as_object_mut() {
+            o.insert("fromDevice".into(), serde_json::json!({ "id": caller.device_id.to_ascii_lowercase(), "name": caller.name }));
+        }
+    }
+    args
 }
 
 // ---- remote_log ----

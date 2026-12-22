@@ -21,8 +21,6 @@ const A1_TITLE = "Hersir on your phone";
 const UNSAFE = "This browser can't sign in to Hersir safely. Open app.hersir.dev in Safari.";
 const STALE = "That sign-in was started elsewhere or too long ago. Sign in again.";
 const HINT = "Hersir Cloud only accepts PKCE with code_challenge_method=S256.";
-/** Signed in, a phone with no computers yet: PC asks (HT-148's P2). */
-const P2 = "Add this phone on PC";
 const WAY = { email: "Continue with email", google: "Continue with Google" } as const;
 
 async function get<T>(request: APIRequestContext, path: string): Promise<T> {
@@ -31,9 +29,10 @@ async function get<T>(request: APIRequestContext, path: string): Promise<T> {
   return (await r.json()) as T;
 }
 
-async function post(request: APIRequestContext, path: string) {
-  const r = await request.post(`${CONTROL}${path}`, { timeout: 45_000 });
-  expect(r.ok(), `POST ${path}: ${r.status()} ${await r.text()}`).toBe(true);
+/** Signed in, every computer of the account is there with no pairing step (HT-178): PC's chat, with its message box. */
+async function pcChat(page: Page) {
+  await expect(page.locator(".web-app.phone .composer-editor")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".web-app.phone .phone-top .phone-title")).toHaveText("PC");
 }
 
 /** Every authorize request this test's pages sent, with the fake's status (302 to its sign-in or back; 400 refused). */
@@ -59,14 +58,12 @@ async function withoutSubtle(page: Page) {
 const pendingKeys = (page: Page) => page.evaluate(() =>
   Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).filter((k) => k.startsWith("hersir-sign-in")).sort());
 
-test.beforeEach(async ({ page, request }) => {
+test.beforeEach(async ({ page }) => {
   problems.length = 0;
   authorizes.length = 0;
-  await post(request, "/pair/request/clear");
   await watch(page);
 });
-test.afterEach(async ({ request }) => {
-  await post(request, "/pair/request/clear");
+test.afterEach(async () => {
   expect(problems, "no uncaught error").toEqual([]);
   for (const a of authorizes) {
     const q = new URL(a.url).searchParams;
@@ -159,7 +156,7 @@ test.describe("HT-173: a return that matches no sign-in says so, not A1", () => 
     await page.getByLabel("Code from your app").fill(who.code);
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await page.waitForURL((u) => u.origin === SIGN_IN_PWA);
-    await expect(page.getByRole("heading", { name: P2, exact: true })).toBeVisible({ timeout: 30_000 });
+    await pcChat(page);
     expect(authorizes).toHaveLength(1);
   });
 

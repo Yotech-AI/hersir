@@ -1100,9 +1100,20 @@ pub async fn send_answer(st: &AppState, thread_id: Option<String>, text: String,
 #[allow(clippy::too_many_arguments)]
 pub async fn send_picked(st: &AppState, thread_id: Option<String>, text: String, cli: Option<String>, files: Vec<String>,
                          answers_item: Option<String>, picks: Vec<gizai_core::runs_on::Pick>, bin_override: Option<String>) -> Result<Sent, String> {
+    send_from(st, thread_id, text, cli, files, answers_item, picks, None, bin_override).await
+}
+
+/// HT-177: `send_picked` for a message written on another device of your account (`from`: the computer or phone the host's
+/// `dispatch` heard it from), which its meta keeps (`chat::with_device`), sent or queued, so the chat shows that device's
+/// label over it. None: written on this computer, no label.
+#[allow(clippy::too_many_arguments)]
+pub async fn send_from(st: &AppState, thread_id: Option<String>, text: String, cli: Option<String>, files: Vec<String>,
+                       answers_item: Option<String>, picks: Vec<gizai_core::runs_on::Pick>, from: Option<chat::SentFrom>,
+                       bin_override: Option<String>) -> Result<Sent, String> {
     let picks = gizai_core::runs_on::check_picks(&st.db, picks).map_err(|e| e.to_string())?;
     let meta = answers_item.filter(|i| !i.trim().is_empty()).map(|i| chat::answer_meta(i.trim()));
-    send_marked(st, thread_id, text, cli, files, bin_override, gizai_core::runs_on::with_picks(meta, &picks)).await
+    let meta = chat::with_device(gizai_core::runs_on::with_picks(meta, &picks), from.as_ref());
+    send_marked(st, thread_id, text, cli, files, bin_override, meta).await
 }
 
 /// HT-23: `text` (a turn's message) with a line that tells the session about the picks of its messages, by project key: the

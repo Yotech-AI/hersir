@@ -28,6 +28,7 @@ import { openSearch } from "../lib/palette";
 import { useCardRuns } from "../lib/useCardRuns";
 import { boardBatches } from "../lib/batches";
 import { useTeamTags, useViewOnly } from "../lib/useTeams";
+import { useWorkspace } from "../lib/hosts";
 
 /** A message at the bottom right; with `undo`, an Undo button (after archiving a card). */
 type Toast = { text: string; undo?: () => void };
@@ -254,6 +255,9 @@ export function TasksPage({ initialView, project: projectId }: { initialView?: V
   const teamTags = useTeamTags(shown);
   // a viewer's shared cards don't drag
   const viewOnly = useViewOnly(shown);
+  // HT-177: on another computer's workspace each card has that computer's small label ("linux pc")
+  const ws = useWorkspace();
+  const computer = ws.remote ? ws.shown?.name : undefined;
   // the project has its own select in the top bar (HT-42): Filters counts and clears the rest
   const nFilters = filterCount({ ...filter, projectId: null });
   const agents = members.filter((m) => m.kind === "agent");
@@ -343,7 +347,7 @@ export function TasksPage({ initialView, project: projectId }: { initialView?: V
         <div className="board-wrap">
           {states.length > 0 && <Board tasks={shown} states={states} onMove={onMove} onOpen={openCard}
             onArchive={onArchive} onMoveMany={onMoveMany} onArchiveMany={onArchiveMany} working={working} members={members} shots={shots} runs={runs} now={now}
-            batches={batches} teamTags={teamTags} locked={viewOnly} />}
+            batches={batches} teamTags={teamTags} locked={viewOnly} computer={computer} />}
         </div>
       )}
       {/* HT-31: the chat's text box, under the board or the list; sending opens the chat with this project's board beside it */}

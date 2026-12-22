@@ -627,6 +627,16 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .chat-msg.user .bubble .item-chip.kind-project:hover { background: none; text-decoration: underline; }
 /* GA-351: "From Claude Desktop", small over a message of yours that came from Claude Desktop (sent or queued). */
 .chat-msg.user .msg-from { margin-bottom: 3px; text-align: right; font-size: var(--fs-xs); color: var(--text-3); }
+/* HT-177: which computer a thing is on ("linux pc"), only on another computer's: the look of Teams' claim label on a card
+   (.card .who-tag): Meta xs in text-3, no box, on one line, cut with … when the name is long (ComputerLabel.tsx). */
+.computer-label { display: inline-block; min-width: 0; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  vertical-align: bottom; font-size: var(--fs-xs); font-weight: 400; line-height: 1.4; color: var(--text-3); }
+/* over your message, at its right, as "From Claude Desktop" */
+.chat-msg.user .msg-device { display: flex; justify-content: flex-end; margin-bottom: 3px; }
+.chat-msg.user .msg-device .computer-label { max-width: 32ch; }
+/* at the top of a project on another computer, after its name in the top bar */
+.topbar .computer-label.project-top { max-width: 40ch; margin-left: 4px; }
+.topbar .computer-label.project-top.offline { color: var(--text-2); }
 /* HT-82: what the Chief or a Coordinator asks, as one block wherever it shows (AskBlock.tsx). T3 Code's look: a card like the
    text box (faint outline, 14px corners, --raised), its head (icon; title; "Question · The Chief asks"; the cards; ×), its text
    with the room an answer's text has, and its ready answers as flat rows: a radio, the words, "Recommended" on the asker's

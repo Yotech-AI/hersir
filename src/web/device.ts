@@ -2,19 +2,27 @@
 // - `keys`: its two key pairs, `box` (X25519, for the sessions) and `sign` (Ed25519), each secret a non-extractable
 //   `CryptoKey`: IndexedDB keeps the key itself, and no script can read its bytes out;
 // - `token`: its Hersir Cloud id, name, token and account, once signed in (`device`);
-// - `hosts`: the computers it is paired with, each with the keys pinned at pairing.
+// - `hosts`: the account's computers as Hersir Cloud last listed them (HT-178), each with its keys, its state then and its
+//   projects as it last told them, so a reload, a tab opened again or a browser started again is connected at once.
 //
-// Signing in (signin.ts) makes the keys and the token; pairing (pair.ts) adds the computers. HT-147: a token that ran out
-// or was refused goes on its own (`dropToken`): the keys and the computers stay, and signing in again as the same device
-// gives it a new one (`saveSignedInAgain`, A5). Only Sign out, or a device removed on the account page, forgets them all. A test build or dev server
-// started with HERSIR_WEB_FIXTURE=<file.json> carries a device that is already paired (`DeviceFixture`, vite.config.ts,
-// web mode), which the PWA stores on its first start, its secret imported as non-extractable. `npm run build:web` never
-// has one.
+// Signing in (signin.ts) makes the keys and the token; `GET /devices` (pair.ts `computers`) gives the computers, at each
+// start and whenever the account's devices change (HT-178: signed in means connected, nothing pairs). HT-147: a token
+// that ran out or was refused goes on its own (`dropToken`): the keys and the computers stay, and signing in again as the
+// same device gives it a new one (`saveSignedInAgain`, A5). Only Sign out, or a device removed on the account page,
+// forgets them all. A test build or dev server started with HERSIR_WEB_FIXTURE=<file.json> carries a device that is
+// already signed in (`DeviceFixture`, vite.config.ts, web mode), which the PWA stores on its first start, its secret
+// imported as non-extractable. `npm run build:web` never has one.
 import { fromBase64, importBoxSecret, type BoxKeys, type Bytes } from "./noise";
 import type { Registered, SignKeys } from "./signin";
+import type { HostProject } from "../types";
 
-/** A host this device is paired with: its Hersir Cloud id, its name and the keys pinned at pairing. */
-export type WebHost = { hostId: string; name: string; boxPub: Bytes; signPub?: Bytes; pairedAt: number };
+/** One of the account's computers: its Hersir Cloud id, its name and the keys it registered (`boxPub` is empty for one
+ *  that has none), when this browser first knew it (`pairedAt`, the name it had before HT-178), and as Hersir Cloud last
+ *  listed it: online, Use from other devices on, last seen, signed out. `projects`: as it last told them. */
+export type WebHost = {
+  hostId: string; name: string; boxPub: Bytes; signPub?: Bytes; pairedAt: number;
+  online?: boolean; remoteOn?: boolean; lastSeenAt?: number | null; signedOut?: boolean; projects?: HostProject[];
+};
 
 /** This device: its Hersir Cloud id and token, its key pairs, the server, and its hosts. Its token is "" once it ran out
  *  or was refused (A5): it signs in again. */
@@ -90,17 +98,35 @@ type StoredToken = {
   account?: { id: string; email: string }; expiresAt?: number;
 };
 type StoredKeys = { secret: CryptoKey; pub: ArrayBuffer };
-type StoredHost = { hostId: string; name: string; boxPub: ArrayBuffer; signPub?: ArrayBuffer; pairedAt: number };
+type StoredHost = {
+  hostId: string; name: string; boxPub: ArrayBuffer; signPub?: ArrayBuffer; pairedAt: number;
+  online?: boolean; remoteOn?: boolean; lastSeenAt?: number | null; signedOut?: boolean; projects?: HostProject[];
+};
 
 const buf = (b: Uint8Array): ArrayBuffer => b.slice().buffer as ArrayBuffer;
 const bytesOf = (b: ArrayBuffer): Bytes => new Uint8Array(b.slice(0));
 
+/** What a host keeps besides its keys: its state as last listed, and its projects. */
+function stateOf(h: StoredHost | WebHost) {
+  return {
+    ...(typeof h.online === "boolean" ? { online: h.online } : {}), ...(typeof h.remoteOn === "boolean" ? { remoteOn: h.remoteOn } : {}),
+    ...(h.lastSeenAt !== undefined ? { lastSeenAt: h.lastSeenAt } : {}), ...(h.signedOut ? { signedOut: true } : {}),
+    ...(Array.isArray(h.projects) ? { projects: h.projects } : {}),
+  };
+}
+
 function hostOf(h: StoredHost): WebHost {
-  return { hostId: h.hostId, name: h.name, boxPub: bytesOf(h.boxPub), ...(h.signPub ? { signPub: bytesOf(h.signPub) } : {}), pairedAt: h.pairedAt };
+  return {
+    hostId: h.hostId, name: h.name, boxPub: bytesOf(h.boxPub), ...(h.signPub ? { signPub: bytesOf(h.signPub) } : {}), pairedAt: h.pairedAt,
+    ...stateOf(h),
+  };
 }
 
 function storedHost(h: WebHost): StoredHost {
-  return { hostId: h.hostId, name: h.name, boxPub: buf(h.boxPub), ...(h.signPub ? { signPub: buf(h.signPub) } : {}), pairedAt: h.pairedAt };
+  return {
+    hostId: h.hostId, name: h.name, boxPub: buf(h.boxPub), ...(h.signPub ? { signPub: buf(h.signPub) } : {}), pairedAt: h.pairedAt,
+    ...stateOf(h),
+  };
 }
 
 /** The device as stored, or null before signing in (or after the browser dropped it). Its hosts may be none yet. */
@@ -120,7 +146,9 @@ export async function loadDevice(): Promise<WebDevice | null> {
       ...(tok.name ? { name: tok.name } : {}), ...(tok.account ? { account: tok.account } : {}), expiresAt: tok.expiresAt ?? 0,
       box: { secret: box.secret, pub: bytesOf(box.pub) },
       ...(sign && sign.secret instanceof CryptoKey ? { sign: { secret: sign.secret, pub: bytesOf(sign.pub) } } : {}),
-      hosts: hosts.sort((a, b) => a.pairedAt - b.pairedAt).map(hostOf),
+      // as Hersir Cloud's list has them (pair.ts `computers`): signed out last, online first, then by name
+      hosts: hosts.map(hostOf).sort((a, b) => Number(!!a.signedOut) - Number(!!b.signedOut) || Number(!!b.online) - Number(!!a.online)
+        || a.name.localeCompare(b.name)),
     };
   } finally {
     db.close();
@@ -158,14 +186,17 @@ export async function saveRegistered(r: Registered, socket?: string): Promise<We
   return d;
 }
 
-/** Keeps a host this device just paired with (replacing one with the same id). */
+/** Keeps one of the account's computers (replacing one with the same id): its projects changed. */
 export async function saveHost(h: WebHost): Promise<void> {
   await write((s) => { s.hosts.put(storedHost(h), h.hostId); });
 }
 
-/** Forgets a host: this device was removed from it. */
-export async function forgetHost(hostId: string): Promise<void> {
-  await write((s) => { s.hosts.delete(hostId); });
+/** Keeps the account's computers as Hersir Cloud lists them now, in place of those kept before (HT-178). */
+export async function saveHosts(hosts: WebHost[]): Promise<void> {
+  await write((s) => {
+    s.hosts.clear();
+    for (const h of hosts) s.hosts.put(storedHost(h), h.hostId);
+  });
 }
 
 /** The device's new token (renewed in its last 30 days). */
