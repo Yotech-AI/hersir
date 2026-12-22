@@ -1438,9 +1438,11 @@ export async function chatArchiveProbe() {
   const main = await mainChat();
   const link = await waitFor(() => q<HTMLAnchorElement>(".chat-older a"), 4000);
   const first = q(".chat-row");
-  const order = textsOf(".chat-row .chat-msg");
+  // your message, then the question as one line: its text is in the sheet above the text box (waiting, below)
+  // (the bubble only: the row under it has the time)
+  const order = textsOf(".chat-row .chat-msg .bubble, .chat-row .chat-msg .ask-block");
   const one = { title: main.title, crumbs: crumbs(), no_list: noList(), box: !!q(".composer-box"), read_only: !!q(".chat-read-only"), days: textsOf(".chat-day"),
-    day_first: !!first && first.firstElementChild?.className === "chat-day", asked_last: order.length === 2 && order[0] === "Hello from chat 1" && order[1]!.includes("Postgres or SQLite for the portal?"),
+    day_first: !!first && first.firstElementChild?.className === "chat-day", asked_last: order.length === 2 && order[0] === "Hello from chat 1" && order[1]! === "Which database? · Waiting for your answer below", order,
     answering: !!q(".answering"), link: link ? `${textOf(link)} ${link.getAttribute("href")}` : null,
     link_above: !!link && !!first && link.getBoundingClientRect().bottom <= first.getBoundingClientRect().top };
   const days = one.days.length >= 1 && one.days.length <= 2 && one.days.every((d) => d === "Today" || d === "Yesterday");
@@ -2279,9 +2281,11 @@ export async function appearanceProbe(phase: "set" | "kept") {
       out.doc = { text: box(q(".main .cm-editor") ?? q(".main .prose")).fs, wide: sideways([".main", ".content", ".split", ".split > *"]) };
     }
     if (chat) {
-      await goTo("#/chat", ".chat-msg.agent .prose");
+      // what the Chief says: an answer's text, or the text of its question that waits, in the sheet above the text box
+      const said = ".chat-main .chat-msg.agent .prose, .chat-main .ask-sheet .ask-text .prose";
+      await goTo("#/chat", said);
       const col = q(".chat-scroll .chat-col") ?? q(".chat-col");
-      out.chat = { user: box(q(".chat-msg.user .bubble")).fs, agent: box(q(".chat-msg.agent .prose")).fs, composer: box(q(".composer-editor .cm-editor")).fs,
+      out.chat = { user: box(q(".chat-msg.user .bubble")).fs, agent: box(q(said)).fs, composer: box(q(".composer-editor .cm-editor")).fs,
         col_max: col ? parseFloat(getComputedStyle(col).maxWidth) : null, col_w: box(col).w, time: box(q(".answer-time")).fs,
         cut: cutOff(ROWS), wide: sideways([".side", ".main", ".chat-scroll", ".chat-col", ".chat-day", ".composer-box", ".chat-msg"]) };
     }
