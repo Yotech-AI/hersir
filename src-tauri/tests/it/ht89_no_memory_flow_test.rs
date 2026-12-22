@@ -7,6 +7,9 @@
 //!   about notes, word for word, get the new texts; others that talk about Memory are listed in an open thread in Chief/Notes.
 // Linux and macOS only: the turns run a Python script as a fake Claude Code.
 #![cfg(unix)]
+#[path = "../support/data_lock.rs"]
+mod data_lock;
+
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -220,6 +223,7 @@ async fn at_start_once_saved_instructions_with_the_old_paragraph_or_line_get_the
     };
     let instructions = |st: &AppState, a: &str| team::agent(&st.db, a).unwrap().instructions_md;
     // the update starts
+    data_lock::released(&dir.path().join("data")).await;
     let st = gizai_lib::test_state(dir.path());
     assert_eq!(instructions(&st, &builder), Some(seed::role_template("backend")));
     assert_eq!(instructions(&st, &coord), Some(seed::role_template("coordinator")));
@@ -235,6 +239,7 @@ async fn at_start_once_saved_instructions_with_the_old_paragraph_or_line_get_the
     }).unwrap();
     let version = notes.current_version;
     drop(st);
+    data_lock::released(&dir.path().join("data")).await;
     let st = gizai_lib::test_state(dir.path());
     assert_eq!(instructions(&st, &builder), Some(backend_before));
     assert_eq!(memory::get(&st.db, &Who::Person(st.you_id.clone()), "Chief/Notes").unwrap().current_version, version);
