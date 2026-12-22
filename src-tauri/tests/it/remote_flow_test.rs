@@ -692,16 +692,15 @@ fn the_commands_answer_with_5_8s_types_and_the_window_hears_remote_changed_and_h
     assert_eq!(hosts[0]["state"], "this");
     assert_eq!(hosts[1]["state"], "connected");
 
-    // the events: the host's status as `remote-changed`, the device's hosts as `hosts-changed`
+    // the events: the host's status as `remote-changed`, the device's hosts as `hosts-changed`. A window hears of a change
+    // just after the state has it, so each event is waited for
+    until("PC's window hears MacBook was added", 30, || pc.heard.lock().unwrap().iter().any(|(e, v)| *e == "remote-changed"
+        && v["devices"].as_array().is_some_and(|d| d.iter().any(|d| d["id"] == mac.id.as_str()))).then_some(()));
+    until("MacBook's window hears PC is connected", 30, || mac.heard.lock().unwrap().iter().any(|(e, v)| *e == "hosts-changed"
+        && v.as_array().is_some_and(|h| h.iter().any(|h| h["id"] == pc.id.as_str() && h["state"] == "connected"))).then_some(()));
     let pc_heard = pc.heard.lock().unwrap().clone();
-    assert!(pc_heard.iter().any(|(e, v)| *e == "remote-changed" && v["devices"].as_array().is_some_and(|d| d.iter().any(|d| d["id"] == mac.id.as_str()))),
-            "PC's window hears MacBook was added");
     assert!(pc_heard.iter().all(|(e, v)| *e != "remote-changed" || (v.get("pairing").is_none() && v.get("request").is_none())),
             "and nothing about pairing");
-    let mac_heard = mac.heard.lock().unwrap().clone();
-    assert!(mac_heard.iter().any(|(e, v)| *e == "hosts-changed"
-        && v.as_array().is_some_and(|h| h.iter().any(|h| h["id"] == pc.id.as_str() && h["state"] == "connected"))),
-            "MacBook's window hears PC is connected");
 
     // PC goes: MacBook's window hears it is offline
     remote::stop(&pc.st);
