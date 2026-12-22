@@ -35,7 +35,9 @@
 //!   one's `pushKinds`).
 //!
 //! And does what a test asks (`POST`, GA-397): `/remove?device=<id>` (PC's Remove from account) and
-//! `/revoke?device=<id>` (the account page removes it). HT-10: `/earlier?word=<w>` makes an earlier chat ("Earlier chat
+//! `/revoke?device=<id>` (the account page removes it). HT-178: `/forget?device=<id>` takes a device off the account as if
+//! it had never been on it (a test's own computer, so the next test's list of computers doesn't have it), and
+//! `/account?email=<address>` makes another account (no computer on it), which signs in with `/signin`'s password and code. HT-10: `/earlier?word=<w>` makes an earlier chat ("Earlier chat
 //! <w>", after the chat you write in is kept) and `/item?word=<w>[&thread=<id>]` has the Chief ask "Question <w>" in a chat
 //! (the one you write in by default), an item that waits for you.
 //!
@@ -345,6 +347,8 @@ mod harness {
     /// GA-397: what a test asks PC or the fake to do (`POST` on the control port), for the PWA's sign-in:
     /// - `/remove?device=<id>`: PC's Remove from account on that device (Settings → Use from other devices, HT-176);
     /// - `/revoke?device=<id>`: the account page removes that device, so its token answers 401;
+    /// - HT-178: `/forget?device=<id>`: that device leaves the account as if it had never been on it;
+    /// - HT-178: `/account?email=<address>`: another account (made when missing), with no computer on it;
     fn act(path: &str, query: &std::collections::HashMap<String, String>, f: &FakeCloud, pc: &AppState) -> Result<Value, String> {
         match path {
             // HT-10 QA: an earlier chat of yours with the Chief, titled "Earlier chat <word>", with your message and the
@@ -387,6 +391,18 @@ mod harness {
                 let id = query.get("device").ok_or("?device=<id> is needed")?;
                 f.remove_device(id, false);
                 Ok(json!({ "revoked": id }))
+            }
+            // HT-178: another account, with no computer on it (made when missing): `{ id, email }`
+            "/account" => {
+                let email = param(query, "email").ok_or("?email=<address> is needed")?;
+                let a = f.account_with_email(&email);
+                Ok(json!({ "id": a.id, "email": a.email }))
+            }
+            // HT-178: a test's own computer leaves no row behind
+            "/forget" => {
+                let id = query.get("device").ok_or("?device=<id> is needed")?;
+                f.forget_device(id);
+                Ok(json!({ "forgotten": id }))
             }
             // HT-137: Teams on app.hersir.dev. Each value is percent-decoded.
             "/teams/workspace" => {
@@ -481,6 +497,17 @@ mod harness {
                 api.unshare_project(&ws, &project).map_err(|e| format!("It wasn't stopped: {e}"))?;
                 Ok(json!({ "unshared": project }))
             }
+            // HT-178: the sharing computers leave their accounts, so the fixture's account has PC as its one computer
+            // again (every computer of the account shows on app.hersir.dev); the next share registers one again
+            "/teams/sharers/forget" => {
+                let mut known = SHARERS.lock().unwrap_or_else(|e| e.into_inner());
+                let gone: Vec<String> = known.drain(..).map(|(_, device, _)| device).collect();
+                drop(known);
+                for device in &gone {
+                    f.forget_device(device);
+                }
+                Ok(json!({ "forgotten": gone }))
+            }
             "/teams/ring" => {
                 let on = param(query, "on").ok_or("?on=true|false is needed")? != "false";
                 f.drop_events("ws.changed", !on);
@@ -502,10 +529,12 @@ mod harness {
         gizai_core::sharing::SharingSchema::load().map(|s| s.version).unwrap_or(0)
     }
 
+    /// HT-138: the sharing computers made so far: their account's id, device id and token.
+    static SHARERS: std::sync::Mutex<Vec<(String, String, String)>> = std::sync::Mutex::new(Vec::new());
+
     /// HT-138: the sharing computer of the account with `?email=` (the fixture's account without it): a computer device
-    /// registered once, which opens workspace `ws` here. Its API, and its device id.
+    /// registered once (until `/teams/sharers/forget`), which opens workspace `ws` here. Its API, and its device id.
     fn sharer(f: &FakeCloud, query: &std::collections::HashMap<String, String>, ws: &str) -> Result<(Api, String), String> {
-        static SHARERS: std::sync::Mutex<Vec<(String, String, String)>> = std::sync::Mutex::new(Vec::new());
         let account = match param(query, "email") {
             Some(email) => f.account_with_email(&email),
             None => f.account(),

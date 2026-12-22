@@ -162,7 +162,8 @@ export async function testNotification(): Promise<void> {
   await reg.showNotification(TEST_TITLE, { tag: "hersir-test", icon: "/icon-192.png", data: { url: "#/settings", host: null } });
 }
 
-/** Persistent storage, after pairing (research 3.14): the device's keys stay, where the browser grants it. */
+/** Persistent storage, once signed in (research 3.14; HT-178): the device's keys, which are its sign-in, stay where the browser
+ *  grants it. */
 export function keepStorage(): void {
   const s = typeof navigator !== "undefined" ? navigator.storage : undefined;
   if (!s?.persist) return;

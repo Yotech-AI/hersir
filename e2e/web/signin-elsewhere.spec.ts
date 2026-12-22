@@ -25,8 +25,6 @@ const A1_TEXT = "Chat with the Chief on your computer and answer what waits for 
 const DENIED = "You didn't let Hersir on this phone sign in.";
 const NOT_NOW = "Hersir Cloud couldn't sign you in just now.";
 const NOT_SIGNED_IN = "Hersir Cloud didn't sign you in.";
-/** Signed in, a phone with no computers yet: the account has one, PC, so P1 is skipped and PC asks (HT-148's P2). */
-const P2 = "Add this phone on PC";
 const WAY = { email: "Continue with email", google: "Continue with Google" } as const;
 
 async function get<T>(request: APIRequestContext, path: string): Promise<T> {
@@ -35,9 +33,10 @@ async function get<T>(request: APIRequestContext, path: string): Promise<T> {
   return (await r.json()) as T;
 }
 
-async function post(request: APIRequestContext, path: string) {
-  const r = await request.post(`${CONTROL}${path}`, { timeout: 45_000 });
-  expect(r.ok(), `POST ${path}: ${r.status()} ${await r.text()}`).toBe(true);
+/** Signed in, every computer of the account is there with no pairing step (HT-178): PC's chat, with its message box. */
+async function pcChat(page: Page) {
+  await expect(page.locator(".web-app.phone .composer-editor")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".web-app.phone .phone-top .phone-title")).toHaveText("PC");
 }
 
 /** Uncaught errors and CSP violations of every page a test opens, checked after it. */
@@ -52,14 +51,11 @@ async function watch(page: Page) {
   });
 }
 
-// PC asks about no request an earlier test left (each signed-in phone asks PC, HT-148)
-test.beforeEach(async ({ page, request }) => {
+test.beforeEach(async ({ page }) => {
   problems.length = 0;
-  await post(request, "/pair/request/clear");
   await watch(page);
 });
-test.afterEach(async ({ request }) => {
-  await post(request, "/pair/request/clear");
+test.afterEach(async () => {
   expect(problems, "no CSP violation and no uncaught error").toEqual([]);
 });
 
@@ -115,7 +111,7 @@ test.describe("HT-172: sign-in where Brave and Safari take it", () => {
       expect(new URL(callback).searchParams.get("state")).toBe(state);
 
       const tab = await otherTab(context, callback);
-      await expect(tab.getByRole("heading", { name: P2, exact: true })).toBeVisible({ timeout: 30_000 });
+      await pcChat(tab);
       expect(await pending(tab), "used once: nothing waits any more, in either storage").toEqual({ local: [], session: [] });
       await tab.close();
     });
@@ -135,7 +131,7 @@ test.describe("HT-172: sign-in where Brave and Safari take it", () => {
     const { authorize, callback } = await signInElsewhere(page, request, "email");
     expect(authorize.get("state")).not.toBe(secondState);
     const tab = await otherTab(context, callback);
-    await expect(tab.getByRole("heading", { name: P2, exact: true })).toBeVisible({ timeout: 30_000 });
+    await pcChat(tab);
     expect((await pending(tab)).local, "the second tab's sign-in still waits, under its own state").toEqual([`hersir-sign-in:${secondState}`]);
     await second.close();
     await tab.close();
@@ -172,7 +168,7 @@ test.describe("HT-172: sign-in where Brave and Safari take it", () => {
     await page.getByLabel("Code from your app").fill(who.code);
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await page.waitForURL((u) => u.origin === SIGN_IN_PWA);
-    await expect(page.getByRole("heading", { name: P2, exact: true })).toBeVisible({ timeout: 30_000 });
+    await pcChat(page);
   });
 
   test("a refusal whose sign-in this browser doesn't have: the sentence for its error and the way from its state, else email", async ({ page }) => {
@@ -257,7 +253,7 @@ test.describe("HT-172: Chromium with third-party cookies and storage blocked", (
       await page.getByLabel("Code from your app").fill(who.code);
       await page.getByRole("button", { name: "Continue", exact: true }).click();
       await page.waitForURL((u) => u.origin === SIGN_IN_PWA);
-      await expect(page.getByRole("heading", { name: P2, exact: true })).toBeVisible({ timeout: 30_000 });
+      await pcChat(page);
       expect(await pending(page)).toEqual({ local: [], session: [] });
     } finally {
       await context.close();
@@ -273,7 +269,7 @@ test.describe("HT-172: Chromium with third-party cookies and storage blocked", (
       await first.goto(`${SIGN_IN_PWA}/`);
       const { callback } = await signInElsewhere(first, request, "google");
       const tab = await otherTab(context, callback);
-      await expect(tab.getByRole("heading", { name: P2, exact: true })).toBeVisible({ timeout: 30_000 });
+      await pcChat(tab);
       expect(await pending(tab)).toEqual({ local: [], session: [] });
     } finally {
       await context.close();

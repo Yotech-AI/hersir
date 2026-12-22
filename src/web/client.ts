@@ -1,6 +1,10 @@
 // The PWA's client (research 5.8, *The PWA's client*; GA-396): the device's sessions with its hosts, through Hersir Cloud's
 // relay (Reverb, reverb.ts), end to end encrypted (noise.ts). Card 3 and later screens rely on it:
 //
+// - `sync(hosts)` (HT-178): the account's computers as Hersir Cloud lists them now (pair.ts `computers`): a new one gets a
+//   link, one whose keys changed (it signed in again) a new session, one gone from the list is dropped. One listed as
+//   signed out is `signed_out` and never tried; one listed as offline, or with Use from other devices off, shows so until
+//   a session with it is up;
 // - `connect(hostId)`: a session with that host (the handshake through `private-remote.<host id>.<device id>`); HT-150:
 //   `connect(hostId, true)` asks a host that is offline again without showing it as connecting meanwhile (the phone's
 //   check whether a computer asleep woke, main.ts), so the chat's band doesn't come and go;
@@ -49,7 +53,7 @@ export const TAKE_LIMIT = 30 * 60_000;
 export const PROBE_EVERY = 20_000;
 export const PROBE_LIMIT = 15_000;
 
-export type HostState = "connecting" | "connected" | "offline" | "remote_off" | "old_version" | "removed";
+export type HostState = "connecting" | "connected" | "offline" | "remote_off" | "old_version" | "removed" | "signed_out";
 /** A host as the web app shows it. */
 export type HostInfo = { id: string; name: string; state: HostState; message: string | null; scope: string | null };
 /** A host's answer that is a file. */
@@ -61,6 +65,24 @@ export const offline = (host: string) => `${host} is offline.`;
 export const remoteOff = (host: string) => `Remote use is off on ${host}.`;
 export const oldVersion = (host: string) => `Update Hersir on ${host} to use it from here.`;
 export const wentOffline = (host: string) => `${host} went offline before it answered. Check on ${host} whether it was done.`;
+/** HT-178: a computer the account lists as signed out or removed (pair.ts `SIGNED_OUT_LINE`). */
+export const signedOutHost = (host: string) => `${host} is signed out. Sign in on that computer.`;
+/** A computer the account doesn't list (it was never one of its own, or it was removed a moment ago). */
+export const NOT_LISTED = "That computer isn't signed in to your Hersir Cloud account.";
+
+/** How a computer shows before a session with it is up, from how the account lists it. */
+function listedState(h: WebHost): { state: HostState; message: string | null } {
+  if (h.signedOut || h.boxPub.length !== 32) return { state: "signed_out", message: signedOutHost(h.name) };
+  if (h.online === false) return { state: "offline", message: offline(h.name) };
+  if (h.online && h.remoteOn === false) return { state: "remote_off", message: remoteOff(h.name) };
+  return { state: "connecting", message: null };
+}
+
+/** Whether two computers' keys are the same. */
+function sameKey(a: Uint8Array | undefined, b: Uint8Array | undefined): boolean {
+  if (!a || !b) return a === b;
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
 
 /** A version's numbers: "hersir-desktop 0.22.1" → [0, 22, 1]. */
 export function version(v: string): number[] {
@@ -116,6 +138,9 @@ class Link {
   chain: Promise<unknown> = Promise.resolve();
   constructor(host: WebHost) {
     this.host = host;
+    const { state, message } = listedState(host);
+    this.state = state;
+    this.message = message;
   }
 }
 
@@ -145,7 +170,8 @@ export class Client {
     return [...this.links.values()].map((l) => ({ id: l.host.hostId, name: l.host.name, state: l.state, message: l.message, scope: l.scope }));
   }
 
-  /** A host this device just paired with (GA-397): its session starts with the next `connect`. */
+  /** One more computer of the account (GA-397): its session starts with the next `connect`. One with the same id is
+   *  replaced, and its session ends. */
   addHost(host: WebHost) {
     const id = host.hostId.trim().toLowerCase();
     const old = this.links.get(id);
@@ -154,8 +180,45 @@ export class Client {
     this.moved();
   }
 
-  /** Forgets a host (this device was removed from it): its session ends, its calls get `why`. */
-  dropHost(hostId: string, why = "This browser isn't paired with that computer.") {
+  /** HT-178: the account's computers as Hersir Cloud lists them now. A new one is added; one whose keys changed, or that
+   *  was signed out and is back (or the other way), starts again; one gone from the list is dropped (`gone`). The others
+   *  keep their sessions and take their new name; while no session is up, how the list has them shows. */
+  sync(hosts: WebHost[], gone = NOT_LISTED) {
+    const ids = new Set<string>();
+    for (const h of hosts) {
+      const id = h.hostId.trim().toLowerCase();
+      ids.add(id);
+      const host = { ...h, hostId: id };
+      const l = this.links.get(id);
+      const out = (x: WebHost) => !!x.signedOut || x.boxPub.length !== 32;
+      if (!l) { this.links.set(id, new Link(host)); continue; }
+      if (!sameKey(l.host.boxPub, host.boxPub) || out(l.host) !== out(host)) {
+        this.end(l, offline(l.host.name), "offline");
+        const ch = this.channel(id);
+        if (this.subscribed.delete(ch)) this.reverb?.unsubscribe(ch);
+        const next = new Link(host);
+        // the events the screens listen to stay theirs
+        next.listeners = l.listeners;
+        this.links.set(id, next);
+        continue;
+      }
+      l.host = host;
+      if (!l.session && !l.connecting && !l.pending) {
+        const { state, message } = listedState(host);
+        // a host that ended the session itself (an older Hersir; one that took this device for removed) stays so until it
+        // is tried again (Check again), so it isn't asked again and again
+        const kept = (l.state === "old_version" || l.state === "removed") && state !== "signed_out";
+        // one this page found asleep stays so while it is asked again quietly (HT-150: the chat's band doesn't come and go)
+        const quietly = l.state === "offline" && state === "connecting";
+        if (!kept && !quietly) { l.state = state; l.message = message; }
+      }
+    }
+    for (const id of [...this.links.keys()]) if (!ids.has(id)) this.dropHost(id, gone, false);
+    this.moved();
+  }
+
+  /** Forgets a host (it left the account): its session ends, its calls get `why`. */
+  dropHost(hostId: string, why = NOT_LISTED, tell = true) {
     const id = hostId.trim().toLowerCase();
     const l = this.links.get(id);
     if (!l) return;
@@ -163,7 +226,7 @@ export class Client {
     this.links.delete(id);
     const ch = this.channel(id);
     if (this.subscribed.delete(ch)) this.reverb?.unsubscribe(ch);
-    this.moved();
+    if (tell) this.moved();
   }
 
   /** Hears Hersir Cloud refusing a host's channel (GA-397): 401 when this device's token no longer works, 403 when the
@@ -232,7 +295,7 @@ export class Client {
 
   private link(hostId: string): Link {
     const l = this.links.get(hostId.trim().toLowerCase());
-    if (!l) throw new Error("This browser isn't paired with that computer.");
+    if (!l) throw new Error(NOT_LISTED);
     return l;
   }
 
@@ -287,7 +350,7 @@ export class Client {
     rv.onClose = () => {
       if (this.reverb === rv) this.reverb = null;
       this.subscribed.clear();
-      for (const l of this.links.values()) this.end(l, wentOffline(l.host.name), "offline");
+      for (const l of this.links.values()) if (l.state !== "signed_out") this.end(l, wentOffline(l.host.name), "offline");
       this.moved();
       try { this.onRelay(false); } catch { /* the listener's own */ }
     };
@@ -309,6 +372,8 @@ export class Client {
     const l = this.link(hostId);
     if (l.session) return Promise.resolve();
     if (l.connecting) return l.connecting;
+    // HT-178: signed out or removed on the account: nothing to try until it signs in again (`sync`)
+    if (l.state === "signed_out") return Promise.reject(new Error(l.message ?? signedOutHost(l.host.name)));
     if (!quiet || l.state !== "offline") {
       l.state = "connecting";
       l.message = null;
@@ -564,7 +629,9 @@ export class Client {
   /** One of the host's commands: its answer, or its sentence as an Error. A file answer is a `BlobAnswer` (`blob`). */
   async call(hostId: string, cmd: string, args: unknown = {}, timeout = cmd === "remote_take_upload" ? TAKE_LIMIT : CALL_LIMIT): Promise<unknown> {
     const l = this.link(hostId);
-    if (l.state === "removed" || l.state === "remote_off" || l.state === "old_version") throw new Error(l.message ?? offline(l.host.name));
+    if (l.state === "removed" || l.state === "signed_out" || l.state === "remote_off" || l.state === "old_version") {
+      throw new Error(l.message ?? offline(l.host.name));
+    }
     await this.connect(hostId);
     const id = ++l.nextId;
     return new Promise((resolve, reject) => {

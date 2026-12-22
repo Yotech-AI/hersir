@@ -421,6 +421,17 @@ impl FakeCloud {
         }
     }
 
+    /// HT-178: a device leaves the account as if it had never been on it: its row and tokens go, the account hears
+    /// `device.removed`, and its connections close. For a test's own computer, so the next test's list doesn't have it.
+    pub fn forget_device(&self, device_id: &str) {
+        let id = device_id.to_ascii_lowercase();
+        let mut s = self.state();
+        let Some(at) = s.devices.iter().position(|d| d.id == id) else { return };
+        let account = s.devices.remove(at).account;
+        s.device_tokens.retain(|_, t| t.device_id != id);
+        s.relay.device_removed(&account, &id);
+    }
+
     /// HT-176: a device's token ran out (its computer was off past it, or Hersir Cloud ended it): every call with it gets
     /// `401 signed_out` from then on, until it signs in again. Its connection to Reverb stays as it is: Reverb checks a
     /// token only when a channel is joined.

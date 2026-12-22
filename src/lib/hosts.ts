@@ -58,6 +58,7 @@ function set(next: Partial<State>) {
 function refusalOf(h: Host): string {
   switch (h.state) {
     case "removed": return `This device was removed from ${h.name}.`;
+    case "signed_out": return `${h.name} is signed out. Sign in on that computer.`;
     case "remote_off": return `Remote use is off on ${h.name}.`;
     case "old_version": return `Update Hersir on ${h.name} to do this from here.`;
     default: return offlineRefusal(h.name);
@@ -101,6 +102,8 @@ function take(list: Host[]) {
     const was = isReachable(before.state), is = isReachable(after.state);
     if (was && !is && !state.switching) next.went = { hostId: after.id, at: after.offlineSince ?? Date.now() };
     if (!was && is) { next.went = null; next.epoch = state.epoch + 1; }
+    // HT-178 (app.hersir.dev): signed out on the account, it doesn't come back by itself: its own page, never the band
+    if (after.state === "signed_out") next.went = null;
   }
   // the shown host is gone from the list (removed from the account): back to this computer
   if (state.selected && !after && list.length > 0) {

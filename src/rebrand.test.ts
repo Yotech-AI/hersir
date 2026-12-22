@@ -111,6 +111,8 @@ describe("the code's names stay (GA-231): settings, drafts and open tabs survive
     // hersir.chat.outbox, beside HT-85's hersir.chat.drafts.
     // HT-137: two keys of app.hersir.dev's own, new with Teams: an invite's token waiting in this tab while it signs in
     // (sessionStorage) and the audit log's heads this browser checked (localStorage, kept across restarts).
+    // HT-178: pairing went (pairing.ts and its link's key); a key of app.hersir.dev's own is new: the computer picked last in
+    // this browser (localStorage, kept across restarts).
     const session: Record<string, string[]> = {
       "src/lib/sidebar.ts": ['"hersir.sidebar.open"'],
       "src/lib/waiting.ts": ['"hersir.waiting.hidden"'],
@@ -118,9 +120,8 @@ describe("the code's names stay (GA-231): settings, drafts and open tabs survive
       "src/components/phone/outbox.ts": ['"hersir.chat.outbox"'],
       "src/web/noise.ts": ['"hersir-remote/1"', '"hersir-blob"'],
       "src/web/client.ts": ['`hersir-web ${APP_VERSION}`', '"hersir-desktop 0.22.1"'],
-      "src/web/pairing.ts": ['"hersir-pair-1"', '"hersir-pair-numbers-1"'],
       "src/web/signin.ts": ['"hersir-sign-in"'],
-      "src/web/main.ts": ['"hersir-pair"', '"hersir-home-later"', '"hersir-push-off-later"', '"hersir-open"', '`hersir-open`', '"hersir-invite"'],
+      "src/web/main.ts": ['"hersir-home-later"', '"hersir-push-off-later"', '"hersir-last-computer"', '"hersir-open"', '`hersir-open`', '"hersir-invite"'],
       "src/web/teams/audit.ts": ['"hersir-audit-heads"', '`hersir-audit-heads`'],
       "src/web/push.ts": ['"hersir-push-1"'],
       "src/web/sw.ts": ['"hersir-shell-"', '"hersir-open"'],

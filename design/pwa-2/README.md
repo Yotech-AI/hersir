@@ -441,6 +441,10 @@ What the frames show that isn't a screen of its own:
 
 ### Sign-in and pairing, as one flow
 
+> **HT-178 (21 Dec 2026):** pairing went. Signed in means connected: every computer of the account shows by itself,
+> P1 to P6 and the QR link are gone, and Switch computer only chooses which computer's chat you see
+> (`docs/remote.md`, *The PWA as a device*). The flow below is kept as it was designed.
+
 ```mermaid
 flowchart TD
   open([Open app.hersir.dev]) --> A1[A1 Sign in]

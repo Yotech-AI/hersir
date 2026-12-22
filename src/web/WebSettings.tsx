@@ -1,7 +1,8 @@
 // The PWA's Settings (GA-400; GA-321's S6 and S7, design/hersir-phone.md), #/settings: Notifications, with Allow
 // notifications (asked from the tap itself), or, once on, Notifications are on for this phone, Send a test notification
-// and Turn off notifications; and This phone, with Pair with a computer and Sign out. HT-146: their headings in sentence case.
-// HT-147: Sign out asks in a sheet from the bottom (S2), which names the computers this phone forgets; after it, A6.
+// and Turn off notifications; and This phone, with Sign out. HT-146: their headings in sentence case.
+// HT-147: Sign out asks in a sheet from the bottom (S2); after it, A6. HT-178: there is nothing to pair here: every
+// computer of the account is there once signed in, and again after signing in again.
 //
 // HT-154 (design/pwa-2/README.md, N1): a switch for each kind of notification, on each computer for this phone
 // (`remote_push_kinds`). Once notifications are on, Settings has a row that opens N1, Settings → Notifications
@@ -10,11 +11,11 @@
 // switches they are. A switch changes on that computer at once, for this phone only. Turn off notifications stays the one
 // switch that stops them all. In Safari on an iPhone outside the Home Screen, Allow notifications opens I1 (was S5).
 import { useEffect, useRef, useState } from "react";
-import { BellOff, BellRing, ChevronRight, LoaderCircle, LogOut, Plus } from "lucide-react";
+import { BellOff, BellRing, ChevronRight, LoaderCircle, LogOut } from "lucide-react";
 import { BottomSheet } from "../components/phone/PhoneShell";
 import { Icon } from "./Icon";
 import { BLOCKED, UNSUPPORTED, type PushKinds, type PushState } from "./notify";
-import { AddToHomeScreen, PAIR_TITLE, Problem, andList, orList } from "./screens";
+import { AddToHomeScreen, Problem, andList, orList } from "./screens";
 import { StatusDot } from "./StatusDot";
 
 /** What Settings works with (main.ts). */
@@ -31,27 +32,25 @@ export type SettingsModel = {
   /** HT-154 (N1): the switches per kind the computer `hostId` has for this phone; with `set`, it changes those it names
    *  there first. */
   kinds: (hostId: string, set?: Partial<PushKinds>) => Promise<PushKinds>;
-  pair: () => void;
-  /** Forgets this phone's sign-in and its computers, then shows A6. */
+  /** Forgets this phone's sign-in, then shows A6. */
   signOut: () => Promise<void>;
 };
 
 export { andList };
 
-/** This phone's line: its name · paired with PC and MacBook · signed in as its account. */
-export function phoneLine(phone: string, hosts: string[], account: string | null): string {
-  return [phone, hosts.length ? `paired with ${andList(hosts)}` : null, account ? `signed in as ${account}` : null].filter(Boolean).join(" · ");
+/** This phone's line: its name · signed in as its account (HT-178: every computer of the account is there, none paired). */
+export function phoneLine(phone: string, account: string | null): string {
+  return [phone, account ? `signed in as ${account}` : null].filter(Boolean).join(" · ");
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export const SIGN_OUT_TITLE = "Sign out of this phone?";
 
-/** S2's text: the computers this phone forgets, by name, and what it takes to use them here again. */
+/** S2's text: what it takes to use the account's computers here again (HT-178: signing in, nothing more), by name. */
 export function signOutText(names: string[]): string {
   if (names.length === 0) return "To use Hersir here again, sign in.";
-  if (names.length === 1) return `This phone forgets ${names[0]}. To use it here again, sign in and pair it.`;
-  return `This phone forgets ${andList(names)}. To use them here again, sign in and pair each one.`;
+  return `To use ${andList(names)} here again, sign in.`;
 }
 
 /** Cancel takes the focus when S2 opens: Sign out is one tap further. */
@@ -86,7 +85,7 @@ export const KIND_ROWS: [keyof PushKinds, string][] = [
 /** N1's footnote: whose switches these are. */
 export const kindsFoot = (host: string) => `${host} sends these. Each computer has its own switches.`;
 
-/** S6 and S7. `hosts`: the paired computers' names; `host`: the one the chip shows (N1's row names it). */
+/** S6 and S7. `hosts`: the account's computers' names; `host`: the one the chip shows (N1's row names it). */
 export function WebSettings({ model, hosts, host = null }: { model: SettingsModel; hosts: string[]; host?: string | null }) {
   const [state, setState] = useState<PushState | null>(null);
   const [busy, setBusy] = useState<"allow" | "off" | "test" | "out" | null>(null);
@@ -140,12 +139,9 @@ export function WebSettings({ model, hosts, host = null }: { model: SettingsMode
       </section>
       <section className="web-section" aria-labelledby="web-this-phone">
         <h2 id="web-this-phone" className="web-group">This phone</h2>
-        <p className="web-text">{phoneLine(model.phone, hosts, model.account)}</p>
-        <div className="web-two">
-          <button type="button" className="btn web-wide" onClick={model.pair}><Icon icon={Plus} />{PAIR_TITLE}</button>
-          <button type="button" className="btn web-wide" disabled={busy === "out"} aria-busy={busy === "out" || undefined} onClick={() => setAsking(true)}>
-            {spin("out", LogOut)}Sign out</button>
-        </div>
+        <p className="web-text">{phoneLine(model.phone, model.account)}</p>
+        <button type="button" className="btn web-wide" disabled={busy === "out"} aria-busy={busy === "out" || undefined} onClick={() => setAsking(true)}>
+          {spin("out", LogOut)}Sign out</button>
       </section>
       {asking && <SignOutSheet hosts={hosts} onCancel={() => setAsking(false)} onSignOut={() => { setAsking(false); run("out", model.signOut); }} />}
       {install && <AddToHomeScreen onClose={() => setInstall(false)} />}

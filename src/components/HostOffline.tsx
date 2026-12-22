@@ -1,26 +1,27 @@
 // Another computer's workspace when it can't be used (GA-328; GA-317's sheet C, C2 to C4 and C7; research 3.11 and 3.12):
 // - HostOffline: the page island's page for a host that is offline, connecting, has remote use off, runs an older Hersir,
-//   removed this device, or whose Hersir Cloud plan ended. It shows the host's projects from its directory (the clicked
-//   one marked), never its data, with Check again and Tell me when it is back. HT-177: on a project's page its top bar is the
-//   project's, with "linux pc is offline · last seen 09:12" after its name.
+//   removed this device, or whose Hersir Cloud plan ended; HT-178, on app.hersir.dev, one the account lists as signed out
+//   (nothing to do here: it shows up again by itself once it signs in). It shows the host's projects from its directory
+//   (the clicked one marked), never its data, with Check again and Tell me when it is back. HT-177: on a project's page its
+//   top bar is the project's, with "linux pc is offline · last seen 09:12" after its name.
 // - HostBand: the band over a page left open when its host went offline; the page under it is grayed and takes no clicks.
 // - HostOnly and ChangeOnHost: the notes of the host-only places (the Editor and Terminal pages; Settings and the agent form).
 import { useEffect, useRef, useState } from "react";
-import { CircleArrowUp, ExternalLink, Link2Off, LoaderCircle, Lock, Monitor, MonitorOff, MonitorSmartphone, RefreshCw, Unplug, type LucideIcon } from "lucide-react";
+import { CircleArrowUp, ExternalLink, Link2Off, LoaderCircle, Lock, LogOut, Monitor, MonitorOff, MonitorSmartphone, RefreshCw, Unplug, type LucideIcon } from "lucide-react";
 import { cloudOpenAccount, hostCheckAgain, hostNotifyWhenBack, remoteStatus } from "../api";
 import type { Host, HostState, RemoteStatus } from "../types";
 import { putHost } from "../lib/hosts";
 import { href } from "../router";
 import { ProjectHostTop } from "./ComputerLabel";
-import { ADD_COMPUTER, bandText, changeOn, pageOf, PLAN_ENDED_TITLE } from "../lib/remote";
+import { bandText, changeOn, pageOf, PLAN_ENDED_TITLE } from "../lib/remote";
 
 const ICON: Record<HostState, LucideIcon> = {
   this: Monitor, connected: MonitorSmartphone, connecting: LoaderCircle, offline: MonitorOff, remote_off: Unplug, old_version: CircleArrowUp, removed: Link2Off,
+  signed_out: LogOut,
 };
 
-/** `bar`: its own top bar with the host's name; the web app's phone layout (GA-397) draws the phone's top bar instead.
- *  `onAddComputer`: the web app's pairing, for a host that removed it (HT-176: the desktop has none, and checks again). */
-export function HostOffline({ host, marked, onAddComputer, bar = true }: { host: Host; marked?: string; onAddComputer?: () => void; bar?: boolean }) {
+/** `bar`: its own top bar with the host's name; the web app's phone layout (GA-397) draws the phone's top bar instead. */
+export function HostOffline({ host, marked, bar = true }: { host: Host; marked?: string; bar?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [tell, setTell] = useState(false);
@@ -75,8 +76,7 @@ export function HostOffline({ host, marked, onAddComputer, bar = true }: { host:
         )}
         <div className="host-off-actions">
           {plan ? <button type="button" className="btn" onClick={renew}><ExternalLink className="icon" />Renew on the account page</button>
-            : host.state === "removed" && onAddComputer ? <button type="button" className="btn" onClick={onAddComputer}>{ADD_COMPUTER}</button>
-            : host.state === "connecting" ? null
+            : host.state === "connecting" || host.state === "signed_out" ? null
             : (
               <>
                 <button type="button" className="btn" disabled={busy} onClick={check}>
