@@ -1010,7 +1010,10 @@ export type ChatNoteMeta = { kind?: "switch" | "limit" | "pending" | string; cli
   since?: number; projects?: unknown[]; more?: string[];
   /** HT-83: a pull request the PR check found merged (kind "merged"): the card's id and identifier, the pull request's
    *  number, link and provider, and who merged it in Hersir (null: outside Hersir). */
-  card?: string; identifier?: string; number?: number; url?: string; provider?: string; by?: string | null };
+  card?: string; identifier?: string; number?: number; url?: string; provider?: string; by?: string | null;
+  /** HT-177: a message of yours written on another device of your account: that device, its id and its name as Hersir Cloud
+   *  lists it ("linux pc"), as the host's dispatch heard it. Left out for one written on the host itself. */
+  device?: { id: string; name: string } | null };
 /** HT-61: what an answer of the Chief or a Coordinator does now, as its working line says it: starting Claude Code (until its
  *  init line), thinking, writing, running a tool (until its result), compacting the conversation, waiting for your OK on a
  *  question whether a tool may run, or trying a call again that the API refused. */

@@ -434,6 +434,33 @@ pub fn from_desktop(meta: Option<&Value>) -> bool {
     meta.and_then(|m| m.get("from")).and_then(Value::as_str) == Some(CLAUDE_DESKTOP)
 }
 
+/// HT-177: the device of your account a message of yours was written on, when it wasn't this computer: another computer or
+/// the phone, as the host's `dispatch` knows its caller (its id, and its name as Hersir Cloud lists it, like "linux pc").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct SentFrom {
+    pub id: String,
+    pub name: String,
+}
+
+/// HT-177: the key of a message's meta that names the device it was written on (`SentFrom`), sent or queued.
+pub const DEVICE: &str = "device";
+
+/// HT-177: `meta` with the device the message was written on (`from`), `{"device": {"id", "name"}}`; a message written on
+/// this computer (None) keeps its meta as it is. The name is trimmed and at most 255 characters; an empty one is the id's.
+pub fn with_device(meta: Option<Value>, from: Option<&SentFrom>) -> Option<Value> {
+    let Some(from) = from.filter(|f| !f.id.trim().is_empty()) else { return meta };
+    let name: String = from.name.trim().chars().take(255).collect();
+    let name = if name.is_empty() { from.id.trim().to_string() } else { name };
+    let mut o = meta.and_then(|m| m.as_object().cloned()).unwrap_or_default();
+    o.insert(DEVICE.into(), serde_json::json!({ "id": from.id.trim().to_ascii_lowercase(), "name": name }));
+    Some(Value::Object(o))
+}
+
+/// HT-177: the device a message's meta says it was written on; None: this computer (the host).
+pub fn sent_from(meta: Option<&Value>) -> Option<SentFrom> {
+    serde_json::from_value(meta?.get(DEVICE)?.clone()).ok()
+}
+
 impl ChatMessage {
     /// GA-351: a message of yours that came from Claude Desktop (`from_desktop`), not one you typed in Hersir.
     pub fn from_desktop(&self) -> bool {

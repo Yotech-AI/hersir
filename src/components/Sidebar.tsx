@@ -24,15 +24,18 @@
 // (ProjectMark), here and under Docs; the name stays where it was. Another computer's projects that can't be reached keep
 // their dot: its directory has no icons.
 // HT-91: the foot's Memory row says how many characters the Chief's notes use, like "3,114" (memory_size).
+// HT-177: Projects lists every computer's projects, this computer's first (RailProjects): another computer's with its small
+// label ("linux pc", ComputerLabel), opening on that computer at once, without switching computers first.
 import {
   Brain, Building2, ChartColumn, ChevronDown, ChevronUp, FlaskConical, FolderCode, FolderKanban, Keyboard, ListTodo, LoaderCircle, MessagesSquare,
   MonitorOff, Network, PanelLeft, Plus, Settings, Terminal as TerminalIcon, Unplug, Users, type LucideIcon,
 } from "lucide-react";
 import { remoteDisconnectAll } from "../api";
-import { useWorkspace } from "../lib/hosts";
-import { connectedLine, isReachable } from "../lib/remote";
+import { openOn, useWorkspace } from "../lib/hosts";
+import { connectedLine, isReachable, railTip } from "../lib/remote";
 import { useRemote } from "../lib/useRemote";
-import type { Host } from "../types";
+import type { Host, HostProject } from "../types";
+import { ComputerLabel } from "./ComputerLabel";
 import { HostChip } from "./HostChip";
 import { ProjectMark } from "./ProjectMark";
 import mark from "../assets/hersir-mark.svg?raw";
@@ -114,13 +117,22 @@ export function Sidebar({ route, youId, dataLabel, dataDir, onClose }: Props) {
 
       <div className="nav-section">
         <div className="nav-label">Projects<button aria-label="New project" title="New project" onClick={() => open({ kind: "project" })}><Plus className="icon sm" /></button></div>
-        {/* HT-79: a project whose Coordinator waits for you or works comes first, with a dot of its state at the right end */}
-        {projectRows((projects.data ?? []).filter((p) => !inWorkspace.has(p.id)), coordinators).map(({ project: p, dot }) => (
-          <a key={p.id} className={`nav-item${route.page === "project" && route.id === p.id ? " on" : ""}`} href={href({ page: "project", id: p.id })}>
-            <ProjectMark icon={p.siteIcon} color={p.color ?? "var(--text-3)"} /><span>{p.name}</span>
-            {dot && <span className="meta"><span className={`work-dot ${dot.kind}`} role="img" aria-label={dot.label} title={dot.label} /></span>}
-          </a>
-        ))}
+        {/* HT-177: every computer's projects, this computer's first; the workspace the window shows with its own rows */}
+        <RailProjects>
+          {/* HT-79: a project whose Coordinator waits for you or works comes first, with a dot of its state at the right end */}
+          {projectRows((projects.data ?? []).filter((p) => !inWorkspace.has(p.id)), coordinators).map(({ project: p, dot }) => (
+            <a key={p.id} className={`nav-item${route.page === "project" && route.id === p.id ? " on" : ""}`} href={href({ page: "project", id: p.id })}
+              title={host ? railTip(p.name, host) : undefined}>
+              <ProjectMark icon={p.siteIcon} color={p.color ?? "var(--text-3)"} /><span>{p.name}</span>
+              {(dot || host) && (
+                <span className="meta">
+                  {host && <ComputerLabel name={host.name} title={railTip(p.name, host)} />}
+                  {dot && <span className={`work-dot ${dot.kind}`} role="img" aria-label={dot.label} title={dot.label} />}
+                </span>
+              )}
+            </a>
+          ))}
+        </RailProjects>
       </div>
 
       {teamsHere() && <Suspense fallback={null}><WorkspaceSections route={route} projects={projects.data ?? []} remote={!!host} /></Suspense>}
@@ -244,16 +256,52 @@ function HostCutSidebar({ host, route, onClose }: { host: Host; route: Route; on
         </div>
         <div className="nav-section">
           <div className="nav-label">Projects</div>
-          {host.projects.map((p) => (
-            <a key={p.id} className={`nav-item host-off-project${route.page === "project" && route.id === p.id ? " on" : ""}`} href={href({ page: "project", id: p.id })}
-              title={`${p.name}: on ${host.name}`}>
-              <span className="dot" style={{ background: p.color ?? "var(--text-3)" }} /><span>{p.name}</span>
-              <span className="meta"><MonitorOff className="icon sm" /></span>
-            </a>
-          ))}
+          {/* HT-177: this computer's projects and every other computer's stay in the rail, each opening on its computer */}
+          <RailProjects>
+            {host.projects.map((p) => (
+              <a key={p.id} className={`nav-item host-off-project${route.page === "project" && route.id === p.id ? " on" : ""}`} href={href({ page: "project", id: p.id })}
+                title={railTip(p.name, host)}>
+                <span className="dot" style={{ background: p.color ?? "var(--text-3)" }} /><span>{p.name}</span>
+                <span className="meta"><ComputerLabel name={host.name} title={railTip(p.name, host)} /><MonitorOff className="icon sm" /></span>
+              </a>
+            ))}
+          </RailProjects>
         </div>
       </div>
     </aside>
+  );
+}
+
+/** HT-177: the rail's projects of every computer of your account, in the hosts' order (this computer first, then the others as
+ *  Hersir Cloud lists them): the computer the window shows with its own rows (`children`), every other one with its projects
+ *  from its directory, each with that computer's small label (none on this computer's own). A click opens the project on its
+ *  computer at once (lib/hosts' openOn): no Switch computer step first. Another computer that can't be used now keeps its
+ *  projects here, grayed with the offline icon; each opens its offline page. Without hosts (no Remote) only `children`. */
+function RailProjects({ children }: { children: React.ReactNode }) {
+  const ws = useWorkspace();
+  const at = ws.shown?.id ?? null;
+  if (ws.hosts.length === 0 || !at) return <>{children}</>;
+  return (
+    <>
+      {ws.hosts.map((h) => h.id === at ? <Fragment key={h.id}>{children}</Fragment>
+        : <Fragment key={h.id}>{h.projects.map((p) => <ElsewhereRow key={p.id} host={h} project={p} />)}</Fragment>)}
+    </>
+  );
+}
+
+/** HT-177: a project of a computer the window doesn't show now, from that computer's directory (no icon, no Coordinator's
+ *  dot): its colour dot, its name, and the computer's label at the right end unless it is this computer's own. */
+function ElsewhereRow({ host, project: p }: { host: Host; project: HostProject }) {
+  const own = host.state === "this";
+  const cut = !isReachable(host.state);
+  const to: Route = { page: "project", id: p.id };
+  const tip = own ? p.name : railTip(p.name, host);
+  return (
+    <a className={`nav-item elsewhere${cut ? " host-off-project" : ""}`} href={href(to)} title={tip} data-host={host.id}
+      onClick={(e) => { e.preventDefault(); openOn(host.id, to); }}>
+      <span className="dot" style={{ background: p.color ?? "var(--text-3)" }} /><span>{p.name}</span>
+      {!own && <span className="meta"><ComputerLabel name={host.name} title={tip} />{cut && <MonitorOff className="icon sm" />}</span>}
+    </a>
   );
 }
 

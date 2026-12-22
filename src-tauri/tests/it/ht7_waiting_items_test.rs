@@ -277,7 +277,8 @@ async fn an_answer_with_answers_item_reaches_the_chief_with_the_items_cards_name
     assert!(prompt.ends_with("]\n\nJSON, but  *indented*"), "your message comes last, as you wrote it: {prompt}");
     // the chat keeps your message as written, with what it answers
     let m = chat::messages(&h.st.db, &main).unwrap().into_iter().rfind(|m| m.role == "user").unwrap();
-    assert_eq!((m.body_md.as_deref(), m.meta), (Some("JSON, but  *indented*"), Some(json!({"answers": first}))));
+    assert_eq!((m.body_md.as_deref(), m.meta), (Some("JSON, but  *indented*"), Some(json!({"answers": first, "device": {"id": "11111111-1111-4111-8111-111111111111", "name": "MacBook"}}))),
+               "HT-177: sent from MacBook, it keeps that device too");
     assert!(chat::item(&h.st.db, &first).unwrap().ask.answered_at.is_some());
 
     // answered already, asked in no chat, or asked elsewhere: refused, and nothing is saved or started
@@ -342,7 +343,8 @@ async fn an_answer_that_waits_in_the_queue_answers_at_once_and_taken_out_the_ite
     h.until("the Chief is answering", || h.st.data_dir.join("chat/fake-waiting").exists()).await;
     let queued = || app_chat::queue(&h.st, &main).unwrap();
     c.answer("full", &main, "CSV", &item).await.unwrap();
-    assert_eq!(queued().iter().map(|q| (q.body_md.as_str(), q.meta.clone())).collect::<Vec<_>>(), [("CSV", Some(json!({"answers": item})))]);
+    assert_eq!(queued().iter().map(|q| (q.body_md.as_str(), q.meta.clone())).collect::<Vec<_>>(), [("CSV", Some(json!({"answers": item, "device": {"id": "11111111-1111-4111-8111-111111111111", "name": "MacBook"}})))],
+               "HT-177: queued from MacBook, it keeps that device too");
     assert!(c.waits().await.is_empty(), "it has its answer while the message waits");
     assert_eq!(c.answer("full", &main, "JSON", &item).await.unwrap_err(), "You answered this already.");
     // you take it out: the question waits again, and the window hears it
