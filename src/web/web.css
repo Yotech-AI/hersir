@@ -331,15 +331,14 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
 .menu-note { margin: 0; padding: var(--pwa-space-2) var(--pwa-space-3); color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
 /* HT-178: Projects, every computer's together: a row is the project (its key in mono, its name) and its computer's name as
    a small label at the end; the projects of a computer that can't be reached now sit under one line that says so, in
-   text-2. The label: Meta in text-2 on a hairline pill, never in capitals. */
+   text-2. HT-179: the label is the desktop's (.computer-label, components.css): plain text-3 with no line around it, cut
+   with … when long; --fs-xs is 13px here. */
 .menu-project { flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--pwa-space-2); width: 100%; border: 0;
   background: transparent; text-align: left; cursor: pointer; }
 .menu-project .menu-row-title { flex: 1; }
 .menu-project.off { color: var(--text-2); }
 .menu-host-note { padding-bottom: 0; }
-.host-tag { display: inline-flex; flex: none; align-items: center; max-width: 45%; height: 20px; padding: 0 var(--pwa-space-2);
-  border: 1px solid var(--line); border-radius: var(--radius-full); color: var(--text-2); font: var(--type-meta); letter-spacing: var(--type-meta-spacing);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-project .computer-label { flex: none; }
 .menu-you { display: flex; flex: none; align-items: center; gap: var(--pwa-space-3); min-height: 64px; padding: var(--pwa-space-3); border-top: 1px solid var(--line);
   border-radius: 0; color: var(--text); text-decoration: none; }
 .menu-you:hover, .menu-you.on { background: var(--raised); }

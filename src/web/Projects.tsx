@@ -1,13 +1,14 @@
 // HT-178: every computer of the account and its projects at once, on app.hersir.dev. The side menu (C9) has Projects: the
 // projects of every computer together, in the account's order of computers, each with a small label with its computer's
-// name ("linux pc"). They are each computer's own list as it last told it (`remote_directory`, kept on this device), so a
-// computer that is asleep still shows its projects, under one line that says so and when it was last seen ("linux pc is
-// offline · last seen 14:05"), and one that is signed out says that.
+// name ("linux pc"), the desktop's own (HT-179: ComputerLabel). They are each computer's own list as it last told it
+// (`remote_directory`, kept on this device), so a computer that is asleep still shows its projects, under one line that says
+// so and when it was last seen ("linux pc is offline · last seen 14:05"), and one that is signed out says that.
 //
 // A project opens its board on a phone (#/board/project/<id>, read-only, HT-153) on its own computer, which the chat then
 // works on too. At 600 px and wider, where the board opens on the computer, it opens that computer's chat.
 import type { Host } from "../types";
 import { isReachable } from "../lib/remote";
+import { ComputerLabel } from "../components/ComputerLabel";
 import { SIGNED_OUT_LINE } from "./pair";
 import { sinceText } from "./screens";
 
@@ -25,11 +26,6 @@ export function hostNote(h: Host, now = Date.now()): string | null {
     case "removed": return `This device was removed from ${h.name}`;
     default: return null;
   }
-}
-
-/** A computer's name as a small label beside a project (and a chat message from it). */
-export function HostTag({ name }: { name: string }) {
-  return <span className="host-tag" title={name}>{name}</span>;
 }
 
 /** Projects in the side menu: every computer's, each with its computer's label. `onPick`: a project was picked (its
@@ -51,7 +47,7 @@ export function AllProjects({ hosts, onPick }: { hosts: Host[]; onPick: (hostId:
                   <button type="button" className={`menu-row menu-project${isReachable(h.state) ? "" : " off"}`} data-project={p.id}
                     onClick={() => onPick(h.id, p.id)}>
                     <span className="menu-row-title">{p.key && <span className="id">{p.key}</span>} {p.name}</span>
-                    <HostTag name={h.name} />
+                    <ComputerLabel name={h.name} />
                   </button>
                 </li>
               ))}

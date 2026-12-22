@@ -42,7 +42,7 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import { applyAppearance, getAppearance } from "../lib/appearance";
 import { HOST_PARAM, select } from "../lib/hosts";
-import { markWebApp, setFileUploader } from "../lib/webApp";
+import { markWebApp, setFileUploader, setWebDevice } from "../lib/webApp";
 import type { Host } from "../types";
 import { APP_VERSION, Client, NOT_LISTED, WATCH, offline, type BlobAnswer } from "./client";
 import {
@@ -448,6 +448,8 @@ function startClient(d: WebDevice): Client {
   if (client) return client;
   const c = new Client(d);
   client = c;
+  // HT-179: a message sent from this browser has no label over it in the chat; one from any other device has
+  setWebDevice(c.deviceId);
   selected = startHost(d);
   startOn(selected);
   const uploadAll = async (files: File[]): Promise<string[]> => {
