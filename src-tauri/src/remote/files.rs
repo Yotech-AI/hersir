@@ -33,7 +33,7 @@ use gizai_cloud_client::noise::BLOB_SALT;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
-use super::{Caller, noise, now, pairing};
+use super::{Caller, account, noise, now};
 use crate::AppState;
 
 /// Where a host keeps its devices' uploads: `<data dir>/remote-uploads/<upload id>/<name>`.
@@ -380,7 +380,7 @@ pub fn upload(st: &AppState, host_id: &str, path: &Path) -> Result<String, Strin
     if meta.len() > MAX_FILE {
         return Err(TOO_LARGE.into());
     }
-    let host = pairing::host(st, host_id).map(|h| h.name).unwrap_or_else(|| "the other computer".into());
+    let host = account::host(st, host_id).map(|h| h.name).unwrap_or_else(|| "the other computer".into());
     let mut tries = 0;
     loop {
         tries += 1;

@@ -24,7 +24,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { answerChatOn, sendChat, setAgentStatus, setChiefRunsOn, setCoordinatorsRunsOn, stopChat, threadRunsOn, coordinatorsRunsOn } from "../../api";
 import { loadChatClis } from "../../lib/chatClis";
 import { go, href } from "../../router";
-import { dayLabel, fromClaudeDesktop, groupMessages, PHONE_SUGGESTIONS, startsDay, SUGGESTIONS, type Group } from "../../lib/chat";
+import { dayLabel, editedOf, editedText, fromClaudeDesktop, groupMessages, PHONE_SUGGESTIONS, replyQuote, startsDay, SUGGESTIONS, timeOfDay, turnIn, turnsOf, type Group } from "../../lib/chat";
 import { chatSideKey, setChatCards } from "../../lib/chatSide";
 import { chatCards, chatHolds } from "../../lib/chatPages";
 import { clearDraft } from "../../lib/drafts";
@@ -37,13 +37,14 @@ import { useDropZone } from "../../lib/useDropZone";
 import type { ChatCli, ChatMessage, ChatThread as Thread, Member, RunsOn } from "../../types";
 import { MarkdownView } from "../MarkdownView";
 import type { EditorHandle } from "../MarkdownEditor";
-import { MessageGroup, OutgoingMessage } from "./ChatMessage";
+import { MessageActions, MessageGroup, OutgoingMessage, RESUME, endsStopped } from "./ChatMessage";
+import { TurnMap } from "./TurnMap";
 import { PendingActions } from "./PendingActions";
 import { RunsOnPanel } from "./RunsOnPanel";
 import { useHeldCards } from "./useHeldCards";
 import { Answering } from "./Answering";
-import { answeringItem, blockAttr, blockOf, fromCoordinator, isChiefItem, nextStep, shownOf, useHiddenWaits, useWaitingItems, useWaitingRead, waitBlocks } from "../../lib/waiting";
-import { WaitingForYou, WaitingPill } from "./WaitingForYou";
+import { answeringItem, blockAttr, blockOf, cornerWidth, fromCoordinator, holdsAnswer, isChiefItem, nextStep, shownOf, useHiddenWaits, useWaitingItems, useWaitingRead, waitBlocks } from "../../lib/waiting";
+import { WaitingAsk, WaitingForYou, WaitingPill, WaitingSheet } from "./WaitingForYou";
 import { useWaitingTakes } from "../../lib/useTeams";
 import { AskContext, type AskPlaces } from "./AskBlock";
 import { FOCUS_BOX_EVENT, lastAnswerAsks } from "../../lib/asks";
@@ -58,7 +59,7 @@ import { useWorkspace } from "../../lib/hosts";
 import { onNewSession } from "../../lib/session";
 import { usePhoneLayout } from "../phone/usePhone";
 import { isWebApp } from "../../lib/webApp";
-import { chiefWords, Composer, useFileCheck, type ChatButtons, type ComposerText } from "./Composer";
+import { answerWords, chiefWords, Composer, useFileCheck, type ChatButtons, type ComposerText } from "./Composer";
 import { ChatQueue } from "./ChatQueue";
 import { StatusDot } from "../../web/StatusDot";
 import { addWaiting, dropWaiting, lostConnection, useKeptChat, type WaitingMessage } from "../phone/outbox";
@@ -142,15 +143,32 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // HT-152: on a phone nothing is hidden: it has no pill to show them again, and Waiting for you is a place of its own there.
   const phone = usePhoneLayout();
   const shownWaits = useMemo(() => (phone ? waits : shownOf(waits, hiding.hidden)), [phone, waits, hiding.hidden]);
-  const waitBlockList = useMemo(() => waitBlocks(shownWaits), [shownWaits]);
   // HT-142: with Teams on, the shared cards assigned to you that wait for your Take, at the top of Waiting for you
   const takes = useWaitingTakes();
+  // The sheet above the text box (Claude's) holds the oldest ask of the Chief's or a Coordinator's that waits; in the chat
+  // and under Waiting for you it is one line, or nothing. Not while the bar above the text box says what the next message
+  // answers (`answering`, HT-7): that ask is answered there. Not on a phone, whose asks are its own blocks (HT-151).
+  const sheetAsks = useMemo(() => (phone ? [] : shownWaits.filter(isChiefItem)), [phone, shownWaits]);
   // HT-7: what the next message answers. Once it has its answer (from here or another device) or is dismissed, it is gone.
   // HT-45: or what a project's Coordinator asked in its own thread, which Waiting for you lists here: the answer goes there.
   // What the Chief asked is known in the chat you write in too, so a ready answer to a Coordinator's question below isn't
   // taken for this chat's answer starting.
   const asked = useWaitingItems(!!item || (!readOnly && !!threadId));
   const answering = answeringItem(item, threadId, asked, readOnly ? null : waitingList);
+  // HT-17: before any ask, what an answer asks before a tool runs: the answer waits on it ("Waiting for your OK below")
+  const sheetTool = useMemo(() => (phone ? undefined : shownWaits.find(holdsAnswer)), [phone, shownWaits]);
+  const sheetAsk = answering || sheetTool ? undefined : sheetAsks[0];
+  const sheetItem = sheetTool ?? sheetAsk;
+  // what the pill counts and steps through, and Waiting for you lists: what waits and shows, but the sheet's
+  const listedWaits = useMemo(() => (sheetItem ? shownWaits.filter((w) => w.id !== sheetItem.id) : shownWaits), [shownWaits, sheetItem]);
+  // what the next message answers: the address's ask, else the sheet's (T3 Code's: your own answer goes in the text box)
+  const replyTo = answering ? { id: answering.id, coordinator: !!answering.coordinator }
+    : sheetAsk ? { id: sheetAsk.id, coordinator: fromCoordinator(sheetAsk.id, asked) } : null;
+  const chief = chiefWords(ws.remote && ws.shown ? ` on ${ws.shown.name}` : "");
+  const boxWords = sheetAsk ? answerWords(chief) : chief;
+  const waitBlockList = useMemo(() => waitBlocks(listedWaits), [listedWaits]);
+  // what the pill counts: all that waits, hidden or not, but the sheet's
+  const pillCount = waits.length - (sheetItem ? 1 : 0);
   // the message the chat opens at: a search hit's (HT-28), else what the Chief asked (HT-7); a Coordinator's question was
   // asked in its own thread, so the chat opens at its end, where Waiting for you is
   const target = shownAt ?? (answering && !answering.coordinator ? answering.id : null);
@@ -184,6 +202,18 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // another height is the page's (a group measured, the box clamping), not yours: at the end, the chat stays there.
   const seen = useRef(-1);
   const paused = agent.status !== "active";
+  // Jeffrey's boss (2026-12-21): on a computer what waits floats in the chat's bottom right corner instead of at its end, so
+  // the chat stays in sight: the pill on top, a row per block, the block up and down are at open. It is as wide as the room
+  // beside the chat's column, and starts folded to the pill when that is too little (cornerWidth), and while the sheet holds
+  // what an answer asks before a tool runs, so one thing with buttons is in front; the pill's last button folds and unfolds it.
+  const corner = !phone;
+  const [fold, setFold] = useState<boolean | null>(null);
+  // its width (null: too little room) and the height the conversation leaves it, so its top stays in the window; null: not measured
+  const [room, setRoom] = useState<{ width: number | null; max: number } | null>(null);
+  // HT-142: with only shared cards to take it doesn't fold: the pill, which unfolds it, shows nothing then
+  const folded = pillCount > 0 && (fold ?? (room?.width === null || !!sheetTool));
+  // a new one in the sheet folds it again, and once it is gone it is as before
+  useEffect(() => { setFold(null); }, [sheetTool?.id]);
   // HT-12: the block of Waiting for you that up and down above the text box are at
   const [waitStep, setWaitStep] = useState(0);
   const waitAt = Math.min(waitStep, Math.max(0, waitBlockList.length - 1));
@@ -192,10 +222,15 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   const toWaiting = (to: number) => {
     const at = nextStep(to, 0, waitBlockList.length);
     setWaitStep(at);
-    const find = () => scroller.current?.querySelector<HTMLElement>(`[${blockAttr}="${at}"]`);
-    const block = find();
+    setFold(false);
+    const find = () => zone.current?.querySelector<HTMLElement>(`[${blockAttr}="${at}"]`);
+    const scroll = (b: HTMLElement | null | undefined) => { if (b && typeof b.scrollIntoView === "function") b.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
     keptAt.current = null;
     stickMessage.current = false;
+    // in the corner the block opens in its row's place (or once the corner unfolds) at the next render, and only the corner
+    // scrolls, to the whole of it: the chat goes on following its end
+    if (corner && !skipAsks.has(waitBlockList[at]?.id ?? "")) { requestAnimationFrame(() => scroll(find())); return; }
+    const block = find();
     if (!block) {
       // HT-82: an ask under the chat's last answer, which isn't drawn while the view is far above it: there first
       if (!skipAsks.has(waitBlockList[at]?.id ?? "") || groups.length === 0) return;
@@ -205,7 +240,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
       return;
     }
     follow.unpin();
-    if (typeof block.scrollIntoView === "function") block.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    scroll(block);
   };
   // HT-62: the block to scroll to once it shows again (Show 2 hidden: the first of them; an address naming a hidden item)
   const [reveal, setReveal] = useState<string | null>(null);
@@ -270,7 +305,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     const stop = isWebApp() ? onNewSession(ask) : null;
     return () => { alive = false; stop?.(); };
   }, []);
-  useEffect(() => { setSendError(null); }, [threadId]);
+  useEffect(() => { setSendError(null); setEditing(null); }, [threadId]);
   // another chat opens at its end: before the layout effect below that opens it at a message instead (HT-7, HT-28), so
   // that one decides (HT-39: at the end, a resize keeps the chat there)
   useLayoutEffect(() => { follow.pin(); }, [threadId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -347,6 +382,15 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     watch.observe(c);
     return () => watch.disconnect();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // whether the corner has room beside the chat's column, and how tall it may be: as the window and the box's part change
+  useEffect(() => {
+    const z = zone.current, c = content.current, s = scroller.current;
+    if (!corner || !z || !c || !s || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => setRoom({ width: cornerWidth(z.clientWidth, c.offsetWidth), max: s.clientHeight - 16 }));
+    watch.observe(z);
+    watch.observe(s);
+    return () => watch.disconnect();
+  }, [corner]);
   // GA-398: on the phone the conversation gets shorter when the keyboard comes up. The newest message stays on screen
   // (followEnd) when Waiting for you would otherwise fill the view. Approve and Discard, in the message, stay reachable.
   useEffect(() => {
@@ -390,10 +434,31 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // Files dropped anywhere on the Chat page go to the message (a drawer's Files box, open over it, takes them first).
   const dropping = useDropZone(zone, (paths) => { void box.current?.add(paths); }, { on: !paused && !readOnly });
 
+  // Jeffrey's Reply and Edit (T3 Code's, under a message): Reply puts the answer's start at the top of the box as a quote;
+  // Edit puts your message after what the box holds, and the next message sent from the box goes as that message edited
+  // (lib/chat.ts editedText), at the end of the chat. Then the caret is at the end of the box.
+  const [editing, setEditing] = useState<ChatMessage | null>(null);
+  const put = (text: string) => {
+    box.current?.set(text);
+    requestAnimationFrame(() => { editor.current?.focus(); editor.current?.goto(text.length); });
+  };
+  const actionsNow = useRef<{ reply: (text: string) => void; edit: (m: ChatMessage) => void }>(null!);
+  actionsNow.current = {
+    reply: (text) => put(`${replyQuote(text)}${box.current?.text() ?? ""}`),
+    edit: (m) => {
+      const now = (box.current?.text() ?? "").trim(), old = m.bodyMd ?? "";
+      setEditing(m);
+      put(now ? `${now}\n\n${editedOf(old)?.text ?? old}` : editedOf(old)?.text ?? old);
+    },
+  };
+  // the same until the chat changes, so the messages don't draw again (GA-176)
+  const actions = useMemo(() => ({ reply: (t: string) => actionsNow.current.reply(t), edit: (m: ChatMessage) => actionsNow.current.edit(m) }), []);
+
   // `typed`: the text as Enter saw it. `ready` (HT-7): a ready answer, which goes as written and on its own: what is in the
   // box, and the files added there, stay for a next message.
   const send = async (typed?: string, ready?: string) => {
-    const text = ready ?? (typed ?? box.current?.text() ?? "").trim();
+    const written = (typed ?? box.current?.text() ?? "").trim();
+    const text = ready ?? (editing && written ? editedText(editing.bodyMd ?? "", written) : written);
     const added = ready === undefined ? box.current?.files() ?? [] : [];
     // HT-23: the picks of the pills for the projects it names; a ready answer goes as written, without them
     const picks = ready === undefined ? box.current?.picks() ?? [] : [];
@@ -427,8 +492,8 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     setBusy(true);
     setSendError(null);
     try {
-      const id = picks.length ? await sendChat(threadId, text, null, added, answering?.id, picks)
-        : await sendChat(threadId, text, null, added, ...(answering ? [answering.id] : []));
+      const id = picks.length ? await sendChat(threadId, text, null, added, replyTo?.id, picks)
+        : await sendChat(threadId, text, null, added, ...(replyTo ? [replyTo.id] : []));
       // HT-149: the computer has it: Sending… goes, and the message stays until the chat's own takes its place
       if (out) setOutbox((o) => o.map((x) => (x.key === out.key ? { ...x, stored: true } : x)));
       if (ready === undefined) {
@@ -436,9 +501,10 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
         // keeps both. HT-149: on the phone the box emptied at Send, and what you typed since stays.
         if (!out) clearDraft(from);
         setFileNote(null);
+        setEditing(null);
       }
       // HT-45: an answer to a Coordinator's question starts its turn in its own thread, not an answer here
-      if (!working && !answering?.coordinator) setWorking(true);
+      if (!working && !replyTo?.coordinator) setWorking(true);
       keptAt.current = null;
       follow.pin();
       if (id !== threadId) (onCreated ?? ((made: string) => go({ page: "chat", id: made })))(id);
@@ -528,6 +594,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   const groups = useMemo(() => groupMessages(messages), [messages]);
   const groupsNow = useRef(groups);
   groupsNow.current = groups;
+  const turns = useMemo(() => turnsOf(groups), [groups]);
   // HT-82: the asks whose blocks are under the chat's last answer, right above Waiting for you, which leaves them out; the
   // pill still counts them, and its up and down go to their blocks there (AskContext's `place`)
   const lastAsks = useMemo(() => (readOnly ? [] : lastAnswerAsks(groups)), [groups, readOnly]);
@@ -543,7 +610,8 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
       const at = blockOf(waitBlockList, id);
       return at < 0 ? undefined : { at, current: at === pillAt };
     },
-  }), [readOnly, skipAsks, waitBlockList, pillAt]);
+    docked: (id: string) => id === sheetAsk?.id,
+  }), [readOnly, skipAsks, waitBlockList, pillAt, sheetAsk?.id]);
   // The cards the Chief's answers link are the chat's too (GA-298): the Board tab marks them, and their project is the
   // chat's when the chat isn't about cards. GA-420: of the whole chat, also before the messages shown (useChat's
   // `linkedCards`), and those linked since.
@@ -632,11 +700,12 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
       if (!waits.some((w) => w.id === reveal)) setReveal(null); // it waits no longer
       return;
     }
-    if (!scroller.current?.querySelector(`[${blockAttr}="${at}"]`)) return;
+    if (corner && folded) { setFold(false); return; }
+    if (!zone.current?.querySelector(`[${blockAttr}="${at}"]`)) return;
     // at the next frame: a scroll in the render that brought the blocks back is undone as the chat settles
     const frame = requestAnimationFrame(() => { setReveal(null); toWaiting(at); });
     return () => cancelAnimationFrame(frame);
-  }, [reveal, loaded, waitBlockList]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [reveal, loaded, waitBlockList, folded]); // eslint-disable-line react-hooks/exhaustive-deps
   // HT-9: asked before the messages shown, in a long chat: the ones before them come, a page at a time, until it is among
   // them. Once for each first message shown, so a page that couldn't come isn't asked for over and over. HT-28: a search
   // hit can be months back, so it asks for the most a page holds (500) at a time.
@@ -773,6 +842,11 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   const landedTop = landed ? sightTop(landed) : null;
   if (landedTop !== null) virt.scrollOffset = Math.max(0, landedTop);
   const rows = virt.getVirtualItems();
+  // T3 Code's turn map: the turn of the group at the middle of the view (the last one when the chat ends above it); a dash
+  // goes to its turn, at the top of the view
+  const middle = (virt.scrollOffset ?? 0) + (virt.scrollRect?.height ?? 0) / 2;
+  const inView = rows.find((r) => r.end > middle)?.index ?? rows[rows.length - 1]?.index ?? 0;
+  const toTurn = (at: number) => { keptAt.current = null; anchor.current = null; follow.unpin(); virt.scrollToIndex(at, { align: "start" }); };
   const below = rows.length ? virt.getTotalSize() - (rows[rows.length - 1]!.end - above) : 0;
 
   return (
@@ -787,6 +861,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
           </div>
         </div>
       )}
+      <MessageActions.Provider value={readOnly ? null : actions}>
       <div className="chat-scroll" ref={scroller} tabIndex={readOnly ? 0 : undefined} aria-label={readOnly ? "An earlier chat" : undefined}
         role={readOnly ? "region" : undefined} onScroll={(e) => {
         const s = e.currentTarget;
@@ -876,15 +951,27 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
                 <>{WAITS_FOR_CONNECTION} · <button type="button" className="msg-state-cancel" onClick={() => dropWaiting(host, w.key)}>Cancel</button></>
               ) : waitsForHost(ws.shown?.name ?? "your computer")} />
           ))}
-          <WaitingForYou list={shownWaits} step={pillAt} you={youId} onAnswer={answerItem} onHide={phone ? undefined : hiding.hide} skip={skipAsks}
-            takes={takes} />
+          {/* on a phone; a computer has it in the corner */}
+          {!corner && <WaitingForYou list={listedWaits} step={pillAt} you={youId} onAnswer={answerItem} onHide={phone ? undefined : hiding.hide} skip={skipAsks}
+            takes={takes} />}
         </div>
       </div>
+      </MessageActions.Provider>
+      <TurnMap turns={turns} current={turnIn(turns, inView)} onGo={toTurn} />
       {readOnly && sendError && (
         <div className="chat-composer"><div className="chat-col"><div className="chat-banner bad" role="alert">{sendError}</div></div></div>
       )}
       {!readOnly && (
         <div className="chat-composer">
+          {corner && (pillCount > 0 || takes.length > 0) && (
+            <div className={`waiting-corner${folded ? " folded" : ""}`}
+              style={room === null ? undefined : { "--corner-max": `${room.max}px`, "--corner-w": room.width === null ? undefined : `${room.width}px` } as React.CSSProperties}>
+              <WaitingPill count={pillCount} shown={waitBlockList.length} hidden={waits.length - shownWaits.length} step={waitAt} onStep={toWaiting}
+                onShowHidden={showHidden} folded={folded} onFold={() => setFold(!folded)} />
+              {!folded && <WaitingForYou list={listedWaits} step={waitAt} you={youId} onAnswer={answerItem} onHide={hiding.hide} skip={skipAsks} onStep={toWaiting}
+                takes={takes} />}
+            </div>
+          )}
           <div className="chat-col">
             {paused && (
               <div className="chat-banner"><span>{agent.name} is paused, so it can't answer.</span>
@@ -895,13 +982,19 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
               <div className="chat-banner warn" role="alert"><span>{fileNote}</span>
                 <button className="btn ghost sm icon-only" aria-label="Close" title="Close" onClick={() => setFileNote(null)}><X className="icon sm" /></button></div>
             )}
+            {editing && (
+              <div className="chat-banner" role="status"><span>{`Editing your message from ${timeOfDay(editing.createdAt)}: it goes again at the end of the chat, marked Edited.`}</span>
+                <button className="btn ghost sm icon-only" aria-label="Stop editing" title="Stop editing" onClick={() => setEditing(null)}><X className="icon sm" /></button></div>
+            )}
             {answering && <Answering item={answering} disabled={paused || busy} onAnswer={(a) => { void send(undefined, a); }} onError={setSendError} />}
             {follow.away && <JumpToLatest onJump={follow.jump} />}
-            {/* HT-152: on a phone, Waiting's count is in the Places bar and Waiting for you a place of its own: no pill here */}
-            {!phone && <WaitingPill count={waits.length} shown={waitBlockList.length} hidden={waits.length - shownWaits.length} step={waitAt} onStep={toWaiting}
-              onShowHidden={showHidden} />}
-            <Composer key={draftKey} box={box} draftKey={draftKey} words={chiefWords(ws.remote && ws.shown ? ` on ${ws.shown.name}` : "")} takesAsked picks
+            {/* the pill is the corner's on a computer; HT-152: on a phone, Waiting's count is in the Places bar and Waiting for you
+                a place of its own: no pill here */}
+            {sheetTool && <WaitingSheet key={sheetTool.id} w={sheetTool} you={youId} onHide={hiding.hide} />}
+            {sheetAsk && <WaitingAsk key={sheetAsk.id} w={sheetAsk} onAnswer={answerItem} onHide={hiding.hide} more={sheetAsks.length - 1} />}
+            <Composer key={draftKey} box={box} draftKey={draftKey} words={boxWords} takesAsked picks
               onCheck={checkAdd} onNote={setFileNote} onSend={send} onStop={stop}
+              onResume={replyTo || !endsStopped(messages) ? undefined : () => { void send(undefined, RESUME); }}
               working={working} disabled={paused} busy={busy} pending={pending} editor={editor}
               runsOn={(projects) => (
                 <RunsOnPanel chief={{ value: runsOn, onPick: pickLine }} clis={clis ?? []} projects={projects} web={web}

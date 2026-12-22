@@ -17,6 +17,9 @@
 // HT-84: the cards to review are one block, "Ready for review" (its aria-label), with a row per card.
 // HT-82: what the Chief asks is its ask block (section.ask-block, its head .ask-head), labelled by its ask, which chatItem
 // reads: here it answers as the ask that waits, titled as its entry.
+// Jeffrey's boss (2026-12-21): on a computer Waiting for you floats in the chat's corner, the block you are at open and the
+// others one row each. These tests run there (HT-152: a phone hides nothing, as it has no pill to show them again): what
+// shows is the open block and the rows (shown), and a row's Hide for later is reached as you would, by clicking the row.
 // React renders the real ChatThread into the stand-in DOM of ChatCardMerge.test.tsx (copied: there is no DOM library in
 // the project), with querySelector for a block's place and closest for tag names. What waits is a store the test changes;
 // the api never answers; localStorage is a Map; animation frames run when the test says so.
@@ -90,6 +93,12 @@ class FakeNode {
     if (!m) throw new Error(`the stand-in DOM can't select ${sel}`);
     return this.all().slice(1).find((n) => n.nodeType === 1 && n.getAttribute(m[1]) === m[2]) ?? null;
   }
+  /** As Element.querySelectorAll, for one .class: a phone's chat asks for its message groups (HT-157). */
+  querySelectorAll(sel: string): FakeNode[] {
+    const m = /^\.([\w-]+)$/.exec(sel);
+    if (!m) throw new Error(`the stand-in DOM can't select all ${sel}`);
+    return this.all().slice(1).filter((n) => n.nodeType === 1 && (n.getAttribute("class") ?? "").split(" ").includes(m[1]!));
+  }
   /** Each block scrolled into view, kept in order. */
   scrollIntoView() { h.scrolled.push(this); }
   scrollTo() {}
@@ -158,6 +167,8 @@ const h = vi.hoisted(() => ({
   scrolled: [] as unknown[],
   /** HT-84: what pullRequestsFor answers for the card ids it is asked; null: it never answers. */
   pulls: null as null | ((ids: string[]) => PullRow[]),
+  /** The phone's layout; false: a computer's, with the corner. */
+  phone: false,
 }));
 vi.mock("../../api", async (orig) => {
   const real = await orig<Record<string, unknown>>();
@@ -199,6 +210,7 @@ vi.mock("../../lib/hosts", async (orig) => {
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: () => Promise.resolve() }));
 vi.mock("../MarkdownEditor", () => ({ MarkdownEditor: () => null }));
 vi.mock("../../lib/useDropZone", () => ({ useDropZone: () => false }));
+vi.mock("../phone/usePhone", () => ({ PHONE_QUERY: "(max-width: 599px)", usePhoneLayout: () => h.phone, useVisualViewport: () => {} }));
 vi.mock("../../lib/useLiveRuns", () => ({ useLiveRuns: () => [] }));
 // HT-82: an ask's block reads its ask (chatItem, by its id): it answers as the ask that waits, titled as its entry of the list
 vi.mock("../../lib/useData", () => ({ useData: (fetch: () => unknown, deps: unknown[] = []) => {
@@ -223,6 +235,9 @@ const review = (n: number, since = n): Waiting => ({ id: `review:t${n}`, kind: "
 /** An agent run's question before a tool runs (HT-19). */
 const runAsk = (n: number): Waiting => ({ id: `permission:r${n}:fake-ask-1`, kind: "permission", project: { id: "p1", name: "billing" },
   card: { id: `BILL-${n}`, title: `Card ${n}` }, title: `Backend Agent asks to run a command ${n}`, commands: ["npm test"], since: n, links: linkTo(n) });
+/** What the Chief's answer asks before a tool runs (HT-17): no card, no project. */
+const chiefTool = (n: number): Waiting => ({ id: `permission:chat-run-${n}:req-1`, kind: "permission", title: "The Chief asks to use Read",
+  text: "Read /work/SKILL.md", since: n, links: [] });
 /** What the Chief asks you in this chat (message m<n>). */
 const question = (n: number): Waiting => ({ id: `m${n}`, kind: "question", title: `The Chief asks ${n}`, text: `Which one ${n}?`, since: n, links: [] });
 
@@ -261,13 +276,21 @@ const click = async (n: FakeNode | undefined) => {
 // what shows
 // HT-82: what the Chief asks is its ask block (AskBlock), titled by its ask
 const blocks = () => container.all().filter((n) => n.nodeName === "SECTION" && (cls(n).includes("waiting-block") || cls(n).includes("ask-block")));
-const shown = () => blocks().map((b) => b.getAttribute("aria-label"));
+/** In the corner a block you aren't at is a row (wf-row): its title, the cards to review's without their count. */
+const rowLabel = (r: FakeNode) => (r.all().find((n) => n.nodeName === "B")?.textContent ?? "").replace(/^(Ready for review) · .*$/, "$1");
+const shown = () => container.all().filter((n) => blocks().includes(n) || (n.nodeName === "BUTTON" && cls(n).includes("wf-row")))
+  .map((n) => (n.nodeName === "BUTTON" ? rowLabel(n) : n.getAttribute("aria-label")));
 const section = () => container.all().find((n) => n.nodeName === "SECTION" && cls(n).includes("waiting-for-you"));
 const pill = () => container.all().find((n) => cls(n).includes("waiting-pill"));
 const inPill = (c: string) => pill()?.all().find((n) => cls(n).includes(c));
 const pillButton = (label: string) => pill()?.all().find((n) => n.nodeName === "BUTTON" && n.getAttribute("aria-label") === label);
 const block = (title: string) => blocks().find((b) => b.getAttribute("aria-label") === title);
-const hideOf = (title: string) => block(title)?.all().find((n) => n.nodeName === "BUTTON" && n.getAttribute("aria-label") === "Hide for later");
+/** The block's Hide for later; a row is clicked first, which opens its block, as you would. */
+const hideOf = (title: string) => {
+  const r = block(title) ? undefined : container.all().find((n) => n.nodeName === "BUTTON" && cls(n).includes("wf-row") && rowLabel(n) === title);
+  if (r) act(() => { fire(r, "click"); });
+  return block(title)?.all().find((n) => n.nodeName === "BUTTON" && n.getAttribute("aria-label") === "Hide for later");
+};
 const current = () => blocks().filter((b) => b.getAttribute("aria-current") === "true").map((b) => b.getAttribute("aria-label"));
 const keptHidden = () => JSON.parse(kept.get("hersir.waiting.hidden") ?? "[]");
 const lastScrolled = () => {
@@ -278,7 +301,7 @@ const lastScrolled = () => {
 beforeEach(() => {
   kept.clear();
   queued.clear();
-  Object.assign(h, { list: [hold(1), hold(2), hold(3)], failed: false, remote: null, asked: [], calls: [], scrolled: [], pulls: null });
+  Object.assign(h, { list: [hold(1), hold(2), hold(3)], failed: false, remote: null, asked: [], calls: [], scrolled: [], pulls: null, phone: false });
 });
 afterEach(async () => { await unmount(); vi.useRealTimers(); });
 
@@ -294,10 +317,10 @@ describe("Hide for later in a block's head", () => {
       expect(cls(b)).toEqual(expect.arrayContaining(["btn", "ghost", "sm"]));
       expect(b.all().some((n) => n.nodeName === "svg" && cls(n).includes("lucide-eye-off"))).toBe(true);
     }
-    // HT-82: an ask's head is its block's (ask-head)
+    // HT-82: an ask's head is its block's (ask-head); the ask is in the sheet above the text box, whose head folds it first
     const head = block("The Chief asks 2")!.all().find((n) => cls(n).includes("ask-head"))!;
     const buttons = head.childNodes.filter((n) => n.nodeName === "BUTTON").map((n) => n.getAttribute("aria-label"));
-    expect(buttons).toEqual(["Hide for later", "Dismiss The Chief asks 2"]);
+    expect(buttons).toEqual(["Fold the question", "Hide for later", "Dismiss The Chief asks 2"]);
     // a card's block has no ×
     expect(block("BILL-1 is on hold")!.all().some((n) => n.getAttribute("aria-label")?.startsWith("Dismiss"))).toBe(false);
   });
@@ -310,7 +333,8 @@ describe("Hide for later in a block's head", () => {
     await click(hideOf("BILL-2 is on hold"));
     expect(shown()).toEqual(["BILL-1 is on hold", "BILL-3 is on hold"]);
     expect(inPill("wf-count")?.textContent).toBe("3 waiting for you");
-    expect(inPill("wf-step")?.textContent).toBe("1 of 2");
+    // you were at it (its row opened it), so the pill is at the next one
+    expect(inPill("wf-step")?.textContent).toBe("2 of 2");
     const show = inPill("wf-show")!;
     expect(show.textContent).toBe("Show 1 hidden");
     expect(show.getAttribute("title")).toBe("Show 1 hidden");
@@ -343,24 +367,32 @@ describe("up and down while some are hidden", () => {
     h.list = [hold(1), hold(2), hold(3), hold(4)];
     await mount();
     await click(hideOf("BILL-2 is on hold"));
+    // you were at it (its row opened it), so the pill is at the next one; back to the first
+    expect(inPill("wf-step")?.textContent).toBe("2 of 3");
+    expect(current()).toEqual(["BILL-3 is on hold"]);
+    await click(pillButton("Previous"));
     expect(inPill("wf-step")?.textContent).toBe("1 of 3");
     expect(pillButton("Previous")?.hasAttribute("disabled")).toBe(true);
     await click(pillButton("Next"));
+    await frames();
     expect(inPill("wf-step")?.textContent).toBe("2 of 3");
     expect(lastScrolled()).toEqual({ title: "BILL-3 is on hold", at: "1" });
     expect(current()).toEqual(["BILL-3 is on hold"]);
     await click(pillButton("Next"));
+    await frames();
     expect(inPill("wf-step")?.textContent).toBe("3 of 3");
     expect(lastScrolled()).toEqual({ title: "BILL-4 is on hold", at: "2" });
     expect(pillButton("Next")?.hasAttribute("disabled")).toBe(true);
     await click(pillButton("Previous"));
     await click(pillButton("Previous"));
+    await frames();
     expect(inPill("wf-step")?.textContent).toBe("1 of 3");
     expect(lastScrolled()).toEqual({ title: "BILL-1 is on hold", at: "0" });
     // the count goes to the block it is at
     await click(pillButton("Next"));
     h.scrolled = [];
     await click(inPill("wf-count"));
+    await frames();
     expect(lastScrolled()).toEqual({ title: "BILL-3 is on hold", at: "1" });
   });
 
@@ -409,6 +441,7 @@ describe("after a restart", () => {
     expect(inPill("wf-show")?.textContent).toBe("Show 1 hidden");
     await click(inPill("wf-show"));
     await frames();
+    await frames();
     expect(shown()).toEqual(["BILL-1 is on hold", "BILL-2 is on hold", "BILL-3 is on hold"]);
     expect(lastScrolled()).toEqual({ title: "BILL-2 is on hold", at: "1" });
   });
@@ -431,7 +464,8 @@ describe("after a restart", () => {
     await click(hideOf("BILL-1 is on hold"));
     await waits([hold(1), hold(2), hold(3), question(9)]);
     expect(shown()).toEqual(["BILL-2 is on hold", "BILL-3 is on hold", "The Chief asks 9"]);
-    expect(inPill("wf-count")?.textContent).toBe("4 waiting for you");
+    // the Chief's ask is in the sheet above the text box: the pill counts the rest
+    expect(inPill("wf-count")?.textContent).toBe("3 waiting for you");
     expect(inPill("wf-show")?.textContent).toBe("Show 1 hidden");
   });
 });
@@ -448,6 +482,7 @@ describe("an address naming a hidden item (its notification, #/chat?item=<id>)",
     h.scrolled = [];
     await mount("m2");
     await frames();
+    await frames();
     expect(shown()).toEqual(["BILL-1 is on hold", "The Chief asks 2"]);
     expect(keptHidden()).toEqual([{ id: "hold:t3", since: 3 }]);
     expect(lastScrolled()).toEqual({ title: "The Chief asks 2", at: "1" });
@@ -461,6 +496,7 @@ describe("an address naming a hidden item (its notification, #/chat?item=<id>)",
     await click(hideOf("The Chief asks 2"));
     await unmount();
     await mount("m2");
+    await frames();
     await frames();
     expect(shown()).toEqual(["BILL-1 is on hold", "The Chief asks 2"]);
     await click(hideOf("The Chief asks 2"));
@@ -477,6 +513,7 @@ describe("an address naming a hidden item (its notification, #/chat?item=<id>)",
     await click(hideOf("BILL-1 is on hold"));
     await unmount();
     await mount("m2");
+    await frames();
     await frames();
     expect(shown()).toEqual(["The Chief asks 2"]);
     expect(keptHidden()).toEqual([{ id: "hold:t1", since: 1 }]);
@@ -609,6 +646,7 @@ describe("an agent run's question opened from its notification (#/chat?item=perm
     h.scrolled = [];
     await mount("permission:r2:fake-ask-1");
     await frames();
+    await frames();
     expect(shown()).toEqual(["BILL-1 is on hold", "Backend Agent asks to run a command 2"]);
     expect(keptHidden()).toEqual([{ id: "hold:t3", since: 3 }]);
     expect(lastScrolled()).toEqual({ title: "Backend Agent asks to run a command 2", at: "1" });
@@ -620,6 +658,7 @@ describe("an agent run's question opened from its notification (#/chat?item=perm
     h.list = [hold(1), hold(2), runAsk(3)];
     h.scrolled = [];
     await mount("permission:r3:fake-ask-1");
+    await frames();
     await frames();
     expect(lastScrolled()).toEqual({ title: "Backend Agent asks to run a command 3", at: "2" });
     expect(current()).toEqual(["Backend Agent asks to run a command 3"]);
@@ -645,11 +684,13 @@ describe("HT-84: the cards to review as one block, in the chat", () => {
     h.list = [hold(1), review(2), review(3), review(4)];
     await mount();
     expect(shown()).toEqual(["BILL-1 is on hold", "Ready for review"]);
-    expect(headCount()).toBe("3 cards");
-    expect(rowsIn()).toEqual(["BILL-2 Card 2", "BILL-3 Card 3", "BILL-4 Card 4"]);
     expect(inPill("wf-count")?.textContent).toBe("4 waiting for you");
     expect(inPill("wf-step")?.textContent).toBe("1 of 2");
+    // in the corner the block opens once the pill is at it
     await click(pillButton("Next"));
+    await frames();
+    expect(headCount()).toBe("3 cards");
+    expect(rowsIn()).toEqual(["BILL-2 Card 2", "BILL-3 Card 3", "BILL-4 Card 4"]);
     expect(inPill("wf-step")?.textContent).toBe("2 of 2");
     expect(pillButton("Next")?.hasAttribute("disabled")).toBe(true);
     expect(current()).toEqual(["Ready for review"]);
@@ -677,6 +718,7 @@ describe("HT-84: the cards to review as one block, in the chat", () => {
     // BILL-5 reaches Review
     await waits([hold(1), review(2), review(3), review(4), review(5)]);
     expect(shown()).toEqual(["BILL-1 is on hold", "Ready for review"]);
+    await click(pillButton("Next"));
     expect(rowsIn()).toEqual(["BILL-2 Card 2", "BILL-3 Card 3", "BILL-4 Card 4", "BILL-5 Card 5"]);
     expect(headCount()).toBe("4 cards");
     expect(inPill("wf-count")?.textContent).toBe("5 waiting for you");
@@ -705,6 +747,7 @@ describe("HT-84: the cards to review as one block, in the chat", () => {
     h.scrolled = [];
     await mount("review:t3");
     await frames();
+    await frames();
     expect(shown()).toEqual(["BILL-1 is on hold", "Ready for review"]);
     expect(rowsIn()).toEqual(["BILL-2 Card 2", "BILL-3 Card 3"]);
     expect(lastScrolled()).toEqual({ title: "Ready for review", at: "1" });
@@ -714,6 +757,7 @@ describe("HT-84: the cards to review as one block, in the chat", () => {
   it("a card that leaves Review leaves the block, and the block goes with its last row", async () => {
     h.list = [hold(1), review(2), review(3)];
     await mount();
+    await click(pillButton("Next"));
     expect(rowsIn()).toEqual(["BILL-2 Card 2", "BILL-3 Card 3"]);
     // merged, or sent back: the next read of waiting() no longer has it
     await waits([hold(1), review(3)]);
@@ -781,5 +825,156 @@ describe("HT-84: the cards to review as one block, in the chat", () => {
     await act(async () => { vi.advanceTimersByTime(120_000); });
     await flush();
     expect(asked()).toBe(first);
+  });
+});
+
+// Jeffrey's boss (2026-12-21): on a computer, in the chat's bottom right corner: the pill on top, the block you are at open,
+// every other block one row. Hiding, Show N hidden, up and down and the rows work on it there.
+describe("in the corner (a computer's)", () => {
+  beforeEach(() => { h.phone = false; });
+  /** The blocks open (the one you are at); shown() has the rows too. */
+  const opened = () => blocks().map((b) => b.getAttribute("aria-label"));
+  const corner = () => container.all().find((n) => cls(n).includes("waiting-corner"));
+  const rows = () => container.all().filter((n) => n.nodeName === "BUTTON" && cls(n).includes("wf-row"));
+  const rowTitles = () => rows().map((r) => r.all().find((x) => x.nodeName === "B")?.textContent);
+  const rowOf = (title: string) => rows().find((r) => r.all().find((x) => x.nodeName === "B")?.textContent === title);
+
+  it("is there, outside the conversation, with the pill on top; the block it is at is open, the others are rows", async () => {
+    await mount();
+    expect(corner()).toBeDefined();
+    expect(corner()!.closest(".chat-scroll")).toBeNull();
+    expect(pill()!.parentNode).toBe(corner());
+    expect(section()!.parentNode).toBe(corner());
+    expect(opened()).toEqual(["BILL-1 is on hold"]);
+    expect(current()).toEqual(["BILL-1 is on hold"]);
+    expect(rowTitles()).toEqual(["BILL-2 is on hold", "BILL-3 is on hold"]);
+  });
+
+  it("a click on a row opens its block there, and scrolls only the corner to it", async () => {
+    await mount();
+    await click(rowOf("BILL-3 is on hold"));
+    await frames();
+    expect(opened()).toEqual(["BILL-3 is on hold"]);
+    expect(rowTitles()).toEqual(["BILL-1 is on hold", "BILL-2 is on hold"]);
+    expect(inPill("wf-step")?.textContent).toBe("3 of 3");
+    expect((h.scrolled.at(-1) as FakeNode).closest(".waiting-corner")).toBe(corner());
+  });
+
+  it("Hide for later on the open block opens the next; the pill still counts it and has Show 1 hidden, which brings it back", async () => {
+    await mount();
+    h.calls = [];
+    await click(hideOf("BILL-1 is on hold"));
+    expect(opened()).toEqual(["BILL-2 is on hold"]);
+    expect(rowTitles()).toEqual(["BILL-3 is on hold"]);
+    expect(inPill("wf-count")?.textContent).toBe("3 waiting for you");
+    expect(pillButton("Show 1 hidden")).toBeDefined();
+    expect(h.calls).toEqual([]);
+    await click(pillButton("Show 1 hidden"));
+    await frames();
+    expect(opened()).toEqual(["BILL-1 is on hold"]);
+    expect(rowTitles()).toEqual(["BILL-2 is on hold", "BILL-3 is on hold"]);
+  });
+
+  it("with every block hidden: only the pill, with the full count and Show 3 hidden", async () => {
+    await mount();
+    for (const n of [1, 2, 3]) await click(hideOf(`BILL-${n} is on hold`));
+    expect(section()).toBeUndefined();
+    expect(inPill("wf-count")?.textContent).toBe("3 waiting for you");
+    expect(pillButton("Show 3 hidden")).toBeDefined();
+  });
+
+  it("the pill's last button folds it to the pill, and Next opens it again at the next block", async () => {
+    await mount();
+    expect(pillButton("Fold")!.getAttribute("aria-expanded")).toBe("true");
+    await click(pillButton("Fold"));
+    expect(cls(corner()!)).toContain("folded");
+    expect(section()).toBeUndefined();
+    expect(pillButton("Show what waits")!.getAttribute("aria-expanded")).toBe("false");
+    await click(pillButton("Next"));
+    expect(cls(corner()!)).not.toContain("folded");
+    expect(opened()).toEqual(["BILL-2 is on hold"]);
+  });
+
+  it("an address naming a hidden item opens the corner at it, also while it is folded", async () => {
+    kept.set("hersir.waiting.hidden", JSON.stringify([{ id: "hold:t2", since: 2 }]));
+    await mount();
+    await click(pillButton("Fold"));
+    expect(cls(corner()!)).toContain("folded");
+    // its notification opens the chat at it: the same chat, now with the address
+    await act(async () => { root!.render(<ChatThread threadId="c1" agent={lead} item="hold:t2" />); });
+    for (let i = 0; i < 3; i++) await frames();
+    expect(cls(corner()!)).not.toContain("folded");
+    expect(opened()).toEqual(["BILL-2 is on hold"]);
+    expect(lastScrolled()).toEqual({ title: "BILL-2 is on hold", at: "1" });
+  });
+});
+
+// HT-17: what the Chief's (or a Coordinator's) answer asks before a tool runs holds up that answer ("Waiting for your OK below"):
+// it is the sheet above the text box, before the Chief's questions, and the corner folds to its pill while it waits, so one
+// thing with buttons is in front of you. An agent run's question, about its card, waits with the rest.
+describe("what an answer asks before a tool runs", () => {
+  const corner = () => container.all().find((n) => cls(n).includes("waiting-corner"));
+  const sheets = () => container.all().filter((n) => n.nodeName === "SECTION" && (cls(n).includes("waiting-sheet") || cls(n).includes("ask-sheet")));
+  const sheet = () => sheets()[0];
+  const rows = () => container.all().filter((n) => n.nodeName === "BUTTON" && cls(n).includes("wf-row"));
+
+  it("on a computer: the sheet above the text box, before the question; the corner folds while it waits and opens once it is gone", async () => {
+    h.phone = false;
+    h.list = [hold(1), question(2)];
+    await mount();
+    expect(cls(corner()!)).not.toContain("folded");
+    expect(sheet()!.getAttribute("aria-label")).toBe("The Chief asks 2");
+    await waits([hold(1), question(2), chiefTool(3)]);
+    expect(sheets().map((n) => n.getAttribute("aria-label"))).toEqual(["The Chief asks to use Read"]);
+    expect(cls(sheet()!)).toContain("waiting-sheet");
+    expect(sheet()!.closest(".waiting-corner")).toBeNull();
+    expect(sheet()!.closest(".chat-composer")).not.toBeNull();
+    expect(cls(corner()!)).toContain("folded");
+    expect(section()).toBeUndefined();
+    // the pill counts the rest: the card on hold, and the question, which waits in the corner now
+    expect(inPill("wf-count")?.textContent).toBe("2 waiting for you");
+    await click(pillButton("Show what waits"));
+    expect(current()).toEqual(["BILL-1 is on hold"]);
+    expect(rows()).toHaveLength(1);
+    // answered: it leaves, the question takes the sheet again, and the corner is as before
+    await waits([hold(1), question(2)]);
+    expect(sheet()!.getAttribute("aria-label")).toBe("The Chief asks 2");
+    expect(cls(corner()!)).not.toContain("folded");
+  });
+
+  it("folds the corner when it comes, also after you opened the corner yourself", async () => {
+    h.phone = false;
+    await mount();
+    await click(pillButton("Fold"));
+    await click(pillButton("Show what waits"));
+    expect(cls(corner()!)).not.toContain("folded");
+    await waits([hold(1), hold(2), chiefTool(3)]);
+    expect(cls(corner()!)).toContain("folded");
+  });
+
+  it("an agent run's question before a tool runs stays in the corner, open", async () => {
+    h.phone = false;
+    h.list = [runAsk(1), hold(2)];
+    await mount();
+    expect(sheet()).toBeUndefined();
+    expect(cls(corner()!)).not.toContain("folded");
+    expect(current()).toEqual(["Backend Agent asks to run a command 1"]);
+  });
+
+  it("not on a phone: there it is the phone's own block at the end of the chat (HT-151), and a phone has no pill (HT-152)", async () => {
+    h.phone = true;
+    h.list = [hold(1), chiefTool(2), question(3)];
+    await mount();
+    expect(sheet()).toBeUndefined();
+    expect(pill()).toBeUndefined();
+    const block = container.all().find((n) => cls(n).includes("pb-permission"))!;
+    expect(block.getAttribute("aria-label")).toBe("The Chief asks to use Read");
+    expect(block.closest(".waiting-for-you")).toBe(section());
+    // the Chief's question too: the phone's block, not the sheet (and not docked to one line in the chat)
+    const ask = container.all().find((n) => cls(n).includes("pb-ask"))!;
+    expect(ask.getAttribute("aria-label")).toBe("The Chief asks 3");
+    expect(ask.closest(".waiting-for-you")).toBe(section());
+    expect(container.all().some((n) => cls(n).includes("ask-sheet"))).toBe(false);
+    expect(section()!.closest(".chat-scroll")).not.toBeNull();
   });
 });

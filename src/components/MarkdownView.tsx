@@ -1,5 +1,7 @@
-import { Fragment, memo } from "react";
+import { createContext, Fragment, memo, useContext, useState } from "react";
 import Markdown, { type Components } from "react-markdown";
+import type { Element, ElementContent } from "hast";
+import { Check, Copy, FileCode } from "lucide-react";
 import remarkGfm from "remark-gfm";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { viewUrl } from "../lib/markdown";
@@ -35,8 +37,49 @@ export function ItemChip({ kind, itemKey, children }: { kind: ItemKind; itemKey:
   );
 }
 
+/** The text of a Markdown node and everything under it. */
+const textOf = (n: Element | ElementContent): string => (n.type === "text" ? n.value : "children" in n ? n.children.map(textOf).join("") : "");
+
+/** A code block: its code, which wraps long lines (components.css), and Copy at its top right, which puts the code on the
+ *  clipboard as written, without the newline Markdown ends it with, and shows a tick for two seconds. */
+function CodeBlock({ node, children }: { node?: Element; children?: React.ReactNode }) {
+  const [copied, setCopied] = useState(false);
+  const copy = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    navigator.clipboard.writeText(node ? textOf(node).replace(/\n$/, "") : "").then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }, () => {});
+  };
+  return (
+    <div className="code-block">
+      <pre>{children}</pre>
+      <button type="button" className="code-copy" aria-label={copied ? "Copied" : "Copy"} title={copied ? "Copied" : "Copy"} onClick={copy}>
+        {copied ? <Check className="icon" /> : <Copy className="icon" />}</button>
+    </div>
+  );
+}
+
+/** T3 Code's file links: a file a chat answer names in inline code and Hersir found (AnswerRow's FileLinksIn), by the code
+ *  as written: where it is (its title) and what opens it. None outside a chat answer. */
+export type FileLink = { title: string; open: () => void };
+export const FileLinks = createContext<ReadonlyMap<string, FileLink>>(new Map());
+
+/** Code: inline code that is one of FileLinks is a link with a file icon (a code block's text ends in a newline, so it never
+ *  is one). */
+function Code({ className, children }: { className?: string; children?: React.ReactNode }) {
+  const link = useContext(FileLinks).get(typeof children === "string" ? children : "");
+  if (!link) return <code className={className}>{children}</code>;
+  return (
+    <button type="button" className="file-link" title={link.title} onClick={(e) => { e.stopPropagation(); link.open(); }}>
+      <FileCode className="icon sm" /><code>{children}</code></button>
+  );
+}
+
 const PLUGINS = [remarkGfm];
 const COMPONENTS: Components = {
+  pre: ({ node, children }) => <CodeBlock node={node}>{children}</CodeBlock>,
+  code: ({ className, children }) => <Code className={className}>{children}</Code>,
   a: ({ href, children }) => {
     const item = parseItemUrl(href);
     if (item) return <ItemChip kind={item.kind} itemKey={item.key}>{children}</ItemChip>;

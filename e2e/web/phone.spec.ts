@@ -18,6 +18,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { CONTROL } from "../../playwright.config";
+import { noQuestions } from "./computer";
 
 /** HT-149: the phone's text box hint, the same on every computer (before it, "Message the Chief on PC…"). */
 const HINT = "Message the Chief";
@@ -665,15 +666,16 @@ test("no network keeps the chat under the band (C6, HT-150) in the phone's top b
   await expect(page.getByText(HINT, { exact: true })).toBeVisible({ timeout: 60_000 });
 });
 
-test("at 600px and wider the web app has the desktop's chat, and turning the phone switches between them", async ({ page }) => {
+test("at 600px and wider the web app has the desktop's chat, and turning the phone switches between them", async ({ page, request }) => {
+  await noQuestions(request);
   await page.setViewportSize({ width: 600, height: 812 });
   await page.goto("/");
   await expect(page.getByText("Ask the Chief on PC. @ names a project")).toBeVisible({ timeout: 30_000 });
   await expect(phone(page)).toHaveCount(0);
   await expect(page.locator(".app.web-app .page-island")).toBeVisible();
   await expect(page.locator(".phone-top, .phone-composer-foot")).toHaveCount(0);
-  // the desktop's composer: Enter sends, + adds
-  await expect(page.locator(".composer-foot")).toBeVisible();
+  // the desktop's composer: Enter sends, + adds, in the row at the box's foot with the pills and Send
+  await expect(page.locator(".composer-tall .composer-actions")).toBeVisible();
 
   await page.setViewportSize({ width: 599, height: 812 });
   await expect(phone(page)).toBeVisible();

@@ -22,7 +22,7 @@
 //! click, shows the window on the card or the chat (Linux and Windows; on macOS a notification only informs). Tests set
 //! their own, so no test shows a notification.
 //!
-//! GA-399: the Chief's chats also go to the paired phones as sealed pushes (`remote::push`), from the same places: a new
+//! GA-399: the Chief's chats also go to the account's phones as sealed pushes (`remote::push`), from the same places: a new
 //! question or approval (`look`, under its switch), "The Chief answered" (`answered`, under its switch and while
 //! the window is out of sight, as on the desktop), and "The Chief waits for your OK" when an answer leaves calls waiting
 //! for your OK or cards on hold for your OK (`answered`, under no switch; each call or hold once, `waiting_for_ok`).
@@ -67,9 +67,6 @@ pub enum Kind {
     /// Another computer this one uses is back (*Tell me when PC is back*, GA-374): asked for on its offline page, so
     /// under no switch.
     HostBack,
-    /// HT-148: a signed-in phone asks this computer to add it, while the window is out of sight: the window asks with the
-    /// two numbers, so under no switch.
-    PairRequest,
 }
 
 /// One desktop notification: its first line, the text under it (may be empty), and what a click opens: `#/task/<id>`,
@@ -115,7 +112,7 @@ impl Switches {
             Kind::Waiting | Kind::LeadMerged => self.waiting,
             Kind::LeadAsks => self.lead_asks,
             Kind::LeadAnswered => self.lead_answered,
-            Kind::HostBack | Kind::PairRequest => true,
+            Kind::HostBack => true,
         }
     }
 
@@ -330,7 +327,7 @@ pub fn look(st: &AppState) -> Vec<Notice> {
         return vec![];
     }
     let on = switches(&st.db);
-    // GA-399: a new question or approval of the Chief's goes to the paired phones too, under the same switch
+    // GA-399: a new question or approval of the Chief's goes to the account's phones too, under the same switch
     if on.lead_asks {
         for i in fresh.iter().filter(|i| i.key.starts_with(ASKED)) {
             crate::remote::push::send(st, PushKind::LeadAsks, &i.notice.title, &i.notice.body, &i.notice.route);
@@ -371,7 +368,7 @@ pub async fn watch(st: AppState) {
 
 /// An answer in a chat ended (`chat::chain` returned: the answer and the messages queued after it are done). "The
 /// Chief answered: <chat>" with the start of the answer, or "The Chief couldn't answer: <chat>" with why, when its
-/// switch is on and Gizai's window is hidden, minimised or not focused; the paired phones get it as a push too (GA-399).
+/// switch is on and Gizai's window is hidden, minimised or not focused; the account's phones get it as a push too (GA-399).
 /// Whatever the switches say, the phones also hear "The Chief waits for your OK: <chat>" when the chat has calls or
 /// cards waiting for your OK that are new since its last answer (`waiting_for_ok`). Nothing after Stop or while Gizai
 /// quits. Returns the desktop notification it sent.
@@ -385,7 +382,7 @@ pub fn answered(st: &AppState, thread_id: &str, summary: &TurnSummary) -> Option
         return None;
     }
     let thread = chat::get_thread(&st.db, thread_id).ok()?;
-    // GA-399: worked out only while a paired phone has pushes on. HT-11: from the chat's calls that held a card, not the
+    // GA-399: worked out only while a phone of the account has pushes on. HT-11: from the chat's calls that held a card, not the
     // whole chat.
     if crate::remote::push::wanted(st) {
         let held = chat::held_calls(&st.db, thread_id).unwrap_or_default();

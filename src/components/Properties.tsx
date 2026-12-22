@@ -27,8 +27,8 @@ const REASON_CHARS = 60;
  *  shared card on app.hersir.dev, where what only its computer has (Testing, Screenshots, Created, Updated) doesn't show and
  *  its project opens its board there. */
 /** HT-142: a card of a project shared with a workspace: the workspace's name, its members (the assignee picker lists them,
- *  never agents: an agent is one computer's own), and the card's claim (Taken by; undefined while it's read, and on
- *  app.hersir.dev, where nothing is known of claims). */
+ *  never agents: an agent is one computer's own), and the card's claim (Taken by; undefined while it's read). HT-171: on
+ *  app.hersir.dev too, from Hersir Cloud's claims. */
 export type TeamsProps = { workspace: string; members: WorkspaceMember[] | null; claim?: CardClaim | null;
   /** On app.hersir.dev: your actor id in the workspace, for Assign to me. */
   you?: string | null };

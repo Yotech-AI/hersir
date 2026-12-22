@@ -69,7 +69,7 @@ fn tick() {
 /// A question with `answers`, about `cards`, by `run`, with `recommended`.
 fn ask(title: &str, cards: &[String], answers: &[&str], recommended: Option<i64>, run: Option<&str>) -> NewItem {
     NewItem { title: title.into(), kind: "question".into(), task_ids: cards.to_vec(), body_md: format!("{title}? I recommend the first."),
-              answers: answers.iter().map(|a| a.to_string()).collect(), run_id: run.map(str::to_string), recommended }
+              answers: answers.iter().map(|a| a.to_string()).collect(), run_id: run.map(str::to_string), recommended, questions: vec![] }
 }
 
 impl T {

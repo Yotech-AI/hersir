@@ -8,7 +8,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import typesTs from "./types.ts?raw";
 import apiTs from "./api.ts?raw";
-import addComputerTsx from "./components/AddComputer.tsx?raw";
 import hostOfflineTsx from "./components/HostOffline.tsx?raw";
 import computersTsx from "./components/ComputersSettings.tsx?raw";
 import hostChipTsx from "./components/HostChip.tsx?raw";
@@ -52,23 +51,19 @@ const hosts = await import("./lib/hosts");
 
 const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
 
-// ---- 5.8's contract, as it is written there; RemoteStatus.pairing and Pairing.problem are beyond it (GA-384), and
-// RemoteStatus.request (HT-148, always sent, null while no phone asks), as
-// src-tauri/src/remote/mod.rs sends them ----
+// ---- 5.8's contract, as src-tauri/src/remote/mod.rs sends it now. HT-176: pairing is gone (RemoteStatus has no pairing
+// and no request, and there is no Pairing), and a device has online: in Hersir Cloud's presence now, as GET /devices says.
+// HT-178: HostState's signed_out, a computer app.hersir.dev's account list has as signed out or removed (the desktop's
+// hosts never have it: Rust doesn't send it) ----
 const CONTRACT = `
 type RemoteScope = "full" | "board";
 type RemoteDevice = { id: string; name: string; kind: "desktop" | "web"; scope: RemoteScope;
-  connected: boolean; lastSeenAt: number | null; pairedAt: number; push: boolean };
+  connected: boolean; online: boolean; lastSeenAt: number | null; pairedAt: number; push: boolean };
 type RemoteStatus = { on: boolean; keepAwake: boolean; signedIn: boolean; plan: boolean;
-  devices: RemoteDevice[];
-  problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string };
-  pairing: Pairing | null;                       // GA-384: the pairing this host offers now
-  request: PairRequest | null };                 // HT-148: a signed-in phone's request this computer asks about now
-type Pairing = { pairingId: string; qr: string; code: string; expiresAt: number;
-  joined: null | { deviceId: string; name: string; kind: "desktop" | "web" };
-  problem: string | null };                      // GA-384: why it ended, a sentence
+  devices: RemoteDevice[];                       // the account's other devices, not removed
+  problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string } };
 type RemoteAction = { at: number; cmd: string; target: string | null };
-type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed";
+type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed" | "signed_out";
 type Host = { id: string; name: string; state: HostState; offlineSince: number | null; inbox: number;
   projects: { id: string; key: string; name: string; color: string | null; repoUrl: string | null }[];
   message: string | null };
@@ -96,13 +91,15 @@ const inlined = (name: string) => {
 };
 
 describe("the types (src/types.ts) are 5.8's, word for word", () => {
-  for (const name of ["RemoteScope", "RemoteDevice", "RemoteStatus", "Pairing", "RemoteAction", "HostState", "Host", "RepoElsewhere"])
+  for (const name of ["RemoteScope", "RemoteDevice", "RemoteStatus", "RemoteAction", "HostState", "Host", "RepoElsewhere"])
     it(name, () => { expect(inlined(name)).toBe(typeText(CONTRACT, name)); });
+  it("HT-176: pairing's types are gone (Pairing, PairRequest)", () => {
+    expect(typesTs).not.toMatch(/^(export )?type (Pairing|PairRequest) =/m);
+  });
 });
 
-// GA-384: RemoteStatus and Pairing as the backend serialises them (src-tauri/src/remote/mod.rs, serde's camelCase): each
-// field by its name, null where the backend's is an Option (none skips a None, so each is always there), and no more. The
-// window's RemoteStatus lacked `pairing`, so Add a device never read the joined device the status carried.
+// GA-384: RemoteStatus and RemoteDevice as the backend serialises them (src-tauri/src/remote/mod.rs, serde's camelCase):
+// each field by its name, null where the backend's is an Option (none skips a None, so each is always there), and no more.
 // node:fs comes in through a computed specifier: the build type-checks tests without Node's types.
 const nodeFs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
 const modRs: string = nodeFs.readFileSync(new URL("../src-tauri/src/remote/mod.rs", import.meta.url), "utf8");
@@ -136,27 +133,19 @@ const tsFields = (obj: string): [string, boolean][] => objFields(obj).map(([n, t
 /** The object in a field's type (`null|{…}`). */
 const inner = (t: string) => topSplit(t, "|").find((x) => x.startsWith("{"))!;
 
-describe("RemoteStatus and Pairing (src/types.ts) are as src-tauri/src/remote/mod.rs sends them (GA-384)", () => {
-  it("RemoteStatus: each field by its serde name, problem and pairing null when unset", () => {
+describe("RemoteStatus and RemoteDevice (src/types.ts) are as src-tauri/src/remote/mod.rs sends them (GA-384, HT-176)", () => {
+  it("RemoteStatus: each field by its serde name, problem null when unset; no pairing and no request (HT-176)", () => {
     expect(tsFields(tsType("RemoteStatus"))).toEqual(rustFields("RemoteStatus"));
-    expect(Object.fromEntries(objFields(tsType("RemoteStatus"))).pairing).toBe("Pairing|null");
-    expect(rustFields("RemoteStatus")).toContainEqual(["pairing", true]);
+    expect(rustFields("RemoteStatus").map(([n]) => n)).not.toEqual(expect.arrayContaining(["pairing"]));
+    expect(rustFields("RemoteStatus").map(([n]) => n)).not.toEqual(expect.arrayContaining(["request"]));
     expect(tsFields(inner(Object.fromEntries(objFields(tsType("RemoteStatus"))).problem))).toEqual(rustFields("Problem"));
   });
-  it("Pairing: each field by its serde name, joined and problem null when unset, problem a sentence", () => {
-    expect(tsFields(tsType("Pairing"))).toEqual(rustFields("Pairing"));
-    const fields = Object.fromEntries(objFields(tsType("Pairing")));
-    expect(fields.problem).toBe("string|null");
-    expect(modRs).toMatch(/pub struct Pairing \{[^}]*pub problem: Option<String>,/);
-    expect(tsFields(inner(fields.joined))).toEqual(rustFields("Joined"));
-  });
-  it("HT-148 PairRequest: each field by its serde name, the two numbers as two texts", () => {
-    expect(tsFields(tsType("PairRequest"))).toEqual(rustFields("PairRequest"));
-    expect(Object.fromEntries(objFields(tsType("PairRequest"))).numbers).toBe("[string,string]");
-    expect(modRs).toMatch(/pub struct PairRequest \{[^}]*pub numbers: \[String; 2\],/);
-  });
-  it("RemoteDevice: each field by its serde name, lastSeenAt null when unset", () => {
+  it("RemoteDevice: each field by its serde name, lastSeenAt null when unset, online a boolean (HT-176)", () => {
     expect(tsFields(tsType("RemoteDevice"))).toEqual(rustFields("RemoteDevice"));
+    expect(Object.fromEntries(objFields(tsType("RemoteDevice"))).online).toBe("boolean");
+  });
+  it("HT-176: mod.rs has no Pairing, Joined or PairRequest struct any more", () => {
+    expect(modRs).not.toMatch(/pub struct (Pairing|Joined|PairRequest) \{/);
   });
 });
 
@@ -165,16 +154,10 @@ describe("the commands (src/api.ts): 5.8's names, and the argument names Tauri p
   const cases: [string, () => Promise<unknown>, string, unknown][] = [
     ["remoteStatus", () => api.remoteStatus(), "remote_status", undefined],
     ["remoteSet", () => api.remoteSet({ on: true, keepAwake: false }), "remote_set", { s: { on: true, keepAwake: false } }],
-    ["remotePairStart", () => api.remotePairStart(), "remote_pair_start", undefined],
-    ["remotePairAnswer", () => api.remotePairAnswer("p1", true, "board"), "remote_pair_answer", { pairingId: "p1", add: true, scope: "board" }],
-    ["remotePairCancel", () => api.remotePairCancel("p1"), "remote_pair_cancel", { pairingId: "p1" }],
-    // HT-148: Add or Not this phone on a signed-in phone's request
-    ["remotePairRequestAnswer", () => api.remotePairRequestAnswer("r1", false), "remote_pair_request_answer", { id: "r1", add: false }],
     ["remoteRemoveDevice", () => api.remoteRemoveDevice("d1"), "remote_remove_device", { id: "d1" }],
     ["remoteDisconnectAll", () => api.remoteDisconnectAll(), "remote_disconnect_all", undefined],
     ["remoteDeviceLog", () => api.remoteDeviceLog("d1"), "remote_device_log", { id: "d1" }],
     ["hosts", () => api.hosts(), "hosts", undefined],
-    ["hostPair", () => api.hostPair("HP-ABCD"), "host_pair", { code: "HP-ABCD" }],
     ["hostSelect", () => api.hostSelect("pc"), "host_select", { hostId: "pc" }],
     ["hostCheckAgain", () => api.hostCheckAgain("pc"), "host_check_again", { hostId: "pc" }],
     ["hostNotifyWhenBack", () => api.hostNotifyWhenBack("pc", true), "host_notify_when_back", { hostId: "pc", on: true }],
@@ -186,16 +169,22 @@ describe("the commands (src/api.ts): 5.8's names, and the argument names Tauri p
       expect(h.invoked).toEqual([[cmd, args]]);
     });
   }
-  // GA-384: nothing sent remote-pairing, so Add a device hears a joined device from remote-changed, whose status has the pairing
+  // HT-176: pairing's commands are gone from api.ts, the window's only way to the backend
+  it("HT-176: no pairing command: remotePairStart, remotePairAnswer, remotePairCancel, remotePairRequestAnswer and hostPair are gone", () => {
+    for (const name of ["remotePairStart", "remotePairAnswer", "remotePairCancel", "remotePairRequestAnswer", "hostPair"]) {
+      expect(name in api, name).toBe(false);
+    }
+    expect(apiTs).not.toMatch(/remote_pair_|host_pair/);
+  });
   it("listens to remote-changed and hosts-changed (5.8), and no more to remote-pairing, which nothing sends (GA-384)", async () => {
     h.heard.clear();
     const got: unknown[] = [];
     await api.onRemoteChanged((s) => got.push(["remote", s]));
     await api.onHostsChanged((l) => got.push(["hosts", l]));
-    const pairing = { pairingId: "p1", qr: "https://app.hersir.dev/pair#x", code: "HP-1", expiresAt: 1, joined: { deviceId: "d1", name: "iPhone", kind: "web" }, problem: null };
-    h.heard.get("remote-changed")!({ payload: { on: true, pairing } });
+    const status = { on: true, keepAwake: true, signedIn: true, plan: true, devices: [], problem: null };
+    h.heard.get("remote-changed")!({ payload: status });
     h.heard.get("hosts-changed")!({ payload: [] });
-    expect(got).toEqual([["remote", { on: true, pairing }], ["hosts", []]]);
+    expect(got).toEqual([["remote", status], ["hosts", []]]);
     expect([...h.heard.keys()].sort()).toEqual(["hosts-changed", "remote-changed"]);
     expect("onRemotePairing" in api).toBe(false);
     expect(apiTs).not.toMatch(/onRemotePairing|remote-pairing/);
@@ -249,7 +238,7 @@ describe("the window's workspace (lib/hosts.ts)", () => {
     expect(loc.hash).toBe("#/tasks");
   });
 
-  it("a link with ?hersir.host opens on that host; one that isn't paired opens where a window starts", async () => {
+  it("a link with ?hersir.host opens on that host; one that isn't a computer of the account opens where a window starts", async () => {
     await start([mac(), pc(), laptop()], "?hersir.host=pc");
     expect(ws().shown?.id).toBe("pc");
     hosts.resetHosts(); h.invoked.length = 0;
@@ -361,15 +350,15 @@ describe("the window's workspace (lib/hosts.ts)", () => {
     }
   });
 
-  it("every command Computers, the chip, the offline page and Add a computer send runs on this computer while a host that can't be reached is shown", async () => {
+  it("every command Computers, the chip and the offline page send runs on this computer while a host that can't be reached is shown", async () => {
     // read from the screens' own imports of ../api, so a command one of them starts using later is checked too
     const fromApi = (src: string) => [...src.matchAll(/import\s*\{([^}]*)\}\s*from\s*"\.\.\/api"/g)]
       .flatMap((m) => m[1].split(","))
       .map((s) => s.trim().replace(/\s+as\s+\w+$/, ""))
       .filter((s) => s && !s.startsWith("type ") && !/^on[A-Z]/.test(s) && s !== "setHostRefusal");
-    const used = [...new Set([addComputerTsx, hostOfflineTsx, computersTsx, hostChipTsx, useRemoteTs, hostsTs].flatMap(fromApi))].sort();
-    // the ones the fix round named are among them
-    expect(used).toEqual(expect.arrayContaining(["cloudComputers", "cloudOpenAccount", "hostCheckAgain", "hostNotifyWhenBack", "hostPair", "hostSelect", "hosts", "remoteStatus"]));
+    const used = [...new Set([hostOfflineTsx, computersTsx, hostChipTsx, useRemoteTs, hostsTs].flatMap(fromApi))].sort();
+    // the ones the fix round named are among them (HT-176: hostPair and cloudComputers are gone, with Add a computer)
+    expect(used).toEqual(expect.arrayContaining(["cloudOpenAccount", "hostCheckAgain", "hostNotifyWhenBack", "hostSelect", "hosts", "remoteStatus"]));
     for (const state of ["offline", "connecting", "removed", "remote_off", "old_version"] as const) {
       hosts.resetHosts();
       await start([mac(), pc({ state }), laptop()]);
@@ -482,6 +471,20 @@ describe("the window's workspace (lib/hosts.ts)", () => {
     expect(sent()).toEqual(["list_tasks"]);
   });
 
+  it("HT-178: PC signed out on the account while its page is open: no band (it doesn't come back by itself), its own page", async () => {
+    await start([mac(), pc(), laptop()]);
+    await hosts.select("pc");
+    await hostsChanged([mac(), pc({ state: "signed_out", message: "PC is signed out. Sign in on that computer." }), laptop()]);
+    expect(ws().went).toBeNull();
+    // its session ended first (offline), then the account's list said signed out: the band goes
+    await hostsChanged([mac(), pc(), laptop()]);
+    await hostsChanged([mac(), pc({ state: "offline", offlineSince: NOW }), laptop()]);
+    expect(ws().went).toEqual({ hostId: "pc", at: NOW });
+    await hostsChanged([mac(), pc({ state: "signed_out", message: "PC is signed out. Sign in on that computer." }), laptop()]);
+    expect(ws().went).toBeNull();
+    await expect(api.listTasks({} as never)).rejects.toBe("PC is signed out. Sign in on that computer.");
+  });
+
   it("another host going offline doesn't put a band over this computer's page", async () => {
     await start([mac(), pc(), laptop()]);
     await hostsChanged([mac(), pc({ state: "offline", offlineSince: NOW }), laptop()]);
@@ -490,7 +493,7 @@ describe("the window's workspace (lib/hosts.ts)", () => {
     expect(sent()).toContain("list_tasks");
   });
 
-  it("Check again's answer (host_check_again) and host_pair's hosts update the hosts (Computers, HT-43: the rail before)", async () => {
+  it("Check again's answer (host_check_again) and a new list of hosts update the hosts (Computers, HT-43: the rail before)", async () => {
     await start([mac(), pc({ state: "offline", offlineSince: NOW }), laptop()]);
     hosts.putHost(pc());
     expect(ws().hosts.find((x) => x.id === "pc")?.state).toBe("connected");

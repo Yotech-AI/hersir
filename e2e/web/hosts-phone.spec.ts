@@ -5,13 +5,14 @@
 // on (to Settings from the side menu, and Back) shows its offline page (P12) in the island, with Check again; a phone without
 // network shows S8 in the island. At 600px and wider the desktop's layout stays, with ☰ and the chip in the side tools, the
 // chip opening Switch computer. In Chromium and WebKit with Playwright's mobile emulation, at
-// 375 × 812 and 430 × 932, dark and light, with the fixture's phone (paired with PC, as phone.spec.ts and chat.spec.ts).
+// 375 × 812 and 430 × 932, dark and light, with the fixture's phone (a web device of PC's account, as phone.spec.ts and chat.spec.ts).
 //
 // PC "goes offline" here by closing the phone's connection to the relay (Playwright's routeWebSocket) and refusing new
 // ones: the phone's client then ends every session, as when the relay can't be reached, and that is what the band says.
 import { randomBytes } from "node:crypto";
 import { expect, test, type APIRequestContext, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
 import { CONTROL } from "../../playwright.config";
+import { noQuestions } from "./computer";
 
 /** HT-149: the phone's text box hint, the same on every computer (before it, "Message the Chief on PC…"). */
 const HINT = "Message the Chief";
@@ -147,7 +148,8 @@ for (const size of SIZES) {
         await expect(pc.locator('.status-dot[data-status="success"]')).toHaveCount(1);
         await expect(pc.locator(".computer-check")).toHaveCount(1);
         expect((await box(pc)).height).toBeGreaterThanOrEqual(TOUCH - 0.5);
-        await expect(sheet.getByRole("button", { name: "Add a computer" })).toBeVisible();
+        // HT-178: signed in means connected: the switcher only switches, with no Add a computer
+        await expect(sheet.getByRole("button", { name: "Add a computer" })).toHaveCount(0);
         // the sheet comes from the bottom and fits the phone's screen
         const sh = await box(page.locator(".sheet"));
         expect(sh.x).toBeGreaterThanOrEqual(0);
@@ -296,7 +298,8 @@ for (const size of SIZES) {
   });
 }
 
-test("at 600px and wider the desktop's layout stays: ☰ and the chip in the side tools, the chip opening Switch computer, and the Chat page", async ({ page }) => {
+test("at 600px and wider the desktop's layout stays: ☰ and the chip in the side tools, the chip opening Switch computer, and the Chat page", async ({ page, request }) => {
+  await noQuestions(request);
   await page.setViewportSize({ width: 800, height: 812 });
   await page.goto("/");
   await expect(page.getByText("Ask the Chief on PC. @ names a project")).toBeVisible({ timeout: 45_000 });

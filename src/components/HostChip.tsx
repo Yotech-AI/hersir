@@ -2,7 +2,7 @@
 // "On PC", beside the menu button (SidebarToolbar while the sidebar is closed, the sidebar's head while it is open), with the
 // state's icon while that computer isn't connected, and "On PC · offline since 09:12" as its tooltip. A click opens
 // Settings → Hersir Cloud, which starts with Computers (ComputersSettings.tsx). On this computer there is none.
-// Its own file, so the start (the sidebar and its toolbar) doesn't take in Settings' Computers and Add a computer.
+// Its own file, so the start (the sidebar and its toolbar) doesn't take in Settings' Computers.
 import { CircleArrowUp, Link2Off, LoaderCircle, MonitorOff, Unplug, type LucideIcon } from "lucide-react";
 import type { HostState } from "../types";
 import { go } from "../router";

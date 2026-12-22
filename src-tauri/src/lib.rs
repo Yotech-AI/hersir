@@ -138,7 +138,7 @@ pub struct AppState {
     /// Hersir Cloud: the sign-in that waits, the cloud backup or download that runs, and the plan and key as seen last
     /// (see `cloud`).
     pub cloud: Arc<cloud::Cloud>,
-    /// Hersir on your other computers (GA-325): Reverb's connection, presence, pairings and sessions, keep-awake (see
+    /// Hersir on your other computers (GA-325): Reverb's connection, presence, the account's devices and sessions, keep-awake (see
     /// `remote`).
     pub remote: Arc<remote::Remote>,
     /// LibreOffice, which makes the PDF copies of Pages, Keynote, Numbers, .doc and .ppt files for the Chief (GA-311, see
@@ -1095,11 +1095,12 @@ pub fn run(background: bool) {
             workspaces::take_card, workspaces::release_card, workspaces::card_claim,
             // HT-142: Open on this computer's list, and a description conflict
             workspaces::workspace_projects, workspaces::card_conflict,
+            // HT-171: a shared card's run summaries
+            workspaces::card_run_summaries,
             keychain::keychain_status, keychain::keychain_try_again,
-            remote::remote_status, remote::remote_set, remote::remote_pair_start, remote::remote_pair_answer,
-            remote::remote_pair_cancel, remote::remote_pair_request_answer, remote::remote_remove_device,
+            remote::remote_status, remote::remote_set, remote::remote_remove_device,
             remote::remote_disconnect_all, remote::remote_device_log,
-            remote::hosts, remote::host_pair, remote::host_check_again, remote::forward::host_select,
+            remote::hosts, remote::host_check_again, remote::forward::host_select,
             remote::host_notify_when_back, remote::directory::repo_elsewhere,
             editor::editor_folders, editor::editor_list, editor::editor_read, editor::editor_write, editor::editor_create,
             editor::editor_rename, editor::editor_delete, editor::editor_files, editor::editor_search, editor::editor_git,

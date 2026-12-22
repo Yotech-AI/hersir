@@ -1,5 +1,5 @@
-//! GA-399 QA: a host's sealed push to a paired web device (`gizai_cloud_client::push`), on its own and against the fake
-//! Hersir Cloud's `POST /push`.
+//! GA-399 QA: a host's sealed push to a web device of its account (`gizai_cloud_client::push`), on its own and against the
+//! fake Hersir Cloud's `POST /push`.
 //!
 //! - The test vector for card 5's service worker (`tests/push-vector.json`) is what this crate makes and opens: its
 //!   public keys are its secrets', its shared secret is X25519's, its info, push key, JSON and sealed bytes come out of
@@ -10,8 +10,8 @@
 //! - A push is never over 2,048 bytes sealed: `fit` cuts the body and then the title on a character with "…", `seal`
 //!   refuses more, and `Api::push` refuses it before anything is sent.
 //! - `POST /push` against the fake: 202 with the sealed bytes as they were and `to` in lowercase; `409 no_subscription`
-//!   without a subscription or when the push service dropped it (`Error::NoSubscription`); `403 not_yours` for a device
-//!   that isn't paired with this host.
+//!   without a subscription or when the push service dropped it (`Error::NoSubscription`); HT-176: no pairing, so a web
+//!   device of the same account is enough, `403 not_yours` for another account's device and 404 for a removed one.
 use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine;
@@ -236,11 +236,11 @@ fn api_push_refuses_an_empty_body_or_one_over_2048_bytes_before_anything_is_sent
 
 // ---- POST /push against the fake ----
 
-/// A web device (the PWA) on the account, with its own box key.
-fn web_device(c: &common::Cloud, box_secret: &[u8; 32]) -> String {
+/// A web device (the PWA) on an account, with its own box key.
+fn web_device(c: &common::Cloud, account_id: &str, box_secret: &[u8; 32]) -> String {
     let id = common::device_id();
     let keys = DeviceKeys::from_secrets(&[5; 32], box_secret);
-    Api::register(c.fake.url(), &c.fake.browser_token(&c.account_id()), &NewDevice {
+    Api::register(c.fake.url(), &c.fake.browser_token(account_id), &NewDevice {
         device_id: id.clone(), name: "Jef's iPhone".into(), platform: "ios".into(), app_version: "0.22.0".into(),
         sign_pub: keys.sign_pub_b64(), box_pub: keys.box_pub_b64(), kind: "web".into(),
     }).expect("the web device registers");
@@ -248,17 +248,19 @@ fn web_device(c: &common::Cloud, box_secret: &[u8; 32]) -> String {
 }
 
 #[test]
-fn post_push_takes_a_sealed_body_for_a_paired_web_device_with_a_subscription_and_says_409_without_one() {
+fn post_push_takes_a_sealed_body_for_a_web_device_of_the_account_with_a_subscription_and_says_409_without_one() {
     let c = common::cloud();
     let phone_secret = [0x44u8; 32];
-    let phone = web_device(&c, &phone_secret);
+    let phone = web_device(&c, &c.account_id(), &phone_secret);
     let p = sample("Here is the plan.");
     let sealed = push::seal(&[1u8; 32], &p).unwrap();
 
-    // not paired with this host: not_yours
-    assert!(matches!(c.api.push(&phone, &sealed), Err(Error::NotYours(_))), "not paired yet");
-    assert!(c.fake.add_pair(&c.device_id, &phone));
-    // paired, no subscription: 409 no_subscription
+    // HT-176: another account's phone, even with a subscription: not_yours
+    let other = c.fake.add_account("someone-else@example.com");
+    let theirs = web_device(&c, &other.id, &[0x45u8; 32]);
+    c.fake.set_push_subscription(&theirs, true);
+    assert!(matches!(c.api.push(&theirs, &sealed), Err(Error::NotYours(_))), "another account's device");
+    // HT-176: the account's own phone needs no pairing; without a subscription: 409 no_subscription
     assert!(matches!(c.api.push(&phone, &sealed), Err(Error::NoSubscription(_))));
     assert!(c.fake.pushes().is_empty());
 
@@ -278,5 +280,12 @@ fn post_push_takes_a_sealed_body_for_a_paired_web_device_with_a_subscription_and
     assert!(matches!(c.api.push(&phone, &sealed), Err(Error::NoSubscription(_))));
     assert!(!c.fake.has_push_subscription(&phone));
     assert!(matches!(c.api.push(&phone, &sealed), Err(Error::NoSubscription(_))));
+    assert_eq!(c.fake.pushes().len(), 1);
+
+    // HT-176: a phone removed from the account gets nothing, even subscribed again: 404
+    c.fake.set_push_subscription(&phone, true);
+    c.fake.remove_device(&phone, false);
+    c.fake.set_push_subscription(&phone, true);
+    assert!(matches!(c.api.push(&phone, &sealed), Err(Error::NotFound { .. })), "a removed device");
     assert_eq!(c.fake.pushes().len(), 1);
 }

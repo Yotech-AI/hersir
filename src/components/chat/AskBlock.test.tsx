@@ -68,6 +68,12 @@ class FakeNode {
   }
   removeEventListener(type: string, f: (e: unknown) => void) { this.listeners.set(type, (this.listeners.get(type) ?? []).filter((l) => l.f !== f)); }
   contains(n: FakeNode | null) { for (let x = n; x; x = x.parentNode) if (x === this) return true; return false; }
+  /** Only a class (".xterm"); any other selector finds nothing. */
+  closest(sel: string): FakeNode | null {
+    const c = /^\.([\w-]+)$/.exec(sel)?.[1];
+    for (let x: FakeNode | null = this; c && x; x = x.parentNode) if ((x.getAttribute("class") ?? "").split(" ").includes(c)) return x;
+    return null;
+  }
   scrollIntoView() {}
   scrollTo() {}
   focus() {}
@@ -106,7 +112,7 @@ vi.stubGlobal("cancelAnimationFrame", cAF);
 
 /** An event at `target`, through the listeners on the way as a browser calls them (capture down, then bubble up). `more`:
  *  a key's `key` and its modifiers. Returns whether a handler prevented its default. */
-function fire(target: FakeNode, type: string, more: Partial<{ key: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean }> = {}) {
+function fire(target: FakeNode, type: string, more: Partial<{ key: string; code: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean }> = {}) {
   const path: FakeNode[] = [];
   for (let x: FakeNode | null = target; x; x = x.parentNode) path.push(x);
   let stopped = false;
@@ -221,10 +227,11 @@ const click = async (n: FakeNode | undefined) => {
   await act(async () => { fire(n, "click"); });
   await settle();
 };
-const key = async (n: FakeNode | undefined, k: string, mods: Partial<{ ctrlKey: boolean; altKey: boolean; metaKey: boolean }> = {}) => {
+const key = async (n: FakeNode | undefined, k: string, mods: Partial<{ ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean }> = {}) => {
   if (!n) throw new Error("no row");
   let prevented = false;
-  await act(async () => { prevented = fire(n, "keydown", { key: k, ...mods }); });
+  // where the key is, as the browser says it: a digit's is Digit1…
+  await act(async () => { prevented = fire(n, "keydown", { key: k, code: /^\d$/.test(k) ? `Digit${k}` : k, ...mods }); });
   await settle();
   return prevented;
 };
@@ -433,6 +440,96 @@ describe("Dismiss and Type your own answer", () => {
   });
 });
 
+describe("the sheet above the text box (Claude's): the waiting ask of the main chat", () => {
+  const sheet = (onAnswer = (id: string, text: string) => { h.answered.push([id, text]); return Promise.resolve(); }) =>
+    mount(<><input className="the-box" aria-label="The text box" /><AskContext.Provider value={{ onAnswer }}><AskBlock id={ID} who="The Chief asks" seed={SEED} text={TEXT} sheet more={2} /></AskContext.Provider></>);
+
+  it("is the block with the sheet's class, says how many more wait, and has its rows", async () => {
+    await sheet();
+    expect(cls(block()!)).toContain("ask-sheet");
+    expect(one("ask-more")?.textContent).toBe("2 more waiting");
+    expect(answerRows().map((r) => one("ask-words", r)?.textContent)).toEqual(ANSWERS);
+  });
+
+  it("has no text field of its own (T3 Code's): your own answer goes in the chat's text box", async () => {
+    await sheet();
+    expect(rows()).toHaveLength(3);
+    expect(own()).toBeUndefined();
+    expect(block()!.all().some((n) => n.nodeName === "INPUT")).toBe(false);
+  });
+
+  it("a number key outside the text box sends that answer; in the text box it only types", async () => {
+    await sheet();
+    await key(one("the-box"), "1");
+    expect(h.answered).toEqual([]);
+    await key(body, "2");
+    expect(h.answered).toEqual([[ID, "SQLite"]]);
+  });
+
+  // T3 Code's ⌥1, as Ctrl+1 (Cmd+1 on macOS): Alt+1 to Alt+4 are the side panel's (ChatSide.tsx)
+  it("Ctrl+1 to Ctrl+9 send that answer, also while you type in the text box; its rows show those keys", async () => {
+    await sheet();
+    expect(answerRows().map((r) => one("ask-n", r)?.textContent)).toEqual(["Ctrl+1", "Ctrl+2", "Ctrl+3"]);
+    expect(answerRows()[0]!.getAttribute("aria-keyshortcuts")).toBe("Control+1 1");
+    for (const mods of [{ altKey: true }, { metaKey: true }, { ctrlKey: true, shiftKey: true }, { ctrlKey: true, altKey: true }]) {
+      expect(await key(one("the-box"), "1", mods), JSON.stringify(mods)).toBe(false);
+    }
+    expect(h.answered).toEqual([]);
+    expect(await key(one("the-box"), "2", { ctrlKey: true })).toBe(true);
+    expect(h.answered).toEqual([[ID, "SQLite"]]);
+  });
+
+  it("on macOS they are Cmd+1 to Cmd+9 (⌘1), and Ctrl+1 does nothing", async () => {
+    const was = globalThis.navigator;
+    vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_0) AppleWebKit/605.1.15" });
+    try {
+      await sheet();
+      expect(answerRows().map((r) => one("ask-n", r)?.textContent)).toEqual(["⌘1", "⌘2", "⌘3"]);
+      expect(answerRows()[0]!.getAttribute("aria-keyshortcuts")).toBe("Meta+1 1");
+      await key(one("the-box"), "1", { ctrlKey: true });
+      expect(h.answered).toEqual([]);
+      await key(one("the-box"), "1", { metaKey: true });
+      expect(h.answered).toEqual([[ID, "Postgres"]]);
+    } finally { vi.stubGlobal("navigator", was); }
+  });
+
+  it("in a terminal Ctrl+1 goes to the shell, not to the sheet", async () => {
+    await mount(<><div className="xterm"><input className="term-in" aria-label="Terminal" /></div>
+      <AskContext.Provider value={{ onAnswer: (id, text) => { h.answered.push([id, text]); return Promise.resolve(); } }}>
+        <AskBlock id={ID} who="The Chief asks" seed={SEED} text={TEXT} sheet more={0} /></AskContext.Provider></>);
+    expect(await key(one("term-in"), "1", { ctrlKey: true })).toBe(false);
+    expect(h.answered).toEqual([]);
+  });
+
+  it("in the chat, a block's rows show the number alone: it works with the focus on a row", async () => {
+    await mount(<AskBlock id={ID} who="The Chief asks" seed={SEED} text={TEXT} />);
+    expect(answerRows().map((r) => one("ask-n", r)?.textContent)).toEqual(["1", "2", "3"]);
+    expect(answerRows()[0]!.getAttribute("aria-keyshortcuts")).toBe("1");
+  });
+
+  it("the chevron folds it to its head, so the chat shows above it, and opens it again", async () => {
+    await sheet();
+    const toggle = one("ask-sheet-fold")!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    await click(toggle);
+    expect(one("ask-text")).toBeUndefined();
+    expect(rows()).toHaveLength(0);
+    expect(one("ask-sheet-fold")!.getAttribute("aria-expanded")).toBe("false");
+    // folded, the number keys send nothing
+    await key(body, "1");
+    expect(h.answered).toEqual([]);
+    await click(one("ask-sheet-fold"));
+    expect(answerRows()).toHaveLength(3);
+  });
+
+  it("in the chat, the ask the sheet holds is one line there that says so, with no rows", async () => {
+    await mount(<AskContext.Provider value={{ docked: (id) => id === ID }}><AskBlock id={ID} who="The Chief asks" seed={SEED} text={TEXT} /></AskContext.Provider>);
+    expect(cls(block()!)).toContain("docked");
+    expect(block()!.textContent).toBe("Which database? · Waiting for your answer below");
+    expect(rows()).toHaveLength(0);
+  });
+});
+
 describe("once it no longer waits, one line that opens it again", () => {
   it("answered: You answered: Postgres, with no rows, no text and no Dismiss", async () => {
     h.items[ID] = itemOf(ID, { waiting: false, answer: "Postgres", answeredAt: 5 });
@@ -482,6 +579,14 @@ describe("once it no longer waits, one line that opens it again", () => {
     await click(fold());
     expect(cls(block()!)).toContain("folded");
     expect(rows()).toHaveLength(0);
+  });
+
+  it("opened to read, the answer you gave has its radio filled (picked) and the others don't", async () => {
+    h.items[ID] = itemOf(ID, { waiting: false, answer: ANSWERS[1], answeredAt: 5 });
+    await mount(<AskBlock id={ID} who="The Chief asks" seed={SEED} text={TEXT} />);
+    await click(fold());
+    expect(answerRows().map((r) => cls(r).includes("picked"))).toEqual([false, true, false]);
+    expect(answerRows().every((r) => one("ask-radio", r) !== undefined)).toBe(true);
   });
 
   it("from what it was given while chatItem can't answer (a Hersir from before HT-81): answered folds to You answered it", async () => {
@@ -562,9 +667,16 @@ const pick = (d: Map<string, string>, ...keys: string[]) => Object.fromEntries(k
 const BLOCK = /\.ask-(block|head|icon|what|title|who|text|rows|row|n|words|pick|own|fold)\b/;
 
 describe("the look (components.css)", () => {
-  it("stands out: a 3px accent line on its left and the accent's soft background", () => {
-    expect(pick(decl(".ask-block"), "border-left", "background")).toEqual({ "border-left": "3px solid var(--accent)", background: "var(--accent-soft)" });
-    expect(decl(".ask-icon").get("color")).toBe("var(--accent)");
+  it("stands out as a card, like the text box (T3 Code's look): a faint outline, 14px corners and --raised", () => {
+    expect(pick(decl(".ask-block"), "border", "border-radius", "background"))
+      .toEqual({ border: "1px solid color-mix(in srgb, var(--text) 9%, transparent)", "border-radius": "var(--radius-xl)", background: "var(--raised)" });
+    expect(decl(".ask-icon").get("color")).toBe("var(--text-2)");
+  });
+
+  it("in the sheet only the question's text scrolls: the head and the answers stay in sight, the sheet at most half the window", () => {
+    expect(pick(decl(".chat-composer .ask-sheet"), "max-height", "overflow-y")).toEqual({ "max-height": "50vh", "overflow-y": "auto" });
+    expect(decl(".chat-composer .ask-sheet > *").get("flex")).toBe("none");
+    expect(pick(decl(".chat-composer .ask-sheet > .ask-text"), "flex", "min-height", "overflow-y")).toEqual({ flex: "0 1 auto", "min-height": "60px", "overflow-y": "auto" });
   });
 
   it("only today's tokens: every var() the block's rules use is in tokens.css", () => {
@@ -573,11 +685,11 @@ describe("the look (components.css)", () => {
     for (const t of used) expect(new RegExp(`(^|\\s)${t}:`).test(tokens), t).toBe(true);
   });
 
-  it("the rows: the full width, at least 40 high, a pointer, a hover look with --hover and a focus look", () => {
-    expect(pick(decl(".ask-row"), "width", "min-height", "cursor")).toEqual({ width: "100%", "min-height": "40px", cursor: "pointer" });
+  it("the rows: the full width, at least 36 high, a pointer, a hover look with --hover and a focus look; the key on the right", () => {
+    expect(pick(decl(".ask-row"), "width", "min-height", "cursor")).toEqual({ width: "100%", "min-height": "36px", cursor: "pointer" });
     expect(decl(".ask-row:hover:not(:disabled)").get("background")).toContain("var(--hover)");
     expect(decl(".ask-row:focus-visible").get("outline")).toBe("2px solid var(--focus)");
-    expect(decl(".ask-n").get("width")).toBe("24px");
+    expect(pick(decl(".ask-n"), "min-width", "order")).toEqual({ "min-width": "20px", order: "1" });
   });
 
   it("its text keeps an answer's room: its prose as the chat's answer's, and no rule of the block takes a margin of its paragraphs, lists or labels", () => {
@@ -600,5 +712,129 @@ describe("the look (components.css)", () => {
     expect(zero.map((r) => r.selector)).toEqual([".ask p", ".waiting-block p"]);
     await mount(<AskBlock id={ID} who="The Chief asks" seed={SEED} text={TEXT} at={0} current={false} onHide={() => {}} />);
     expect(all().filter((n) => cls(n).includes("ask") || cls(n).includes("waiting-block"))).toEqual([]);
+  });
+});
+
+// Chief questions (tickets/chief-questions.md): a line under an answer; several picks, ticked and then sent together; several
+// questions, one at a time, sent together as a line each. What is sent is what the Chief hears (lib/asks answerText).
+describe("Chief questions: lines under answers, several picks, several questions", () => {
+  const onAnswer = (id: string, text: string) => { h.answered.push([id, text]); return Promise.resolve(); };
+  const words = (r: FakeNode) => r.childNodes.find((n) => cls(n).includes("ask-words"));
+  const label = (r: FakeNode) => words(r)?.childNodes.find((n) => n.nodeType === 3)?.nodeValue;
+  const button = (name: string) => all().find((n) => n.nodeName === "BUTTON" && n.textContent === name);
+  const ticked = () => answerRows().map((r) => r.getAttribute("aria-pressed") === "true");
+  const asking = (questions: ChatItem["questions"]) => {
+    h.items[ID] = itemOf(ID, { questions });
+    return mount(<AskContext.Provider value={{ onAnswer }}><AskBlock id={ID} who="The Chief asks" seed={{ ...SEED, questions }} text={TEXT} /></AskContext.Provider>);
+  };
+  const DB = { question: "", recommended: 1, multiple: false, answers: [
+    { label: "Postgres", description: "Runs beside the app" }, { label: "SQLite", description: "One file, no server" }, { label: "Ask me later" }] };
+
+  it("a line under an answer, quieter, inside its words; an answer without one is as before; a click still sends the label", async () => {
+    await asking([DB]);
+    const [r1, r2, r3] = answerRows();
+    expect([label(r1!), label(r2!), label(r3!)]).toEqual(ANSWERS);
+    expect(one("ask-desc", r1)?.textContent).toBe("Runs beside the app");
+    expect(one("ask-desc", r2)?.textContent).toBe("One file, no server");
+    expect(one("ask-desc", r3)).toBeUndefined();
+    expect(words(r3!)?.childNodes).toHaveLength(1);
+    expect(one("ask-pick", r1)?.textContent).toBe("Recommended");
+    await click(r2);
+    expect(h.answered).toEqual([[ID, "SQLite"]]);
+  });
+
+  it("several picks: tick boxes; a click ticks or takes the tick back; Send 2 answers sends them joined by commas", async () => {
+    await asking([{ ...DB, multiple: true }]);
+    expect(cls(one("ask-rows")!)).toContain("several-picks");
+    expect(cls(one("ask-radio", answerRows()[0])!)).toContain("ask-box");
+    expect(ticked()).toEqual([false, false, false]);
+    expect(off(button("Send 0 answers")!)).toBe(true);
+    await click(answerRows()[2]);
+    await click(answerRows()[0]);
+    await click(answerRows()[1]);
+    await click(answerRows()[1]);
+    expect(ticked()).toEqual([true, false, true]);
+    expect(icon(one("ask-radio", answerRows()[0]))).toContain("lucide-check");
+    expect(h.answered).toEqual([]);
+    await click(button("Send 2 answers"));
+    expect(h.answered).toEqual([[ID, "Postgres, Ask me later"]]);
+    // read again once answered: both picks are marked
+    h.items[ID] = itemOf(ID, { questions: [{ ...DB, multiple: true }], waiting: false, answer: "Postgres, Ask me later", answeredAt: 5 });
+    await write("chat_messages");
+    await click(fold());
+    expect(answerRows().map((r) => cls(r).includes("picked"))).toEqual([true, false, true]);
+  });
+
+  it("several questions: one at a time; a pick goes on, Back goes back with the pick kept, Send answers sends a line each", async () => {
+    await asking([{ ...DB, question: "Which database?" },
+      { question: "Which jobs run first?", recommended: null, multiple: true, answers: [{ label: "Import" }, { label: "Export" }, { label: "Mail" }] }]);
+    expect(one("ask-step")?.textContent).toBe("Question 1 of 2");
+    expect(one("ask-question")?.textContent).toBe("Question 1 of 2Which database?");
+    expect(button("Next")).toBeDefined();
+    expect(off(button("Next")!)).toBe(true);
+    expect(button("Send answers")).toBeUndefined();
+    await click(answerRows()[0]);
+    expect(one("ask-step")?.textContent).toBe("Question 2 of 2");
+    expect(answerRows().map(label)).toEqual(["Import", "Export", "Mail"]);
+    expect(off(button("Send answers")!)).toBe(true);
+    await click(button("Back"));
+    expect(one("ask-step")?.textContent).toBe("Question 1 of 2");
+    expect(ticked()).toEqual([true, false, false]);
+    await click(button("Next"));
+    await click(answerRows()[2]);
+    await click(answerRows()[0]);
+    expect(h.answered).toEqual([]);
+    await click(button("Send answers"));
+    expect(h.answered).toEqual([[ID, "Which database? Postgres\nWhich jobs run first? Import, Mail"]]);
+  });
+
+  it("previews: beside the rows, the one of the answer pointed at or focused, named; before that the recommended one", async () => {
+    await asking([{ ...DB, recommended: 2, answers: [
+      { label: "Postgres", preview: "`postgres://db`" }, { label: "SQLite", preview: "**One file**" }, { label: "Ask me later" }] }]);
+    const pane = () => one("ask-preview");
+    expect(one("ask-choose")?.childNodes.map((n) => cls(n)[0])).toEqual(["ask-rows", "ask-preview"]);
+    expect(pane()?.getAttribute("aria-label")).toBe("Preview: SQLite");
+    expect(one("ask-preview-of", pane())?.textContent).toBe("SQLite");
+    expect(one("prose", pane())?.textContent).toBe("One file");
+    await act(async () => { fire(answerRows()[0]!, "mouseover"); });
+    expect(one("ask-preview-of", pane())?.textContent).toBe("Postgres");
+    expect(one("prose", pane())?.textContent).toBe("postgres://db");
+    await act(async () => { fire(answerRows()[2]!, "focusin"); });
+    expect(one("ask-preview-of", pane())?.textContent).toBe("Ask me later");
+    expect(one("prose", pane())).toBeUndefined();
+    expect(pane()?.textContent).toBe("Ask me laterNo preview");
+    // pointing at a row picks nothing; a click still sends its label
+    expect(h.answered).toEqual([]);
+    await click(answerRows()[0]);
+    expect(h.answered).toEqual([[ID, "Postgres"]]);
+  });
+
+  it("previews: none in the ask, no pane; with several questions, each question's own, from its first one with a preview", async () => {
+    await asking([DB]);
+    expect(one("ask-choose")).toBeUndefined();
+    expect(one("ask-preview")).toBeUndefined();
+    await unmount();
+    await asking([{ ...DB, question: "Which database?", recommended: null, answers: [{ label: "Postgres" }, { label: "SQLite", preview: "one file" }] },
+      { question: "Which port?", answers: [{ label: "5432", preview: "the default" }, { label: "6543" }] }]);
+    expect(one("ask-preview-of")?.textContent).toBe("SQLite");
+    await act(async () => { fire(answerRows()[0]!, "mouseover"); });
+    expect(one("ask-preview-of")?.textContent).toBe("Postgres");
+    // the pointer on answer 2 as it is picked: question 2's answer 2 has no preview, and it starts again from its own
+    await act(async () => { fire(answerRows()[1]!, "mouseover"); });
+    await click(answerRows()[1]);
+    expect(one("ask-step")?.textContent).toBe("Question 2 of 2");
+    expect(one("ask-preview-of")?.textContent).toBe("5432");
+    expect(one("prose", one("ask-preview"))?.textContent).toBe("the default");
+  });
+
+  it("in the sheet, Ctrl+2 (Cmd+2 on macOS) picks as a click does: it ticks, and sends nothing", async () => {
+    h.items[ID] = itemOf(ID, { questions: [{ ...DB, multiple: true }] });
+    await mount(<><input className="the-box" aria-label="The text box" /><AskContext.Provider value={{ onAnswer }}>
+      <AskBlock id={ID} who="The Chief asks" seed={{ ...SEED, questions: [{ ...DB, multiple: true }] }} text={TEXT} sheet /></AskContext.Provider></>);
+    await key(one("the-box"), "2", { ctrlKey: true, metaKey: true });
+    await key(one("the-box"), "2", { ctrlKey: true });
+    await key(one("the-box"), "2", { metaKey: true });
+    expect(ticked()).toEqual([false, true, false]);
+    expect(h.answered).toEqual([]);
   });
 });

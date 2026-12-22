@@ -23,6 +23,24 @@ export function toolName(raw: string): string {
   return prefix ? raw.slice(prefix.length) : raw;
 }
 
+/** The kind of a call, for the icon its row gets (T3 Code's work log): reading, searching, writing, an agent, asking you, the
+ *  web, git, a shell, or another server's tool. */
+export type ToolKind = "read" | "search" | "edit" | "agent" | "ask" | "web" | "git" | "terminal" | "other";
+const KINDS: Record<string, ToolKind> = {
+  Read: "read", Grep: "search", Glob: "search", WebFetch: "web", WebSearch: "web", Bash: "terminal",
+  memory_search: "search", memory_list: "read", memory_read: "read",
+  start_agent_run: "agent", continue_agent_run: "agent", stop_agent_run: "agent", hand_to_coordinator: "agent",
+  ask_you: "ask", start_chat: "ask", merge_pull_request: "git", update_checkout: "git",
+};
+/** A call's kind by its tool's name: Hersir's own tools that only look (get_, list_, read_, check_, show_) read, the rest of
+ *  them write, unless they are in KINDS; another server's tool is "other". */
+export function toolKind(raw: string): ToolKind {
+  const name = toolName(raw);
+  if (KINDS[name]) return KINDS[name];
+  if (!isHersirTool(raw)) return "other";
+  return /^(get|list|read|check|show)_/.test(name) ? "read" : "edit";
+}
+
 /** Each Hersir tool's line: what it did ("Changed task") and its base form ("change task"), for a call that was refused
  *  ("Couldn't change task DU-37") or kept for your OK ("Waiting for your OK: change task DU-37"). */
 const VERBS: Record<string, [done: string, base: string]> = {
@@ -239,6 +257,47 @@ export function snippet(body: string, query: string, max = 140): string {
   const last = text.lastIndexOf(" ", to);
   if (to < text.length && last >= end && to - last <= WORD_CUT) to = last;
   return `${from > 0 ? "…" : ""}${text.slice(from, to)}${to < text.length ? "…" : ""}`;
+}
+
+/** T3 Code's turn map (TurnMap.tsx): a group of your messages, by its place among the groups (`at`) and its key; your words
+ *  and the start of the answer after it, before your next group (none yet: ""), each as one plain line. */
+export type Turn = { at: number; key: string; you: string; answer: string };
+
+/** The chat's turns, in order. */
+export function turnsOf(groups: readonly Group[]): Turn[] {
+  const out: Turn[] = [];
+  groups.forEach((g, i) => {
+    if (g.side !== "user") return;
+    let answer = "";
+    for (let j = i + 1; j < groups.length && groups[j]!.side !== "user" && !answer; j++) {
+      if (groups[j]!.side === "agent") answer = groups[j]!.items.filter((m) => m.role !== "tool").map((m) => m.bodyMd ?? "").join("\n").trim();
+    }
+    const you = g.items.map((m) => { const b = m.bodyMd ?? ""; return editedOf(b)?.text ?? b; }).join("\n");
+    out.push({ at: i, key: g.key, you: snippet(you, "", 80), answer: snippet(answer, "", 160) });
+  });
+  return out;
+}
+
+/** Jeffrey's Edit (T3 Code's): an edited message goes again at the end of the chat, after a first line that says which
+ *  message it replaces, which the Chief reads; the chat shows that line as a small "Edited" (editedOf). */
+const EDITED = /^\[Edited: replaces my earlier message "([^"\]\n]*)"\]\n\n/;
+export function editedText(old: string, text: string): string {
+  const was = snippet(editedOf(old)?.text ?? old, "", 80).replace(/["\]]/g, "'");
+  return `[Edited: replaces my earlier message "${was}"]\n\n${text}`;
+}
+/** An edited message's parts: the start of the message it replaces, and its own text; null for any other message. */
+export function editedOf(text: string): { was: string; text: string } | null {
+  const m = EDITED.exec(text);
+  return m ? { was: m[1]!, text: text.slice(m[0].length) } : null;
+}
+/** Jeffrey's Reply (T3 Code's): the start of an answer, as a one-line quote at the start of the text box. */
+export const replyQuote = (text: string) => `> ${snippet(text, "", 200)}\n\n`;
+
+/** The turn the view is in: the last that starts at or above `group`, the group in view; before any, the first. */
+export function turnIn(turns: readonly Turn[], group: number): number {
+  let at = 0;
+  turns.forEach((t, i) => { if (t.at <= group) at = i; });
+  return at;
 }
 
 /** `text` in parts, the matches of `query` (case ignored) marked, to highlight them. */

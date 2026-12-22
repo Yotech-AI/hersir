@@ -3,15 +3,15 @@
 //
 // Before the tests, Playwright starts, in this order (each waits for the one before):
 // 1. web_host (src-tauri/examples/web_host.rs): the fake Hersir Cloud and "PC", a local Hersir with its Chief on the fake
-//    Claude Code, and "Browser", a web device paired with PC, written as the PWA's fixture. Its control port answers what
+//    Claude Code, and "Browser", a web device of PC's account, written as the PWA's fixture. Its control port answers what
 //    the fake relay, its R2 and PC's chats got (`GET /relayed`, `/received`, `/blobs`, `/calls`, `/chat`, `/prompts`):
 //    a spec reads them with `request.get(\`${CONTROL}/relayed\`)`. Its first build takes a few minutes.
 // 2. The PWA, built as `npm run build:web` builds it (its strict CSP too) but with that fixture, and served by
 //    `vite preview`: each test's page (a new browser context, so an empty IndexedDB) stores the fixture's device on its
 //    first start and opens the Chief's chat on PC.
 // 3. GA-397: the PWA again, built with no fixture, as a phone that signs in to the fake Hersir Cloud (on a fixed port,
-//    HERSIR_WEB_CLOUD) as its test client hersir-web-test (VITE_HERSIR_WEB_CLIENT_ID) and pairs with PC itself
-//    (e2e/web/signin.spec.ts, at `SIGN_IN_PWA`).
+//    HERSIR_WEB_CLOUD) as its test client hersir-web-test (VITE_HERSIR_WEB_CLIENT_ID), and is then connected to every
+//    computer of the account with no pairing (HT-178; e2e/web/signin.spec.ts and connected.spec.ts, at `SIGN_IN_PWA`).
 //
 // One worker: every test is the same web device, and PC keeps one session per device. PC's chats stay from one test to
 // the next within a run. HERSIR_WEB_E2E_CONTROL and HERSIR_WEB_E2E_PORT change the two ports (14396 and 14397);
@@ -36,7 +36,7 @@ export const CLOUD = `http://127.0.0.1:${CLOUD_PORT}`;
 export const SIGN_IN_PWA = `http://127.0.0.1:${SIGN_IN_PORT}`;
 /** GA-400: the fixture's PWA is built with this VAPID public key (base64url, a throwaway P-256 key); the second PWA without. */
 export const VAPID_PUBLIC_KEY = "BBNpWBuxGUt_bz__ezHNvvRiqhBELITIeLkRoqsUFp2nt6FKj37xfcgxRL5RwU_GEuuBFxaBAxxCudyztcotER0";
-/** The harness's fixture: the web device paired with PC, with its X25519 secret (GA-400's pushes are sealed with it). */
+/** The harness's fixture: the web device of PC's account, with its X25519 secret (GA-400's pushes are sealed with it). */
 export const FIXTURE_FILE = FIXTURE;
 
 export default defineConfig({

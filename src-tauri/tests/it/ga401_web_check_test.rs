@@ -11,6 +11,9 @@
 //   last check stays on this computer (scope::THIS_COMPUTER), also after a restart of the state.
 // Linux and macOS only: ssh-keygen and zip make the fake release.
 #![cfg(unix)]
+#[path = "../support/data_lock.rs"]
+mod data_lock;
+
 use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -341,6 +344,7 @@ fn the_last_check_stays_on_this_computer_also_after_a_restart() {
     let mut pc = pc;
     let dir = pc.dir.take().unwrap();
     drop(pc);
+    data_lock::released_blocking(&dir.path().join("data"));
     let again = gizai_lib::test_state(Path::new(dir.path()));
     let kept: Option<WebCheck> = check_web::last(&again);
     assert_eq!(kept, Some(found));

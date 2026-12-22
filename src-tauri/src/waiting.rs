@@ -91,6 +91,9 @@ pub struct Waiting {
     /// out of every other entry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recommended: Option<Option<i64>>,
+    /// Chief questions: question, approval: what it asks when that is more than plain answers (`chat::Ask::questions`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub questions: Option<Vec<gizai_core::chat::Question>>,
     /// run_for_me: what its agent asks you to run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commands: Option<Vec<String>>,
@@ -199,6 +202,7 @@ pub fn card_entry(t: &Task) -> Waiting {
         text: if held { t.hold_reason.clone().filter(|r| !r.trim().is_empty()) } else { None },
         answers: None,
         recommended: None,
+        questions: None,
         commands: if kind == "run_for_me" { Some(t.run_for_me.clone()) } else { None },
         pull_request: None,
         screenshots: None,
@@ -219,6 +223,7 @@ pub fn ask_entry(a: &crate::asks::OpenAsk) -> Waiting {
         text: if command.is_some() { None } else { Some(a.ask.what()) },
         answers: None,
         recommended: None,
+        questions: None,
         commands: command.map(|c| vec![c]),
         pull_request: None,
         screenshots: None,
@@ -242,6 +247,7 @@ pub fn permission_entry(a: &crate::runs::OpenAsk, card: Option<&Task>) -> Waitin
         text: if command.is_some() { None } else { Some(a.ask.what()) },
         answers: None,
         recommended: None,
+        questions: None,
         commands: command.map(|c| vec![c]),
         pull_request: None,
         screenshots: None,
@@ -272,6 +278,7 @@ pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
             text: Some(if i.body_md.trim().is_empty() { i.ask.title.clone() } else { i.body_md.clone() }),
             answers: if answers.is_empty() { None } else { Some(answers) },
             recommended: Some(i.ask.recommended),
+            questions: (!i.ask.questions.is_empty()).then(|| i.ask.questions.clone()),
             commands: None,
             pull_request: None,
             screenshots: None,
@@ -297,6 +304,7 @@ pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
             text: Some(if i.body_md.trim().is_empty() { i.ask.title.clone() } else { i.body_md.clone() }),
             answers: if answers.is_empty() { None } else { Some(answers) },
             recommended: Some(i.ask.recommended),
+            questions: (!i.ask.questions.is_empty()).then(|| i.ask.questions.clone()),
             commands: None,
             pull_request: None,
             screenshots: None,
@@ -322,6 +330,7 @@ pub fn entries(st: &AppState, calls: bool) -> Result<Vec<Waiting>, String> {
                 text: Some(line),
                 answers: None,
                 recommended: None,
+                questions: None,
                 commands: None,
                 pull_request: None,
                 screenshots: None,

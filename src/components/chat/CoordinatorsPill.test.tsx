@@ -150,7 +150,7 @@ const chosen = (h: string, label: string) => options(h, label).filter(([, on]) =
 const pressed = (h: string) => [...h.matchAll(/<button [^>]*aria-pressed="true"[^>]*>/g)].map((m) => /title="([^"]*)"/.exec(m[0])?.[1] ?? "");
 
 describe("the Coordinators' row in the panel of the chat's one trigger (HT-59, HT-123)", () => {
-  it("reads C Opus 5.5 · Max with every Coordinator on one line, right after the Chief's row; the trigger sits under the box right of the @ hint (HT-97)", () => {
+  it("reads C Opus 5.5 · Max with every Coordinator on one line, right after the Chief's row; the trigger sits in the box's row, before Send", () => {
     const c = composerFor({ line: OPUS_MAX, counts: [{ line: OPUS_MAX, n: 30 }] });
     expect(state.asked).toEqual(["coordinators_runs_on"]);
     const coords = coordsOf(c)!;
@@ -170,21 +170,17 @@ describe("the Coordinators' row in the panel of the chat's one trigger (HT-59, H
     expect(chosen(r, "Coordinators: reasoning")).toEqual(["Max"]);
 
     const p = page(c);
-    const send = p.indexOf('aria-label="Send"');
-    const foot = p.indexOf('<div class="composer-foot">');
-    const hint = p.indexOf('<div class="composer-hint">');
+    const boxRow = p.indexOf('<div class="composer-input composer-actions">');
     const pills = p.indexOf('<div class="composer-pills">');
     const trigger = p.indexOf('<div class="runs-on-trigger" data-who="chief">');
-    expect(send).toBeLessThan(foot);
-    expect(hint).toBeGreaterThan(foot);
-    expect(pills).toBeGreaterThan(hint);
+    const send = p.indexOf('aria-label="Send"');
+    expect(pills).toBeGreaterThan(boxRow);
     expect(trigger).toBeGreaterThan(pills);
+    expect(send).toBeGreaterThan(trigger);
     expect(p.match(/class="runs-on-trigger"/g)).toHaveLength(1);
     // one trigger, no pills: not the Coordinators' nor the Chief's
     expect(p).not.toContain("runs-on-pill");
-    // under the box, not in the box's row with + and Send
-    const boxRow = p.slice(p.indexOf('<div class="composer-input composer-actions">'), foot);
-    expect(boxRow).not.toContain("runs-on");
+    expect(p).not.toContain("composer-foot");
   });
 
   it("reads Extra high for xhigh, as every Coordinator runs on Opus 5.5 at xhigh since HT-97", () => {

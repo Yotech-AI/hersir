@@ -71,8 +71,8 @@ const mac: Host = { id: "this", name: "MacBook", state: "this", offlineSince: nu
 const pc = (over: Partial<Host> = {}): Host => ({ id: "pc", name: "PC", state: "connected", offlineSince: null, inbox: 3, message: null,
   projects: [{ id: "p-euqr", key: "EUQR", name: "EU QR", color: "#6f97ff", repoUrl: null }, { id: "p-ga", key: "GA", name: "Giz AI", color: null, repoUrl: null }], ...over });
 const on = (list: Host[], selected: string) => { state.ws = { hosts: list, selected, switching: false, epoch: 1, went: null, error: null }; };
-const device = (name: string, connected: boolean): RemoteDevice => ({ id: name, name, kind: "desktop", scope: "full", connected, lastSeenAt: 1, pairedAt: 1, push: false });
-const status = (devices: RemoteDevice[], over: Partial<RemoteStatus> = {}): RemoteStatus => ({ on: true, keepAwake: true, signedIn: true, plan: true, devices, problem: null, pairing: null, request: null, ...over });
+const device = (name: string, connected: boolean): RemoteDevice => ({ id: name, name, kind: "desktop", scope: "full", connected, online: connected, lastSeenAt: 1, pairedAt: 1, push: false });
+const status = (devices: RemoteDevice[], over: Partial<RemoteStatus> = {}): RemoteStatus => ({ on: true, keepAwake: true, signedIn: true, plan: true, devices, problem: null, ...over });
 
 const sideProps = (more: Record<string, unknown> = {}) => ({ route: { page: "tasks" } as Route, youId: "u1", onClose: vi.fn(), ...more });
 const sideHtml = (props = sideProps()) => { slot = 0; return renderToStaticMarkup(<Sidebar {...props} />); };
@@ -197,10 +197,12 @@ describe("a host that is off keeps its projects, grayed with the offline icon (A
     expect(s).not.toContain("#/inbox");
     const rows = [...s.matchAll(/<a class="nav-item host-off-project( on)?" href="([^"]*)" title="([^"]*)">([\s\S]*?)<\/a>/g)];
     expect(rows.map((m) => [m[2], m[3], text(m[4]), !!m[1]])).toEqual([
-      ["#/project/p-euqr", "EU QR: on PC", "EU QR", false],
-      ["#/project/p-ga", "Giz AI: on PC", "Giz AI", true],
+      // HT-177: each with its computer's small label, and a tooltip that says it is offline
+      ["#/project/p-euqr", "EU QR: PC is offline", "EU QR PC", false],
+      ["#/project/p-ga", "Giz AI: PC is offline", "Giz AI PC", true],
     ]);
     for (const m of rows) expect(m[4]).toContain("lucide-monitor-off");
+    for (const m of rows) expect(m[4]).toMatch(/<span class="computer-label" title="[^"]*: PC is offline">PC<\/span>/);
     // none of the data the sidebar's hooks ask for is shown (while PC is offline api.ts refuses those reads at once:
     // remoteContract.test.ts), neither its projects list nor its agents, docs or memory
     expect(text(s)).not.toContain("Kade portal");
@@ -258,5 +260,49 @@ describe("on this computer while devices use it: the sidebar's foot (B5)", () =>
     expect(disconnect).toHaveLength(1);
     (disconnect[0].props.onClick as () => void)();
     expect(state.calls).toContain("remoteDisconnectAll");
+  });
+});
+
+// HT-177 QA: this computer's rail lists every computer's projects, this computer's first; another computer's with its small
+// label ("PC"), opening there at once (no Switch computer step), grayed with the offline icon while it can't be used.
+describe("the rail lists every computer's projects, another computer's with its label (HT-177)", () => {
+  const rails = (s: string) => [...s.matchAll(/<a class="nav-item( elsewhere)?( host-off-project)?[^"]*" href="([^"]*)"(?: title="([^"]*)")?( data-host="([^"]*)")?>([\s\S]*?)<\/a>/g)]
+    .map((m) => ({ href: m[3], title: m[4] ?? null, host: m[6] ?? null, text: text(m[7] ?? ""), off: !!m[2], label: /class="computer-label"/.test(m[7] ?? "") }))
+    .filter((r) => r.href.startsWith("#/project/"));
+
+  it("on this computer: its own projects first without a label, then PC's from its directory with PC's label", () => {
+    on([mac, pc()], "this");
+    const rows = rails(sideHtml());
+    expect(rows.map((r) => [r.href, r.text, r.label, r.host])).toEqual([
+      ["#/project/kade", "Kade portal", false, null],
+      ["#/project/p-euqr", "EU QR PC", true, "pc"],
+      ["#/project/p-ga", "Giz AI PC", true, "pc"],
+    ]);
+    expect(rows[1]!.title).toBe("EU QR: runs on PC");
+    expect(rows.some((r) => r.off)).toBe(false);
+  });
+
+  it("an offline computer's projects stay in this computer's rail, grayed with the offline icon", () => {
+    on([mac, pc({ state: "offline", offlineSince: at(9, 12) })], "this");
+    const s = sideHtml();
+    const rows = rails(s).filter((r) => r.host === "pc");
+    expect(rows.map((r) => [r.text, r.off, r.title])).toEqual([["EU QR PC", true, "EU QR: PC is offline"], ["Giz AI PC", true, "Giz AI: PC is offline"]]);
+    for (const m of s.matchAll(/data-host="pc">([\s\S]*?)<\/a>/g)) expect(m[1]).toContain("lucide-monitor-off");
+  });
+
+  it("on PC's workspace: PC's own rows carry PC's label, this computer's projects (from its directory) none", () => {
+    on([{ ...mac, projects: [{ id: "p-mine", key: "MINE", name: "Mine", color: null, repoUrl: null }] }, pc()], "pc");
+    const rows = rails(sideHtml());
+    expect(rows.find((r) => r.href === "#/project/p-mine")).toMatchObject({ text: "Mine", label: false, host: "this" });
+    expect(rows.find((r) => r.href === "#/project/kade")).toMatchObject({ text: "Kade portal PC", label: true, title: "Kade portal: runs on PC" });
+    // this computer first
+    expect(rows.findIndex((r) => r.href === "#/project/p-mine")).toBeLessThan(rows.findIndex((r) => r.href === "#/project/kade"));
+  });
+
+  it("without Remote (no hosts) only this computer's projects, with no label", () => {
+    state.ws = { hosts: [], selected: null, switching: false, epoch: 0, went: null, error: null };
+    const s = sideHtml();
+    expect(s).not.toContain("computer-label");
+    expect(rails(s).map((r) => r.href)).toEqual(["#/project/kade"]);
   });
 });

@@ -4,7 +4,7 @@
 //! session gets.
 use rusqlite::OptionalExtension;
 use std::collections::HashMap;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::db::{Db, Writer};
@@ -112,6 +112,36 @@ pub struct Ask {
     /// HT-81: the one who asked closed it, as it no longer mattered (`close_item`): who, by name, and why. It has `dismissed_at`
     /// then too; one you dismissed has None here.
     pub closed: Option<Closed>,
+    /// Chief questions (tickets/chief-questions.md): what it asks when that is more than plain answers (a line under them, a
+    /// preview, several picks, several questions), kept in its meta (`QUESTIONS`). Empty for a plain ask, which `answers` and
+    /// `recommended` say; else those are its first question's.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub questions: Vec<Question>,
+}
+
+/// Chief questions: one question of an ask. `question`: its words, empty in an ask with one question (its title and text ask
+/// it); its ready answers; the one recommended, 1 for the first; and whether you may pick more than one (`multiple`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Question {
+    #[serde(default)]
+    pub question: String,
+    #[serde(default)]
+    pub answers: Vec<Answer>,
+    #[serde(default)]
+    pub recommended: Option<i64>,
+    #[serde(default)]
+    pub multiple: bool,
+}
+
+/// Chief questions: one ready answer. Its row shows `label` and sends it as written; `description` is one line under it on
+/// what it means; `preview` (Markdown) shows beside the answers while you look at this one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Answer {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
 }
 
 /// HT-81: who closed an ask with close_ask (`close_item`), by name, like "HT Coordinator", and why, in one short sentence.
@@ -434,6 +464,33 @@ pub fn from_desktop(meta: Option<&Value>) -> bool {
     meta.and_then(|m| m.get("from")).and_then(Value::as_str) == Some(CLAUDE_DESKTOP)
 }
 
+/// HT-177: the device of your account a message of yours was written on, when it wasn't this computer: another computer or
+/// the phone, as the host's `dispatch` knows its caller (its id, and its name as Hersir Cloud lists it, like "linux pc").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct SentFrom {
+    pub id: String,
+    pub name: String,
+}
+
+/// HT-177: the key of a message's meta that names the device it was written on (`SentFrom`), sent or queued.
+pub const DEVICE: &str = "device";
+
+/// HT-177: `meta` with the device the message was written on (`from`), `{"device": {"id", "name"}}`; a message written on
+/// this computer (None) keeps its meta as it is. The name is trimmed and at most 255 characters; an empty one is the id's.
+pub fn with_device(meta: Option<Value>, from: Option<&SentFrom>) -> Option<Value> {
+    let Some(from) = from.filter(|f| !f.id.trim().is_empty()) else { return meta };
+    let name: String = from.name.trim().chars().take(255).collect();
+    let name = if name.is_empty() { from.id.trim().to_string() } else { name };
+    let mut o = meta.and_then(|m| m.as_object().cloned()).unwrap_or_default();
+    o.insert(DEVICE.into(), serde_json::json!({ "id": from.id.trim().to_ascii_lowercase(), "name": name }));
+    Some(Value::Object(o))
+}
+
+/// HT-177: the device a message's meta says it was written on; None: this computer (the host).
+pub fn sent_from(meta: Option<&Value>) -> Option<SentFrom> {
+    serde_json::from_value(meta?.get(DEVICE)?.clone()).ok()
+}
+
 impl ChatMessage {
     /// GA-351: a message of yours that came from Claude Desktop (`from_desktop`), not one you typed in Hersir.
     pub fn from_desktop(&self) -> bool {
@@ -658,6 +715,11 @@ pub fn dismiss(db: &Db, you: &str, thread_id: &str) -> Result<()> {
 /// HT-7: the most ready answers an item has, and the longest one (characters): a few words on a button.
 pub const ANSWERS_MAX: usize = 3;
 pub const ANSWER_MAX: usize = 80;
+/// Chief questions: the most questions one ask holds, and the longest question, line under an answer and preview (characters).
+pub const QUESTIONS_MAX: usize = 4;
+pub const QUESTION_MAX: usize = 200;
+pub const DESCRIPTION_MAX: usize = 160;
+pub const PREVIEW_MAX: usize = 2_000;
 
 /// HT-7: what the Chief asks you (its ask_you tool), for `add_item`.
 #[derive(Debug, Clone, Default)]
@@ -675,6 +737,8 @@ pub struct NewItem {
     pub run_id: Option<String>,
     /// HT-81: which of `answers` the one who asks recommends, 1 for the first; None for none.
     pub recommended: Option<i64>,
+    /// Chief questions: its questions, in the place of `answers` and `recommended` (empty: a plain ask).
+    pub questions: Vec<Question>,
 }
 
 /// HT-7: an item that landed in the main chat (`add_item`).
@@ -722,6 +786,54 @@ fn recommended_of(given: &[String], kept: &[String], recommended: Option<i64>) -
     }
 }
 
+/// Chief questions: an ask's questions as they are kept (`add_item`). Each one's words, and its answers' labels and lines, on
+/// one line and trimmed; each label once, at most `ANSWERS_MAX` (`ready_answers`); previews trimmed; `recommended` as
+/// `recommended_of` names it. With two questions or more each needs its words and two or three answers; several picks need two
+/// answers or more. What doesn't fit is refused with why.
+fn ready_questions(given: &[Question]) -> Result<Vec<Question>> {
+    let refuse = |why: String| Err(Error::Invalid(format!("{why}. Nothing was asked.")));
+    if given.len() > QUESTIONS_MAX {
+        return refuse(format!("ask at most {QUESTIONS_MAX} questions at once, not {}", given.len()));
+    }
+    let several = given.len() > 1;
+    let one_line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out = vec![];
+    for (i, q) in given.iter().enumerate() {
+        let which = if several { format!("question {}", i + 1) } else { "the question".into() };
+        let question = one_line(&q.question);
+        if question.chars().count() > QUESTION_MAX {
+            return refuse(format!("{which} is at most {QUESTION_MAX} characters, and this one isn't: {}", shorten(&question, 40)));
+        }
+        if several && question.is_empty() {
+            return refuse(format!("{which} needs its question (question)"));
+        }
+        let labels: Vec<String> = q.answers.iter().map(|a| a.label.clone()).collect();
+        let kept = ready_answers(&labels)?;
+        let mut answers = vec![];
+        for label in &kept {
+            let Some(a) = q.answers.iter().find(|a| one_line(&a.label) == *label) else { continue };
+            let description = a.description.as_deref().map(one_line).filter(|d| !d.is_empty());
+            if description.as_ref().is_some_and(|d| d.chars().count() > DESCRIPTION_MAX) {
+                return refuse(format!("a description is at most {DESCRIPTION_MAX} characters, one line, and the one of {label} isn't"));
+            }
+            let preview = a.preview.as_deref().map(str::trim).filter(|p| !p.is_empty()).map(str::to_string);
+            if preview.as_ref().is_some_and(|p| p.chars().count() > PREVIEW_MAX) {
+                return refuse(format!("a preview is at most {PREVIEW_MAX} characters, and the one of {label} isn't"));
+            }
+            answers.push(Answer { label: label.clone(), description, preview });
+        }
+        if several && answers.len() < 2 {
+            return refuse(format!("{which} needs two or three ready answers"));
+        }
+        if q.multiple && answers.len() < 2 {
+            return refuse(format!("{which} takes several picks (multiple), so it needs at least two ready answers"));
+        }
+        let recommended = recommended_of(&labels, &kept, q.recommended)?;
+        out.push(Question { question, answers, recommended, multiple: q.multiple });
+    }
+    Ok(out)
+}
+
 /// HT-7: the Chief asks you something in the main chat `thread_id` (`main_thread`): a message of its with what it asks (`Ask`),
 /// which waits for you until you answer it (`answer_meta`) or dismiss it (`dismiss_item`). One item per card waits: an item
 /// from an earlier run whose cards are all among the new one's gives its place to it, so asking again about a card doesn't
@@ -734,11 +846,23 @@ pub fn add_item(db: &Db, agent_id: &str, thread_id: &str, new: &NewItem) -> Resu
     if new.body_md.trim().is_empty() {
         return Err(Error::Invalid("write what you ask (body_md)".into()));
     }
-    let answers = ready_answers(&new.answers)?;
-    let recommended = recommended_of(&new.answers, &answers, new.recommended)?;
+    // Chief questions: with questions, its answers and recommended are the first one's, so an older Hersir shows them
+    let (questions, answers, recommended) = if new.questions.is_empty() {
+        let answers = ready_answers(&new.answers)?;
+        let recommended = recommended_of(&new.answers, &answers, new.recommended)?;
+        (vec![], answers, recommended)
+    } else {
+        if !new.answers.is_empty() || new.recommended.is_some() {
+            return Err(Error::Invalid("give questions, or answers and recommended: not both. Nothing was asked.".into()));
+        }
+        let questions = ready_questions(&new.questions)?;
+        let first = &questions[0];
+        let (answers, recommended) = (first.answers.iter().map(|a| a.label.clone()).collect(), first.recommended);
+        (questions, answers, recommended)
+    };
     db.write(Some(agent_id), |w| {
         let earlier = items_in(w.conn(), &format!("m.thread_id = ?1 AND m.author_actor_id = ?2 AND {ITEM_WAITS}"), &[&thread_id, &agent_id])?;
-        let id = insert_item(w, agent_id, thread_id, &NewItem { recommended, ..new.clone() }, &answers, None)?;
+        let id = insert_item(w, agent_id, thread_id, &NewItem { recommended, questions: questions.clone(), ..new.clone() }, &answers, None)?;
         let mut replaced = vec![];
         for m in earlier.into_iter().filter(|m| gives_place(m, new)) {
             w.conn().execute("UPDATE chat_messages SET dismissed_at=?2 WHERE id=?1", rusqlite::params![m.id, ids::now_ms()])?;
@@ -758,7 +882,8 @@ fn gives_place(m: &ChatMessage, new: &NewItem) -> bool {
 
 /// Puts an item in a chat as the Chief's message, inside a write; `answers` as `ready_answers` gives them. `from`: the chat it
 /// was asked in before HT-7 and when (`lead_chats_to_items`). HT-81: `new.recommended` (checked already, `recommended_of`)
-/// goes in the message's meta beside its title. Returns the message's id.
+/// goes in the message's meta beside its title, and so do its questions (`ready_questions`), when it has them. Returns the
+/// message's id.
 fn insert_item(w: &Writer, agent_id: &str, thread_id: &str, new: &NewItem, answers: &[String], from: Option<(&str, i64)>) -> Result<String> {
     let mut meta = serde_json::json!({"title": title_from(&new.title)});
     if let Some((chat, _)) = from {
@@ -766,6 +891,9 @@ fn insert_item(w: &Writer, agent_id: &str, thread_id: &str, new: &NewItem, answe
     }
     if let Some(n) = new.recommended {
         meta[RECOMMENDED] = n.into();
+    }
+    if !new.questions.is_empty() {
+        meta[QUESTIONS] = serde_json::to_value(&new.questions)?;
     }
     let id = insert_message(w, &NewMessage { thread_id: thread_id.into(), role: "agent".into(), author_id: Some(agent_id.into()),
                                              body_md: Some(new.body_md.trim().into()), run_id: new.run_id.clone(), meta: Some(meta), ..Default::default() })?;
@@ -779,6 +907,8 @@ fn insert_item(w: &Writer, agent_id: &str, thread_id: &str, new: &NewItem, answe
 /// asked closed it (`close_item`), `{"by": "<its actor id>", "name": "<its name then>", "reason": "…"}`.
 const RECOMMENDED: &str = "recommended";
 const CLOSED: &str = "closed";
+/// Chief questions: the key in an item's meta for its questions, when it has more than plain answers.
+const QUESTIONS: &str = "questions";
 
 /// HT-7: a message that is an item and waits for you, as SQL on `chat_messages m`: the words of 0028's index, so SQLite uses it.
 const ITEM_WAITS: &str = "m.kind IS NOT NULL AND m.answered_at IS NULL AND m.dismissed_at IS NULL AND m.deleted_at IS NULL";
@@ -996,8 +1126,9 @@ fn msg_row(r: &rusqlite::Row) -> rusqlite::Result<ChatMessage> {
                 by: author.filter(|a| !a.is_empty()).or_else(|| c.get("name").and_then(Value::as_str).map(str::to_string)).unwrap_or_default(),
                 reason: c.get("reason").and_then(Value::as_str).unwrap_or_default().to_string(),
             });
+            let questions = meta.as_ref().and_then(|m| m.get(QUESTIONS)).and_then(|q| serde_json::from_value(q.clone()).ok()).unwrap_or_default();
             Some(Ask { kind, title, task_ids: list(r.get(12)?), tasks: vec![], answers: list(r.get(13)?), answered_at, dismissed_at,
-                       waiting: answered_at.is_none() && dismissed_at.is_none(), recommended, closed })
+                       waiting: answered_at.is_none() && dismissed_at.is_none(), recommended, closed, questions })
         }
     };
     Ok(ChatMessage { id: r.get(0)?, thread_id: r.get(1)?, role: r.get(2)?, author_id: r.get(3)?, author_name: r.get(4)?, body_md,

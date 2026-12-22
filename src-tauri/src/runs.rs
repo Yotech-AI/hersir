@@ -64,10 +64,10 @@ pub enum Note {
     /// Hersir Cloud's account, plan or key changed, a cloud backup or a restore's download started, took a step or
     /// ended, or Cloud Backup's settings changed (see `cloud`): the `cloud-changed` event, with the status.
     CloudChanged(crate::cloud::CloudStatus),
-    /// Use from other devices on this computer changed: its switch, its devices, their sessions, a pairing (see
+    /// Use from other devices on this computer changed: its switch, its devices, their sessions (see
     /// `remote`): the `remote-changed` event, with the status.
     RemoteChanged(crate::remote::RemoteStatus),
-    /// The hosts this computer uses changed: paired, online, connected, offline, removed (see `remote`): the
+    /// The hosts this computer uses changed: added, online, connected, offline, removed (see `remote`): the
     /// `hosts-changed` event.
     HostsChanged(Vec<crate::remote::Host>),
     /// GA-373: an event of the host the window shows (one of `remote::events::FORWARDED`), under its own name, as that
@@ -82,6 +82,9 @@ pub enum Note {
     /// HT-140: a shared card was taken or released here, another computer holds one, a run's claim was renewed, released or
     /// lost (see `claims`): the `claims-changed` event, with the card's id (null: several).
     ClaimsChanged(Option<String>),
+    /// HT-171: you were removed from a workspace (see `workspaces::removed`): the `workspace-removed` event, with its name
+    /// (TC06's "You were removed from Yotech").
+    WorkspaceRemoved(String),
 }
 
 impl Note {
@@ -115,6 +118,7 @@ impl Note {
             Note::WorkspacesChanged => ("workspaces-changed".into(), Value::Null),
             Note::OutboxChanged(items) => ("outbox-changed".into(), value(to_value(items))),
             Note::ClaimsChanged(task_id) => ("claims-changed".into(), value(to_value(task_id))),
+            Note::WorkspaceRemoved(name) => ("workspace-removed".into(), json!({ "name": name })),
         }
     }
 }

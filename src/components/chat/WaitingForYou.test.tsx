@@ -105,7 +105,7 @@ vi.mock("../../lib/chatSide", async (orig) => ({ ...(await orig<object>()), open
 vi.mock("../../lib/openItem", async (orig) => ({ ...(await orig<object>()),
   openItem: (kind: string, id: string) => { h.opened.push(`page ${kind} ${id}`); return Promise.resolve(); } }));
 
-const { WaitingForYou, WaitingPill } = await import("./WaitingForYou");
+const { WaitingForYou, WaitingPill, WaitingSheet } = await import("./WaitingForYou");
 const { BusyButton } = await import("../BusyButton");
 const w8 = await import("../../lib/waiting");
 
@@ -957,5 +957,101 @@ describe("HT-84: what lib/waiting reads for the block", () => {
       expect(w8.mergeOff(r), JSON.stringify(r)).toBeNull();
     }
     expect([w8.NO_PULL_REQUEST, w8.OPEN_ON_BITBUCKET]).toEqual(["No pull request", "Open on Bitbucket"]);
+  });
+});
+
+// Jeffrey's boss (2026-12-21): on a computer what waits floats in the chat's bottom right corner, over the chat, instead of at
+// its end: the pill is its head, with a button that folds it to the head; the block up and down are at is open and every
+// other block is one row (its kind's icon, its title, its card and the first words of its text) that steps to it.
+describe("the corner: a row per block, the one you are at open", () => {
+  const corner = (list: Waiting[], step = 0, steps: number[] = []) => renderToStaticMarkup(
+    <WaitingForYou list={list} step={step} onAnswer={onAnswer} onStep={(n) => steps.push(n)} />).replace(/<!-- -->/g, "");
+  const rowsIn = (s: string) => s.split('<button type="button" class="wf-row"').slice(1).map((r) => r.slice(0, r.indexOf("</button>")));
+
+  it("only the block it is at is open; the others are rows in their place, each with its kind's icon, title and line", () => {
+    const s = corner(ALL, 5);
+    expect(blocksOf(s)).toHaveLength(1);
+    expect(blocksOf(s)[0]).toContain('aria-label="billing has a card on hold"');
+    const rows = rowsIn(s);
+    expect(rows.map((r) => /data-waiting="(\d+)"/.exec(r)![1])).toEqual(["0", "1", "2", "3", "4", "6"]);
+    expect(rows.map((r) => /<b>([^<]*)<\/b>/.exec(r)![1])).toEqual(["The Chief asks", "The Chief asks", "The Chief waits for your OK",
+      "The Frontend Agent wants to run a command for WEB-41", "shop-api asks you to run a command", "Ready for review · 1 card"]);
+    expect(rows.map((r) => textOf(/<span class="wf-row-line">([\s\S]*?)<\/span>/.exec(r)?.[1] ?? ""))).toEqual([
+      "SITE-44 · The footer links to three pages that are gone. Delete them, or keep them?", "API-40 · Can I add a column to orders?",
+      "Add to the note Chief/Notes", "WEB-41 · npm install sharp", "API-38 · libpq is missing.", "API-41"]);
+    expect(rows.map((r) => /lucide-([a-z-]+)/.exec(r)![1])).toEqual(
+      ["message-circle-question-mark", "shield-check", "shield-check", "key-round", "terminal", "git-pull-request"]);
+    // the block in the row's place, the open one between them
+    expect(s.indexOf('data-waiting="4"')).toBeLessThan(s.indexOf('data-waiting="5"'));
+    expect(s.indexOf('data-waiting="5"')).toBeLessThan(s.indexOf('data-waiting="6"'));
+  });
+
+  it("a click on a row steps to its block", () => {
+    const steps: number[] = [];
+    const out = WaitingForYou({ list: [W.hold!, W.run_for_me!], step: 0, onAnswer, onStep: (n) => steps.push(n) }) as ReactElement<{ children: ReactNode }>;
+    const find = (n: ReactNode): ReactElement<{ onClick: () => void; className?: string }> | null => {
+      if (Array.isArray(n)) { for (const x of n) { const f = find(x); if (f) return f; } return null; }
+      if (!n || typeof n !== "object" || !("props" in n)) return null;
+      const el = n as ReactElement<{ className?: string; children?: ReactNode; onClick: () => void }>;
+      if (el.type === "button" && el.props.className === "wf-row") return el;
+      // a row is drawn by a component of its own (no hooks); the open block isn't looked into
+      if (typeof el.type === "function") return "onStep" in el.props ? find((el.type as (p: unknown) => ReactNode)(el.props)) : null;
+      return find(el.props.children);
+    };
+    find(out.props.children)!.props.onClick();
+    expect(steps).toEqual([1]);
+  });
+
+  it("without onStep, as on the phone, every block is open as before", () => {
+    expect(blocksOf(html(ALL, 5))).toHaveLength(ALL.length);
+    expect(html(ALL, 5)).not.toContain("wf-row");
+  });
+
+  it("the pill's last button folds it to its head, and unfolds it again", () => {
+    let folds = 0;
+    const pill = (folded: boolean) => renderToStaticMarkup(
+      <WaitingPill count={3} step={0} onStep={() => {}} folded={folded} onFold={() => { folds++; }} />).replace(/<!-- -->/g, "");
+    expect(pill(false)).toContain('<button type="button" class="btn ghost sm icon-only wf-fold" aria-label="Fold" title="Fold" aria-expanded="true">');
+    expect(pill(true)).toContain('<button type="button" class="btn ghost sm icon-only wf-fold" aria-label="Show what waits" title="Show what waits" aria-expanded="false">');
+    expect(pill(false).endsWith("</button></div>")).toBe(true);
+    // a minus, as a window's: two chevrons pointing at each other read as a close X at this size
+    expect(pill(false)).toContain("lucide-minus");
+    expect(pill(false)).not.toContain("lucide-chevrons-down-up");
+    expect(pill(true)).toContain("lucide-chevrons-up-down");
+    expect(renderToStaticMarkup(<WaitingPill count={3} step={0} onStep={() => {}} />)).not.toContain("wf-fold");
+    expect(folds).toBe(0);
+  });
+
+  it("it is as wide as the room beside the chat's column, 300 to 360, and starts folded with less", () => {
+    // the column is 808 wide with 24 of padding; the corner is 16 from the edge
+    expect(w8.cornerWidth(1600, 808)).toBe(360);
+    expect(w8.cornerWidth(1520, 808)).toBe(356);
+    // a 1710 wide Mac with the side bar open: 1462 beside it
+    expect(w8.cornerWidth(1462, 806)).toBe(328);
+    expect(w8.cornerWidth(1408, 808)).toBe(300);
+    expect(w8.cornerWidth(1406, 808)).toBeNull();
+    expect(w8.cornerWidth(900, 852)).toBeNull();
+    // it never comes nearer than 8 to the column's text, whose right edge is 24 inside the column
+    for (const [pane, col] of [[1600, 808], [1520, 808], [1462, 806], [1408, 808]]) {
+      const left = pane - 16 - w8.cornerWidth(pane, col)!, text = (pane + col) / 2 - 24;
+      expect(left - text, `${pane}`).toBeGreaterThanOrEqual(8);
+    }
+  });
+
+  it("a question whether a tool may run that holds up an answer (the Chief's, a Coordinator's) has no card; an agent run's has", () => {
+    const ask = (o: Partial<Waiting>): Waiting => ({ id: "permission:r1:q1", kind: "permission", title: "The Chief asks to use Read", since: 1, links: [], ...o });
+    expect(w8.holdsAnswer(ask({}))).toBe(true);
+    expect(w8.holdsAnswer(ask({ title: "HT's Coordinator asks to use Read", project: { id: "p1", name: "HT" } }))).toBe(true);
+    expect(w8.holdsAnswer(ask({ title: "Backend Agent asks to run a command", card: { id: "HT-1", title: "Card" } }))).toBe(false);
+    expect(w8.holdsAnswer({ kind: "question" })).toBe(false);
+  });
+
+  it("the sheet above the text box: its block, with its buttons and Hide for later, and no place among the blocks", () => {
+    const w: Waiting = { id: "permission:r1:q1", kind: "permission", title: "The Chief asks to use Read", text: "Read /work/SKILL.md", since: 1, links: [] };
+    const out = renderToStaticMarkup(<WaitingSheet w={w} onHide={() => {}} />).replace(/<!-- -->/g, "");
+    expect(out.startsWith('<section class="waiting-block waiting-sheet" aria-label="The Chief asks to use Read">')).toBe(true);
+    expect(out).not.toContain("data-waiting");
+    for (const b of ["Hide for later", "Deny", "Always allow", "Allow"]) expect(out, b).toContain(`${b}</button>`);
+    expect(out).toContain("Read /work/SKILL.md");
   });
 });

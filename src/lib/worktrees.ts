@@ -12,9 +12,32 @@ export const IDLE_HINT = "0 to 365; 14 by default. Cards in Backlog, To do or Re
 /** Worktrees per project. */
 export const CAP_HINT = "1 to 100; 10 by default. At the cap a new card replaces a finished one.";
 /** Under the confirm of Remove: what goes and what stays. HT-162: a copied file (.env) that differs from the main
- *  checkout's is saved first, in Hersir's data folder (worktree-leftovers), and the card's activity says where. */
+ *  checkout's is saved first, in Hersir's data folder (worktree-leftovers), and the card's activity says where. HT-168:
+ *  the agents' scratch files (test output, screenshots: `worktree::SCRATCH`) go too, and don't count as uncommitted. */
 export const REMOVE_NOTE =
-  "Its folder is deleted, ignored files too; a .env that differs from your checkout's is saved first. Committed work stays on its branch, and a branch with commits main doesn't have is kept. One with uncommitted changes, or commits that aren't pushed, stays.";
+  "Its folder is deleted, ignored files and agents' scratch files too; a .env that differs from your checkout's is saved first. Committed work stays on its branch, and a branch with commits main doesn't have is kept. One with uncommitted changes, or commits that aren't pushed, stays.";
+
+/** HT-168: how many of its files Remove anyway's question names; it says how many more. */
+export const NAMED_FILES = 5;
+
+/** "a", "a and b", "a, b and c". */
+const and = (parts: string[]) => parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+
+/** HT-168: Remove anyway's question for a worktree with uncommitted changes and every commit pushed: it names the files
+ *  that keep it (the first `NAMED_FILES`, then "and N more"), which go into git's stash, where you can get them back. */
+export function anywayLine(w: OldWorktree): string {
+  const named = w.changes.slice(0, NAMED_FILES).map((f) => f.path);
+  const more = w.uncommitted - named.length;
+  const files = more > 0 ? `${named.join(", ")} and ${more} more` : and(named);
+  const one = w.uncommitted === 1;
+  return `${w.identifier} has ${plural(w.uncommitted, "uncommitted change")}: ${files}. Remove it anyway? ${one ? "It goes" : "They go"} into git's stash first, as "${w.identifier} leftover, removed in Settings", so you can get ${one ? "it" : "them"} back. Agents' scratch files are deleted.`;
+}
+
+/** HT-168: why a worktree whose branch has commits that aren't pushed stays: there is no Remove anyway for it. */
+export function staysLine(w: OldWorktree): string {
+  const n = w.unpushed ?? 0;
+  return `${w.identifier} stays: its branch has ${n === 1 ? "1 commit that isn't pushed" : `${n} commits that aren't pushed`}. Push ${n === 1 ? "it" : "them"}, then remove it.`;
+}
 
 /** One project's worktrees in the list, in the list's order. */
 export type ProjectWorktrees = { key: string; name: string; worktrees: OldWorktree[]; bytes: number; overCap: boolean };

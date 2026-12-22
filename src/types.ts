@@ -787,13 +787,20 @@ export type WorkspaceRole = "owner" | "admin" | "member" | "viewer";
 export type Workspace = { id: string; name: string; role: WorkspaceRole; memberId: string; openHere: boolean };
 export type SharedProject = { projectId: string; workspaceId: string; mode: "host" | "copy" };
 export type OutboxItem = { id: string; what: string; at: number; refused: string | null };
+/** HT-171: what the outbox sends of each item besides HT-136's OutboxItem (which stays word for word): the refusal's code
+ *  (`version`, `deleted`, `role`, `looks_secret` …), its workspace, the card it is of, the table and row it changes (a
+ *  comment's id), and what you wrote in it (a comment, a description, a title), so a screen tells it where it happened. */
+export type OutboxEntry = OutboxItem & {
+  error?: string | null; workspaceId?: string; taskId?: string | null; tbl?: string; rowId?: string; text?: string | null };
 /** HT-139: research 5.3's `Member`, word for word; named apart from a team's `Member` above. */
 export type WorkspaceMember = { memberId: string; actorId: string; name: string; role: WorkspaceRole; isYou: boolean };
 /** HT-140: whose a shared card's claim is (research 5.3, word for word): the member, their computer, when its lease ends (ms). */
 export type CardClaim = { taskId: string; memberId: string; memberName: string; deviceName: string; expiresAt: number; isYours: boolean };
 /** HT-142: a project a workspace shares, for Open on this computer: its columns, its repository, whether it is here already
  *  (shared from here or opened here), and the sentence when a project here has its key. */
-export type WorkspaceColumn = { id: string; name: string; category: string };
+export type WorkspaceColumn = { id: string; name: string; category: string;
+  /** HT-171: the column its finished cards go to; one without can't start cards by itself. */
+  nextStateId?: string | null };
 export type WorkspaceProject = {
   workspaceId: string; projectId: string; key: string; name: string; color: string | null; repoUrl: string | null; defaultBranch: string | null;
   columns: WorkspaceColumn[]; here: boolean; keyTaken: string | null;
@@ -801,25 +808,28 @@ export type WorkspaceProject = {
 /** HT-142: a shared card's description (or acceptance criteria) Hersir Cloud refused because someone changed it meanwhile
  *  (409 version): the outbox item, which field, your text, and the refusal's sentence. */
 export type CardConflict = { id: string; field: "descriptionMd" | "acceptanceMd"; mine: string; message: string };
+/** HT-171: a run of a shared card as the team sees it (research 3.2's run summary): the agent, whose member and which
+ *  computer ran it, its CLI and model, when it started and ended (ms), its status and outcome. */
+export type RunSummary = {
+  runId: string; taskId: string; agentName: string; agentRole: string | null; memberId: string | null; computerName: string;
+  cli: string | null; model: string | null; startedAt: number | null; endedAt: number | null; status: string; outcome: string | null;
+  summary: string | null; branch: string | null;
+};
 
 // ---- Hersir on your other computers (GA-328; research 5.8, Hersir's commands for the remote screens) ----
 // A host holds projects and does their work; a device (this window, on another computer) shows a host's workspace.
 export type RemoteScope = "full" | "board";
+// HT-176: a device of the account this computer hosts: every device signed in to your Hersir Cloud account (no pairing).
+// `online`: in the account's presence now; `lastSeenAt`: its last session here or its last call to Hersir Cloud; `pairedAt`:
+// when this computer first kept it (the name stays, as the column's).
 export type RemoteDevice = { id: string; name: string; kind: "desktop" | "web"; scope: RemoteScope;
-  connected: boolean; lastSeenAt: number | null; pairedAt: number; push: boolean };
+  connected: boolean; online: boolean; lastSeenAt: number | null; pairedAt: number; push: boolean };
 export type RemoteStatus = { on: boolean; keepAwake: boolean; signedIn: boolean; plan: boolean;
-  devices: RemoteDevice[];                       // paired with this host
-  problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string };
-  pairing: Pairing | null;                       // the pairing this host offers now: how Add a device hears that a device joined
-  request: PairRequest | null };                 // HT-148: a signed-in phone's request this computer asks about now
-// HT-148: a signed-in phone asks this computer to add it: "Add iPhone to PC?" with the two numbers the phone shows too
-// (three digits each), Add and Not this phone, until `expiresAt` (its 2 minutes)
-export type PairRequest = { id: string; deviceId: string; name: string; numbers: [string, string]; expiresAt: number };
-export type Pairing = { pairingId: string; qr: string; code: string; expiresAt: number;   // qr: the https://app.hersir.dev/pair#… link
-  joined: null | { deviceId: string; name: string; kind: "desktop" | "web" };
-  problem: string | null };                      // why it ended, a sentence: a code that didn't match, or ran out
+  devices: RemoteDevice[];                       // the account's other devices, not removed
+  problem: null | { kind: "signed_out" | "plan" | "offline" | "web_mismatch"; message: string } };
 export type RemoteAction = { at: number; cmd: string; target: string | null };
-export type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed";
+// HT-178: `signed_out`, on app.hersir.dev only: a computer the account lists as signed out or removed
+export type HostState = "this" | "connected" | "connecting" | "offline" | "remote_off" | "old_version" | "removed" | "signed_out";
 export type HostProject = { id: string; key: string; name: string; color: string | null; repoUrl: string | null };
 // `inbox`: how many things wait for you on that computer (HT-13: its waiting(); the field keeps its old name, which other
 // computers send)
@@ -916,7 +926,15 @@ export type ChatAsk = { kind: "question" | "approval"; title: string; taskIds: s
   recommended?: number | null;
   /** HT-81: the one who asked closed it with close_ask, as it no longer mattered: `by`, its name ("HT Coordinator"), and why.
    *  It has `dismissedAt` then too; one you dismissed has null here. */
-  closed?: { by: string; reason: string } | null };
+  closed?: { by: string; reason: string } | null;
+  /** Chief questions: what it asks when that is more than plain answers (a line under them, a preview, several picks, several
+   *  questions); none for a plain ask, which `answers` and `recommended` say (they are its first question's). */
+  questions?: AskQuestion[] };
+/** Chief questions: one question of an ask. `question`: its words, "" in an ask with one question (its title and text ask it);
+ *  its ready answers; the one recommended, 1 for the first; and whether you may pick more than one. */
+export type AskQuestion = { question: string; answers: AskAnswer[]; recommended?: number | null; multiple?: boolean };
+/** Chief questions: one ready answer: `label`, what its row shows and sends; a line under it; Markdown shown beside the answers. */
+export type AskAnswer = { label: string; description?: string; preview?: string };
 /** HT-25: one project's chip in the chat's status bar (statusBar). `asks`: something of the project waits for your answer;
  *  `hold`: a card is on hold for you; `working`: a builder runs; `testing`: only QA runs; `review`: cards wait for your
  *  review. Model and effort are those of the live runs (those most runs use when they differ). The list comes in the bar's
@@ -1001,7 +1019,10 @@ export type ChatNoteMeta = { kind?: "switch" | "limit" | "pending" | string; cli
   since?: number; projects?: unknown[]; more?: string[];
   /** HT-83: a pull request the PR check found merged (kind "merged"): the card's id and identifier, the pull request's
    *  number, link and provider, and who merged it in Hersir (null: outside Hersir). */
-  card?: string; identifier?: string; number?: number; url?: string; provider?: string; by?: string | null };
+  card?: string; identifier?: string; number?: number; url?: string; provider?: string; by?: string | null;
+  /** HT-177: a message of yours written on another device of your account: that device, its id and its name as Hersir Cloud
+   *  lists it ("linux pc"), as the host's dispatch heard it. Left out for one written on the host itself. */
+  device?: { id: string; name: string } | null };
 /** HT-61: what an answer of the Chief or a Coordinator does now, as its working line says it: starting Claude Code (until its
  *  init line), thinking, writing, running a tool (until its result), compacting the conversation, waiting for your OK on a
  *  question whether a tool may run, or trying a call again that the API refused. */
@@ -1103,6 +1124,7 @@ export type Waiting = {
   text?: string;          // the question, or why the card is on hold
   answers?: string[];     // ready answers, at most three
   recommended?: number | null;  // HT-81: question, approval: the ready answer marked as recommended, 1 for the first
+  questions?: AskQuestion[];    // Chief questions: question, approval: when it asks more than plain answers
   commands?: string[];    // run_for_me
   pullRequest?: PullRequest;
   screenshots?: number;

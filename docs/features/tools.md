@@ -93,6 +93,8 @@ The worktree's own `.gizai-tmp/` stays for the screenshots and the preview:
 
 Every task prompt, new or continued, ends with "How this run works": what the agent may run, the temp folder's path, and that Hersir pushes the branch when the run ends.
 
+It also says that temporary output, test logs, JSON reports and screenshots go in the temp folder, never in the worktree: a file left there keeps the worktree when its card is done. Output an agent must read after Run this for me goes in a file named `.gizai-tmp-…`, which goes with the worktree ([A worktree for every card](board.md#a-worktree-for-every-card)).
+
 Each CLI hears what holds for it. Claude Code, Codex and a CLI that speaks ACP hear that your settings and the project's decide what they may run, and that what they don't allow asks you in Hersir's chat, where the run waits for the answer. An Other CLI that reads plain text hears that nobody can approve anything.
 
 ### Waiting in a run

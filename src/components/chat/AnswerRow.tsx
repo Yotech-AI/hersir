@@ -9,17 +9,18 @@
 // on a card opens its page, as a chip does. Nothing opens by itself. An answer with none of these has no row.
 // What the buttons read is src/lib/chatOpen.ts's. Whether a named file is there is asked once per file (editorVersions, per
 // folder at once) and kept while Hersir runs; until it is known, a row with nothing else keeps a button's room.
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, Columns3, FileCode, SquareKanban } from "lucide-react";
 import { editorVersions } from "../../api";
 import type { ChatMessage, EditorFolder } from "../../types";
 import {
-  andMore, CARDS_SHOWN, fileLabel, fileLines, FILES_SHOWN, foldersToLook, inFolder, isAbsolute, linkedCards, madeOrMoved, openCardLabel, type FileLine,
+  andMore, CARDS_SHOWN, codePaths, fileLabel, fileLines, FILES_SHOWN, foldersToLook, inFolder, isAbsolute, linkedCards, madeOrMoved, openCardLabel,
 } from "../../lib/chatOpen";
 import { openBoardTab, openCardTab } from "../../lib/chatSide";
 import { openItem } from "../../lib/openItem";
 import { modClick, modKey } from "../../lib/keys";
 import { ContextMenu } from "../editor/Menus";
+import { FileLinks, type FileLink } from "../MarkdownView";
 import { OpenInTerminal, refreshEditorFolders, useEditorFolders } from "./OpenInTerminal";
 import { openEditorTab } from "./ChatEditor";
 import { useChatProject } from "./useChatProject";
@@ -30,11 +31,11 @@ import { useChatProject } from "./useChatProject";
 const there = new Map<string, boolean>();
 const fileKey = (folder: string, path: string) => `${folder}\n${path}`;
 
-type Found = { folder: EditorFolder; path: string; line: number };
+type Found = { folder: EditorFolder; path: string; line: number | null };
 
-/** The files an answer names that are there, at most FILES_SHOWN, in the order named: an absolute path in the Editor folder
- *  it is in; a path from a folder in the first folder that has it (the chat project's first). Undefined until known. */
-function useAnswerFiles(wanted: FileLine[]): Found[] | undefined {
+/** Where each file an answer names is, in the order named: an absolute path in the Editor folder it is in; a path from a
+ *  folder in the first folder that has it (the chat project's first); null when it is in none. Undefined until known. */
+function useFilesThere(wanted: readonly { path: string; line: number | null }[]): (Found | null)[] | undefined {
   const on = wanted.length > 0;
   const folders = useEditorFolders(on);
   const { project } = useChatProject();
@@ -71,7 +72,7 @@ function useAnswerFiles(wanted: FileLine[]): Found[] | undefined {
   return useMemo(() => {
     if (!on) return [];
     if (!plan) return undefined;
-    const out: Found[] = [];
+    const out: (Found | null)[] = [];
     for (const places of plan) {
       let hit: Found | null = null;
       for (const c of places) {
@@ -79,11 +80,45 @@ function useAnswerFiles(wanted: FileLine[]): Found[] | undefined {
         if (is === undefined) return undefined;
         if (is) { hit = c; break; }
       }
-      if (hit && !out.some((o) => o.folder.id === hit!.folder.id && o.path === hit!.path && o.line === hit!.line)) out.push(hit);
-      if (out.length === FILES_SHOWN) break;
+      out.push(hit);
     }
     return out;
   }, [on, plan, tick]);
+}
+
+/** The row's files: those named with a line that are there, each once, at most FILES_SHOWN. */
+function useAnswerFiles(md: string): { wanted: number; files: Found[] | undefined } {
+  const wanted = useMemo(() => fileLines(md), [md]);
+  const found = useFilesThere(wanted);
+  const files = useMemo(() => {
+    if (!found) return undefined;
+    const out: Found[] = [];
+    for (const f of found) {
+      if (f && out.length < FILES_SHOWN && !out.some((o) => o.folder.id === f.folder.id && o.path === f.path && o.line === f.line)) out.push(f);
+    }
+    return out;
+  }, [found]);
+  return { wanted: wanted.length, files };
+}
+
+/** An answer's text: its messages but the tool calls, joined. */
+const answerText = (items: readonly ChatMessage[]) => items.filter((m) => m.role !== "tool").map((m) => m.bodyMd ?? "").filter((t) => t.trim()).join("\n\n");
+
+/** T3 Code's file links: around an answer (`items`, its messages), the links its text shows (FileLinks) for the paths it
+ *  writes as inline code that are files there, found as the row's files are. A click opens one in an Editor tab beside
+ *  the chat, at its line when it names one. */
+export function FileLinksIn({ items, children }: { items: ChatMessage[]; children: ReactNode }) {
+  const wanted = useMemo(() => codePaths(answerText(items)), [items]);
+  const found = useFilesThere(wanted);
+  const links = useMemo(() => {
+    const out = new Map<string, FileLink>();
+    wanted.forEach((w, i) => {
+      const f = found?.[i];
+      if (f) out.set(w.code, { title: `${f.folder.path}/${f.path}${f.line ? `, line ${f.line}` : ""}`, open: () => openEditorTab(f.folder.id, f.path, f.line) });
+    });
+    return out;
+  }, [wanted, found]);
+  return <FileLinks.Provider value={links}>{children}</FileLinks.Provider>;
 }
 
 // ---------- the row ----------
@@ -97,17 +132,16 @@ const openCard = (id: string, e: { ctrlKey: boolean; metaKey: boolean }) => {
 /** Under a Chief answer (`items`: its messages, text and tool): its row of buttons, or nothing. `you`: for Open in
  *  terminal's folder picker. */
 export const AnswerRow = memo(function AnswerRow({ items, you }: { items: ChatMessage[]; you?: string }) {
-  const md = useMemo(() => items.filter((m) => m.role !== "tool").map((m) => m.bodyMd ?? "").filter((t) => t.trim()).join("\n\n"), [items]);
+  const md = useMemo(() => answerText(items), [items]);
   const cards = useMemo(() => linkedCards(md), [md]);
   const board = useMemo(() => madeOrMoved(items.filter((m) => m.role === "tool")), [items]);
-  const wanted = useMemo(() => fileLines(md), [md]);
-  const files = useAnswerFiles(wanted);
+  const { wanted, files } = useAnswerFiles(md);
   const [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const shown = cards.slice(0, CARDS_SHOWN);
   const rest = cards.slice(CARDS_SHOWN);
   const any = cards.length > 0 || board || (files?.length ?? 0) > 0;
   // until the files are known, a row with nothing else keeps a button's room, so the chat doesn't jump
-  const wait = !any && wanted.length > 0 && files === undefined;
+  const wait = !any && wanted > 0 && files === undefined;
   const lead = any || wait ? (
     <>
       {shown.map((id) => (

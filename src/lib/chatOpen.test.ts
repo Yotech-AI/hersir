@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import type { EditorFolder } from "../types";
 import {
-  andMore, CARDS_SHOWN, chatProjectOf, fileLabel, fileLines, FILES_SHOWN, foldersToLook, inFolder, isAbsolute, linkedCards, madeOrMoved,
+  andMore, CARDS_SHOWN, chatProjectOf, codePaths, fileLabel, fileLines, FILES_SHOWN, foldersToLook, inFolder, isAbsolute, linkedCards, madeOrMoved,
   openCardLabel, projectOfCard,
 } from "./chatOpen";
 
@@ -83,6 +83,31 @@ describe("the files and lines an answer names (Open in Editor)", () => {
     expect(FILES_SHOWN).toBe(3);
     expect([fileLabel("src-tauri/tauri.conf.json", 4), fileLabel("README.md", 1), fileLabel("~/Herd/shop/app/Cart.php", 12)])
       .toEqual(["tauri.conf.json:4", "README.md:1", "Cart.php:12"]);
+  });
+});
+
+// T3 Code's file links: inline code that is a file's path becomes a link once the file is found (AnswerRow's FileLinksIn)
+describe("the paths an answer writes as inline code (file links)", () => {
+  it("read a path alone, path:line and path:line:column, as written, in order, each once", () => {
+    const md = "Look at `src/api.ts`, then `src/lib/chatSide.ts:120` and `src/a.ts:3:7`. Again: `src/api.ts`. Also `./src/b.ts`.";
+    expect(codePaths(md)).toEqual([
+      { code: "src/api.ts", path: "src/api.ts", line: null },
+      { code: "src/lib/chatSide.ts:120", path: "src/lib/chatSide.ts", line: 120 },
+      { code: "src/a.ts:3:7", path: "src/a.ts", line: 3 },
+      { code: "./src/b.ts", path: "src/b.ts", line: null },
+    ]);
+  });
+  it("take a name with an extension, a dot file and an absolute path", () => {
+    expect(codePaths("`package.json`, `.env` and `~/Herd/shop/app/Cart.php:12`").map((c) => c.code))
+      .toEqual(["package.json", ".env", "~/Herd/shop/app/Cart.php:12"]);
+  });
+  it("leave out code that isn't a path: calls, words, numbers, commands, .., URLs and line 0", () => {
+    expect(codePaths("`Date.now()`, `tokens = capacity`, `Map`, `0.17.0`, `npm test`, `../key.ts`, `https://x.dev/a.js`, `src/a.ts:0`")).toEqual([]);
+  });
+  it("leave out code blocks, also a path alone in one", () => {
+    expect(codePaths("```\n`src/in-block.ts`\nsrc/api.ts\n```\n\n~~~sh\ncat `src/tilde.ts`\n~~~\nThen `src/out.ts`.")).toEqual([
+      { code: "src/out.ts", path: "src/out.ts", line: null },
+    ]);
   });
 });
 

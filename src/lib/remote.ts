@@ -46,6 +46,7 @@ export function hostWord(h: Pick<Host, "name" | "state" | "offlineSince">, now: 
     case "remote_off": return "remote use is off";
     case "old_version": return `update Hersir on ${h.name}`;
     case "removed": return "removed this device";
+    case "signed_out": return "signed out";
   }
 }
 
@@ -89,7 +90,9 @@ export function pageOf(h: Host, now: number): { title: string; text: string } {
     case "remote_off": return { title: `Remote use is off on ${h.name}`,
       text: `Turn it on in Hersir on ${h.name}: Settings → Hersir Cloud → Use from other devices` };
     case "old_version": return { title: `${h.name} runs an older Hersir`, text: `Update Hersir on ${h.name} to use it from here` };
-    case "removed": return { title: `This device was removed from ${h.name}`, text: `Pair it again from ${h.name}'s Settings → Hersir Cloud` };
+    case "removed": return { title: `This device was removed from ${h.name}`, text: `Sign in to Hersir Cloud here again to use ${h.name}: Settings → Hersir Cloud` };
+    // HT-178: on app.hersir.dev, a computer the account lists as signed out or removed
+    case "signed_out": return { title: `${h.name} is signed out`, text: `Sign in to Hersir on ${h.name} with the same account. It shows up here by itself.` };
     default: return { title: `${h.name} is offline`, text: h.message?.trim() || offlineText(h, now) };
   }
 }
@@ -109,6 +112,45 @@ export const editorElsewhere = (name: string) => `The Editor works on ${name} it
 export const terminalElsewhere = (name: string) => `The terminal works on ${name} itself.`;
 export const changeOn = (name: string) => `Change this on ${name}`;
 
+// ---- HT-177: which computer a thing is on ----
+// One small label with the computer's name as Hersir Cloud lists it ("linux pc"), only on things from another computer (or
+// the phone): this computer's own have none (ComputerLabel.tsx).
+
+/** At the top of a project that runs on another computer: "Runs on linux pc". */
+export const runsOnText = (name: string) => `Runs on ${name}`;
+
+/** At the top of a project whose computer is offline: "linux pc is offline · last seen 09:12" ("yesterday 18:40", "Tue 18
+ *  Nov, 09:12"); "linux pc is offline" while it isn't known when it was last seen. */
+export function offlineTop(h: Pick<Host, "name" | "offlineSince">, now: number): string {
+  return h.offlineSince != null ? `${h.name} is offline · last seen ${since(h.offlineSince, now)}` : `${h.name} is offline`;
+}
+
+/** At the top of a project on another computer: offline, it says so with when it was last seen (`offlineTop`); else "Runs on
+ *  linux pc". */
+export const projectTop = (h: Pick<Host, "name" | "state" | "offlineSince">, now: number): string =>
+  h.state === "offline" ? offlineTop(h, now) : runsOnText(h.name);
+
+/** The tooltip of a project of another computer in the rail: "HT: runs on linux pc", "HT: linux pc is offline". */
+export const railTip = (project: string, h: Pick<Host, "name" | "state">): string =>
+  `${project}: ${h.state === "offline" ? `${h.name} is offline` : `runs on ${h.name}`}`;
+
+/** The device of your account a message of yours was written on, when it isn't this one (HT-177): the one its meta names
+ *  (`device`, which the host's dispatch keeps for a message from another device), else, on another computer's workspace, that
+ *  computer itself (a message typed there). `own`: this computer, or on app.hersir.dev this browser (HT-179, lib/webApp's
+ *  `webDevice`). Null on this device's own messages, and without hosts (no label). */
+export function messageDevice(meta: { device?: { id?: string; name?: string } | null } | null | undefined,
+                              own: Pick<Host, "id"> | null, shown: Pick<Host, "id" | "name" | "state"> | null): { id: string; name: string } | null {
+  if (!own) return null;
+  const d = meta?.device;
+  const from = d && typeof d.id === "string" && d.id
+    ? { id: d.id, name: typeof d.name === "string" && d.name.trim() ? d.name.trim() : d.id }
+    : shown && shown.state !== "this" ? { id: shown.id, name: shown.name } : null;
+  return from && from.id.toLowerCase() !== own.id.toLowerCase() ? from : null;
+}
+
+/** The tooltip of a message's label: "Sent from linux pc". */
+export const sentFromTip = (name: string) => `Sent from ${name}`;
+
 // ---- Use from other devices, on a host (sheet B) ----
 
 export const remoteText = (host: string) =>
@@ -118,13 +160,21 @@ export const useLabel = (host: string) => `Use ${host}'s projects from my other 
 export const useHint = (host: string) => `Through Hersir Cloud, end to end encrypted. ${cap(host)} must stay on.`;
 export const awakeLabel = (host: string) => `Keep ${host} awake while this is on`;
 export const AWAKE_HINT = "On by default without a battery. Hersir can't wake a computer that sleeps.";
-export const noDevices = (host: string) => `No devices yet. Add your MacBook or your phone: each one joins with a code ${host} shows.`;
+/** HT-176: this computer isn't signed in to Hersir Cloud (its token ran out, it was signed out, or it never signed in):
+ *  your devices can't reach it, and the others don't list it as on. Shown with Sign in. */
+export const SIGNED_OUT = "Signed out of Hersir Cloud";
+/** HT-176: the devices are the account's own: no pairing. */
+export const DEVICES_HINT = "Every device signed in to your Hersir Cloud account. Remove one to sign it out.";
+export const noDevices = (host: string) =>
+  `No other devices yet. Sign in to Hersir Cloud on your other computer, or open app.hersir.dev on your phone, and it shows here to use ${host}.`;
 
-/** A device's line after its name: " · desktop · connected now · Everything", " · phone · 2 hours ago · Board and chat only". */
-export function deviceLine(d: Pick<RemoteDevice, "kind" | "connected" | "lastSeenAt" | "scope">, now: number): string {
+/** A device's line after its name (HT-176): its kind, then connected, online or when it was last seen: " · desktop ·
+ *  connected now", " · phone · online", " · desktop · last seen yesterday 18:40"; a device kept as Board and chat only
+ *  before GA-381 says so at the end. */
+export function deviceLine(d: Pick<RemoteDevice, "kind" | "connected" | "online" | "lastSeenAt" | "scope">, now: number): string {
   const kind = d.kind === "web" ? "phone" : "desktop";
-  const seen = d.connected ? "connected now" : d.lastSeenAt != null ? backupWhen(d.lastSeenAt, now) : "not connected yet";
-  return ` · ${kind} · ${seen} · ${d.scope === "board" ? "Board and chat only" : "Everything"}`;
+  const seen = d.connected ? "connected now" : d.online ? "online" : d.lastSeenAt != null ? `last seen ${backupWhen(d.lastSeenAt, now)}` : "not seen yet";
+  return ` · ${kind} · ${seen}${d.scope === "board" ? " · Board and chat only" : ""}`;
 }
 
 /** The host's sidebar line while devices are connected. */
@@ -134,22 +184,13 @@ export function connectedLine(names: string[]): string {
   return `${names.length} devices are connected`;
 }
 
-export const addDeviceTitle = (host: string) => `Add a device to ${host}`;
-export const ADD_DEVICE_TEXT = "Open Hersir on your other computer and choose Add a computer, or scan this with your phone's camera. It works for 5 minutes.";
-export const worksUntil = (at: number) => `Works until ${whenLabel(at, at)}.`;
-export const EXPIRED = "This code has expired.";
-export const joinAsk = (device: string, host: string) => `Add ${device} to ${host}?`;
-/** HT-148: a signed-in phone's request, under the two numbers, and its no. */
-export const CHECK_NUMBERS = "Check that the phone shows these two numbers.";
-export const NOT_THIS_PHONE = "Not this phone";
-/** What a device joining may do (GA-381): what you can do on the host, apart from what only the host itself does. There is no
- *  choice now: Board and chat only didn't hold (GA-375), and a limited mode comes back with the phone app. */
-export const joinText = (host: string) =>
-  `This device can do what you can do on ${host}, apart from what only ${host} itself does: the terminal, the editor, folders, accounts, backups and updates.`;
 export const lastActionsTitle = (device: string) => `${device}'s last actions`;
 export const lastActionsText = (device: string, host: string) => `What ${device} did on ${host} in the last 30 days, newest first.`;
-export const removeDeviceAsk = (device: string) => `Remove ${device}?`;
-export const removeDeviceText = (host: string) => `It is disconnected and signed out of Hersir Cloud at once, and can no longer use ${host}.`;
+/** HT-176: Remove from account (`DELETE /devices/{id}`). */
+export const REMOVE_FROM_ACCOUNT = "Remove from account";
+export const removeDeviceAsk = (device: string) => `Remove ${device} from your account?`;
+export const removeDeviceText = (host: string) =>
+  `It is signed out of Hersir Cloud and disconnected at once, and can no longer use ${host} or your other devices until it signs in again.`;
 
 /** A last action's words (B8): the command in words, or null for a command shown as its own name. */
 export function actionWords(a: Pick<RemoteAction, "cmd">): string | null {
@@ -170,15 +211,6 @@ export function actionWords(a: Pick<RemoteAction, "cmd">): string | null {
 }
 
 // ---- On a device (sheet C) ----
-
-export const ADD_COMPUTER = "Add a computer";
-export const addComputerText = () => `Your computers on Hersir Cloud that ${thisKind()} doesn't use yet. Pair one with the code it shows.`;
-export const PHONE_LINE = "To add your phone, open app.hersir.dev on it.";
-export const pairTitle = (host: string) => `Pair with ${host}`;
-export const pairText = (host: string) => `Type the code ${host} shows in Settings → Hersir Cloud → Use from other devices → Add a device.`;
-/** An account's computer not paired yet: " · online · not paired", " · offline since yesterday · not paired". */
-export const unpairedLine = (online: boolean, lastSeenAt: number | null, now: number) =>
-  ` · ${online ? "online" : lastSeenAt != null ? `offline since ${since(lastSeenAt, now)}` : "offline"} · not paired`;
 
 /** The repository note (A1, 3.11): one line per host, then what adding it here means. */
 export function repoNote(list: RepoElsewhere[], now: number): { lines: string[]; after: string } {

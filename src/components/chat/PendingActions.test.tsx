@@ -189,3 +189,45 @@ describe("in the chat", () => {
     expect(count(html, 'aria-label="Waiting for your OK"')).toBe(3);
   });
 });
+
+// T3 Code's approval card: a quiet card like the question's (faint outline, --raised), a shield in gold (it needs you) by
+// "Waiting for your OK" and why, each call on a flat row under a hairline, and its buttons on the right: Discard (outline),
+// then Approve (filled), as T3 Code's Decline and Accept and as Waiting for you has them.
+// node:fs comes in through a computed specifier: the build type-checks tests without Node's types.
+const fs = await import(/* @vite-ignore */ ["node", "fs"].join(":"));
+describe("the look (T3 Code's approval card)", () => {
+  const css = (fs.readFileSync(new URL("../../styles/components.css", import.meta.url), "utf8") as string).replace(/\/\*[\s\S]*?\*\//g, "");
+  const rule = (sel: string) => {
+    const m = new RegExp(`\\n${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`).exec(css);
+    expect(m, sel).not.toBeNull();
+    return m![1]!;
+  };
+  const html = render([action("a1", { preview: preview({ line: "Save the note" }) })]);
+
+  it("heads it with a gold shield, the words and why, not a badge", () => {
+    expect(html).toMatch(/<div class="pa-head"><span class="pa-icon" aria-hidden="true"><svg[^>]*lucide-shield-alert[^]*?<\/svg><\/span><div class="pa-what"><span class="pa-title">Waiting for your OK<\/span><span class="pa-why"[ >]/);
+    expect(html).not.toContain("badge");
+    expect(rule(".pending-actions .pa-icon")).toContain("color: var(--needs);");
+  });
+
+  it("is a quiet card like the question's: a faint outline, its corners and --raised, no gold box", () => {
+    const box = rule(".pending-actions");
+    expect(box).toContain("border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);");
+    expect(box).toContain("border-radius: var(--radius-xl);");
+    expect(box).toContain("background: var(--raised);");
+    expect(box).not.toContain("--needs");
+  });
+
+  it("puts each call on a flat row under a hairline, not a box of its own", () => {
+    const card = rule(".pending-actions .pa-card");
+    expect(card).toContain("border-top: 1px solid var(--line);");
+    expect(card).toContain("background: none;");
+    expect(card).not.toMatch(/border-radius: var/);
+  });
+
+  it("has Discard then Approve, on the right", () => {
+    expect(html.indexOf(">Discard</button>")).toBeLessThan(html.indexOf(">Approve</button>"));
+    expect(html).toMatch(/<button[^>]*class="btn sm"[^>]*>.*?Discard<\/button><button[^>]*class="btn sm primary"/);
+    expect(rule(".pending-actions .pa-actions")).toContain("justify-content: flex-end;");
+  });
+});

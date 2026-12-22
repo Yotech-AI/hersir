@@ -19,11 +19,7 @@ import { dismissHostError, leaveBand, startHosts, useWorkspace } from "./lib/hos
 import { editorElsewhere, isReachable, terminalElsewhere } from "./lib/remote";
 import { HostBand, HostOffline, HostOnly } from "./components/HostOffline";
 import { isSettingsKey } from "./lib/settingsWindow";
-import { PairRequests } from "./components/PairRequest";
-// GA-328: Add a computer opens from the offline page of a removed device (HT-43: Settings → Hersir Cloud → Computers has
-// its own)
-const AddComputer = lazy(() => import("./components/AddComputer").then((m) => ({ default: m.AddComputer })));
-
+import { teamsHere, useTeams } from "./lib/useTeams";
 // GA-178, HT-35: Hersir opens on the chat (ChatPage, imported above, so it draws at once); every other page, the board
 // (TasksPage) too, loads when it is first opened.
 const TasksPage = lazy(() => import("./pages/TasksPage").then((m) => ({ default: m.TasksPage })));
@@ -42,6 +38,14 @@ const EditorPage = lazy(() => import("./pages/EditorPage").then((m) => ({ defaul
 const TerminalPage = lazy(() => import("./pages/TerminalPage").then((m) => ({ default: m.TerminalPage })));
 // GA-389: Settings, Usage and Users open in the Settings window, over the page you were on
 const SettingsWindow = lazy(() => import("./components/SettingsWindow").then((m) => ({ default: m.SettingsWindow })));
+// HT-171: Teams' notices (you were removed, you're a viewer now), loaded only while one waits
+const TeamsNotices = lazy(() => import("./components/teams/TeamsNotices").then((m) => ({ default: m.TeamsNotices })));
+/** HT-171: where Teams' notices show, above the page; nothing with TEAMS_ON off or while none waits. Its own part, so a change
+ *  of the Teams store draws only it. */
+function TeamsNoticesSlot() {
+  const t = useTeams();
+  return teamsHere() && t.notices.length > 0 ? <Suspense fallback={null}><TeamsNotices /></Suspense> : null;
+}
 // GA-164: only a new install's first start shows it
 const OnboardingPage = lazy(() => import("./pages/OnboardingPage").then((m) => ({ default: m.OnboardingPage })));
 
@@ -88,7 +92,6 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
   // GA-328: the window's workspace, this computer's or another computer's (lib/hosts.ts); a page left open on a host
   // that went offline keeps its band until you go on
   const ws = useWorkspace();
-  const [addComputer, setAddComputer] = useState(false);
   useEffect(() => { startHosts(); }, []);
   useEffect(() => { leaveBand(); }, [route]);
   // a drawer of the last host's (an agent, a card) closes when the window moves to another host
@@ -387,10 +390,11 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
           )}
           {/* after a Hersir that ended without quitting, its log, until it is dismissed (GA-282) */}
           <UnexpectedEnd />
+          <TeamsNoticesSlot />
           {/* while a page's code loads the first time, the page area stays empty (no spinner); useRoute's transition keeps
               the page you came from until the next one is ready (GA-178) */}
           {ws.switching ? null : cut && shown && !band ? (
-            <HostOffline host={shown} marked={page.page === "project" ? page.id : page.project} onAddComputer={() => setAddComputer(true)} />
+            <HostOffline host={shown} marked={page.page === "project" ? page.id : page.project} />
           ) : (
           <Suspense fallback={null}>
             {/* #/waiting is the web app's place on a phone (HT-146): here Waiting for you is at the chat's end */}
@@ -418,9 +422,6 @@ export default function App({ onboarding = false }: { onboarding?: boolean }) {
         {inWindow(route) && !ws.switching && <Suspense fallback={null}><SettingsWindow route={route} onClose={closeWindow} /></Suspense>}
         <CommandPalette open={palette} onClose={() => setPalette(false)} />
         <CloseGuard />
-        {/* HT-148: a signed-in phone asks this computer to add it: the window asks by itself, over any page */}
-        <PairRequests host={ws.own?.name ?? "this computer"} />
-        {addComputer && <Suspense fallback={null}><AddComputer onClose={() => setAddComputer(false)} /></Suspense>}
       </div>
     </DrawerHost>
   );

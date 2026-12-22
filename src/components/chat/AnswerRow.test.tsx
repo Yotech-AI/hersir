@@ -338,3 +338,41 @@ describe("Open in terminal (GA-279's) in the row", () => {
     expect(labels()).toEqual(["Open in terminal…"]);
   });
 });
+
+// T3 Code's file links: FileLinksIn gives the answer's text (MarkdownView, through FileLinks) a link for each path it writes
+// as inline code that is a file there, found as the row's buttons are; a click opens it in an Editor tab beside the chat.
+describe("file links in an answer's text", () => {
+  const linksOf = () => one((f) => f.props.value instanceof Map)?.props.value as Map<string, { title: string; open: () => void }> | undefined;
+  async function shown(items: ChatMessage[]) {
+    root = () => <M.FileLinksIn items={items}><span>answer</span></M.FileLinksIn>;
+    render();
+    await settle();
+    await settle();
+  }
+  beforeEach(() => {
+    a.files = new Set([`${DOQ.id}/src/api.ts`, `${KADE.id}/src/api.ts`, `${SHOP.id}/app/Cart.php`, `${CARD.id}/src/gone.ts`]);
+  });
+
+  it("links each path in code that is a file, with or without a line, the chat project's first; not one that isn't", async () => {
+    S.setChatCards("c1", "about", ["KADE-1"]);
+    await shown([said(1, "See `src/api.ts` and `app/Cart.php:7`, not `src/gone.ts`, `Date.now()` or `npm test`."),
+      called(2, "get_task", { result: "{}" }, "`app/Cart.php:9` in a tool call")]);
+    const links = linksOf()!;
+    expect([...links.keys()]).toEqual(["src/api.ts", "app/Cart.php:7"]);
+    expect([...links.values()].map((l) => l.title)).toEqual(["~/Herd/kade-portal/src/api.ts", "~/Herd/shop/app/Cart.php, line 7"]);
+    expect(textOf(tree)).toBe("answer");
+  });
+
+  it("opens the file in an Editor tab beside the chat, at its line when it names one", async () => {
+    await shown([said(1, "`src/api.ts` and `app/Cart.php:7`")]);
+    linksOf()!.get("app/Cart.php:7")!.open();
+    linksOf()!.get("src/api.ts")!.open();
+    expect(a.opened).toEqual([[SHOP.id, "app/Cart.php", 7], [DOQ.id, "src/api.ts", null]]);
+  });
+
+  it("has none, and asks nothing, for an answer with no path in code", async () => {
+    await shown([said(1, "Run `npm test`, then call `Date.now()`.")]);
+    expect(linksOf()?.size ?? 0).toBe(0);
+    expect(a.versionAsks).toEqual([]);
+  });
+});

@@ -442,8 +442,8 @@
 .coord-composer { flex: none; padding: 8px 12px 12px; }
 /* HT-71: the box is the Chief chat's (Composer, .composer-tall): its text grows to 200px and then scrolls, with no scroll
    bar and the cursor in view. No cap of its own here: a lower one (160px) hid the last lines and the cursor under it. */
-/* HT-71: the side panel cuts off what passes its edges. HT-97: a Coordinator's pill there is under its text box, and its
-   popover opens from that row on its right edge, at most as wide as the row (components.css, .composer-foot
+/* HT-71: the side panel cuts off what passes its edges. A Coordinator's pill there is in its text box's bottom row, and its
+   popover opens from that row on its right edge, at most as wide as the row (components.css, .composer-actions
    .pop.runs-on-pop), as in every text box. */
 .pj-branch { margin: 0; overflow: hidden; color: var(--text-2); text-overflow: ellipsis; white-space: nowrap; }
 .pj-branch code { font-family: var(--font-mono); font-size: 12px; }

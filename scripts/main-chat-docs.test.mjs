@@ -95,8 +95,8 @@ describe("one chat with the Chief in the docs", () => {
       "answer** makes your next message the answer.");
     expect(chief).toContain('Once it no longer waits, the block folds to one line: "You answered: …", "You dismissed it", or "Closed by HT ' +
       'Coordinator: …" with why, as the Chief or a Coordinator closes its own ask once it no longer matters. A click on the line opens it again, to read.');
-    expect(chief).toContain("What a Coordinator asks shows the same way. The asks under the chat's last answer, right above, don't show here again: " +
-      "the pill still counts them, and up and down go to them.");
+    expect(chief).toContain("What a Coordinator asks shows the same way. The asks under the chat's last answer don't show here again: " +
+      "the pill still counts them, and up and down go to them in the chat.");
     // the window's own words
     const asks = read("src/lib/asks.ts");
     expect(asks).toContain('export const TYPE_OWN = "Type your own answer";');
@@ -107,6 +107,25 @@ describe("one chat with the Chief in the docs", () => {
     // the words that went: Answer and "or type your own answer below"
     expect(chief).not.toContain("with its ready answers, Answer and ×");
     expect(read("src/components/chat/WaitingForYou.tsx")).not.toContain("or type your own answer below");
+  });
+
+  // Claude's sheet and T3 Code's box: the oldest ask waits above the text box, and your own answer goes in the box
+  it("the oldest ask waits in a sheet above the text box, which takes your own answer, in the window's words", () => {
+    const chief = read("docs/features/chief.md");
+    const SHEET = "The oldest ask that waits slides up in a sheet above the text box, as in Claude, and is one line in the chat; it isn't " +
+      "under Waiting for you and the pill doesn't count it. Its rows work the same, and the chevron folds it. Ctrl+1, Ctrl+2 and on (Cmd+1 " +
+      "on macOS) send an answer from anywhere but a terminal, also while you type, and its rows show those keys; a number alone sends one " +
+      "while you aren't typing. It has no row to type in: as in T3 Code, while it is there the text box takes your own answer, saying \"Type your " +
+      "own answer, or pick one above\", and Send says **Send answer**. To write the Chief something else first, press **Hide for later** or ×.";
+    expect(chief.split(SHEET)).toHaveLength(2);
+    const at = chief.indexOf(SHEET);
+    expect(chief.lastIndexOf("\n- **", at)).toBe(chief.indexOf("\n- **What the Chief asks you**"));
+    const box = read("src/components/chat/Composer.tsx");
+    expect(box).toContain('placeholder: "Type your own answer, or pick one above"');
+    expect(box).toContain('send: "Send answer"');
+    const block = read("src/components/chat/AskBlock.tsx");
+    expect(block).toContain("Hide for later</button>");
+    expect(block).toContain('const keyOf = (n: number) => (sheet ? `${isMac() ? "⌘" : "Ctrl+"}${n + 1}` : String(n + 1));');
   });
 
   it("the docs on Claude Desktop say it writes in that chat, what it can read there, and what an earlier one says (HT-8)", () => {

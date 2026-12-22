@@ -103,7 +103,9 @@ describe("the toolbar at the top left (GA-291)", () => {
     const others = [...flat.matchAll(/([^{}]*\.topbar[^{},]*)\{([^{}]*)\}/g)]
       .filter((m) => /(^|;)\s*(left|position|padding-left|padding|margin-left)\s*:/.test(m[2] ?? ""))
       .map((m) => (m[1] ?? "").trim().replace(/\s+/g, " "))
-      .filter((s) => ![".topbar", ".page-island .topbar", ".app.side-closed .page-island .topbar", ".topbar .actions"].includes(s));
+      .filter((s) => ![".topbar", ".page-island .topbar", ".app.side-closed .page-island .topbar", ".topbar .actions",
+        // HT-177: the "Runs on linux pc" label after a project's name, a margin inside the top bar, which stays where it is
+        ".topbar .computer-label.project-top"].includes(s));
     expect(others).toEqual([]);
   });
 });

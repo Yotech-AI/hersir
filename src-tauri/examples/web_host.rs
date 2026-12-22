@@ -13,10 +13,10 @@
 //!   the Chief's chat is handed to the project's Coordinator. The host still refuses the Chief's own create_task
 //!   (HT-46). The Rust tests don't set the variable. It runs its devices' calls with the real commands (Tauri's mock app),
 //!   as the remote tests' host does;
-//! - "Browser", a web device of the account (kind `web`, its own X25519 and Ed25519 keys and token), paired with PC
-//!   through the relay as card 2's pairing will (scope `full`: since 1 Dec a pairing has no What it may do choice, so a
-//!   phone may approve the Chief's calls), written to `--fixture` as the PWA's test fixture
-//!   (src/web/device.ts): `HERSIR_WEB_FIXTURE=<that file> npm run web`, or `npm run build:web` with it.
+//! - "Browser", a web device of the account (kind `web`, its own X25519 and Ed25519 keys and token), which PC trusts as
+//!   soon as it is signed in to the account (HT-176: nothing pairs them; scope `full`, so a phone may approve the Chief's
+//!   calls), written to `--fixture` as the PWA's test fixture (src/web/device.ts): `HERSIR_WEB_FIXTURE=<that file> npm run
+//!   web`, or `npm run build:web` with it.
 //!
 //! Then it answers on 127.0.0.1:<control> (14396 by default) with what tests read, as JSON, for any origin:
 //! - `GET /ready`: once all of the above is up: the fake's address, PC's and the device's ids and the fixture's path;
@@ -31,21 +31,15 @@
 //! - `GET /pending?thread=<id>`: that chat's kept calls, oldest first: id, tool, arguments, status and what happened;
 //! - `GET /task?id=<KEY-n>`: a card's title, hold and hold kind;
 //! - GA-397: `GET /signin` (the web client's id `hersir-web-test`, the account's email, password, authenticator code and
-//!   recovery code for the fake's sign-in pages), `GET /devices` (the devices paired with PC; HT-154: with each one's
-//!   `pushKinds`) and `GET /pairs` (the fake's);
-//! - HT-148: `GET /pair/request[?device=<id>]`: the signed-in phone's request PC asks about now (that phone's, with
-//!   `device`: `id`, `deviceId`, `name`, `numbers`, `expiresAt`), 404 while there is none; `GET /pair/requests`: the
-//!   fake's requests so far.
+//!   recovery code for the fake's sign-in pages) and `GET /devices` (the account's devices PC hosts; HT-154: with each
+//!   one's `pushKinds`).
 //!
-//! And does what a test asks (`POST`, GA-397): `/pair/start` (PC's Add a device, with the QR link's `hash`), `/pair/add`
-//! (`?scope=board|full`), `/pair/refuse`, `/pair/expire`, `/pair/swap-host-key`, `/remove?device=<id>` (PC removes it) and
-//! `/revoke?device=<id>` (the account page removes it). HT-148: `/pair/request/answer?accept=true|false[&device=<id>]`
-//! (waits 30 s at most for a phone's request, then Add or Not this phone on PC), `/pair/request/expire` (the fake ends the
-//! request's 2 minutes now), `/pair/request/length?ms=<ms>` (new requests last that long, for P5 without 2 minutes' wait),
-//! `/pair/request/swap-key` (the fake puts another key in the next request, so PC shows other numbers) and
-//! `/pair/request/clear` (Not this phone on every request PC holds, so an earlier test's doesn't stay). HT-10: `/earlier?word=<w>` makes an earlier chat ("Earlier chat
+//! And does what a test asks (`POST`, GA-397): `/remove?device=<id>` (PC's Remove from account) and
+//! `/revoke?device=<id>` (the account page removes it). HT-178: `/forget?device=<id>` takes a device off the account as if
+//! it had never been on it (a test's own computer, so the next test's list of computers doesn't have it), and
+//! `/account?email=<address>` makes another account (no computer on it), which signs in with `/signin`'s password and code. HT-10: `/earlier?word=<w>` makes an earlier chat ("Earlier chat
 //! <w>", after the chat you write in is kept) and `/item?word=<w>[&thread=<id>]` has the Chief ask "Question <w>" in a chat
-//! (the one you write in by default), an item that waits for you.
+//! (the one you write in by default), an item that waits for you; `/settle` dismisses every item that waits.
 //!
 //! HT-137, Teams on app.hersir.dev (values percent-decoded): `POST /teams/workspace?name=<n>[&status=none|active|past_due|
 //! lapsed][&seats=<n>][&owner=<email>]` (the account owns it, or that email's account; active, 5 seats by default;
@@ -71,7 +65,7 @@
 //! it couldn't send them: a web app then catches up only when it asks. `GET /teams/feed?ws=` is the workspace's feed as the
 //! fake keeps it.
 //!
-//! To sign in and pair the PWA itself, build it without a fixture:
+//! To sign the PWA itself in, build it without a fixture:
 //! `HERSIR_WEB_CLOUD=<the fake's address> VITE_HERSIR_WEB_CLIENT_ID=hersir-web-test npx vite build --mode web` (start the
 //! harness with `--cloud <port>` so the address is known before the build).
 //!
@@ -103,8 +97,6 @@ mod harness {
     use gizai_cloud_client::api::{Api, NewDevice};
     use gizai_cloud_client::fake::{self, FakeCloud, Options};
     use gizai_cloud_client::keys::DeviceKeys;
-    use gizai_cloud_client::pairing::{self as codes, DeviceSide, HostSide};
-    use gizai_cloud_client::relay::Join;
     use gizai_cloud_client::workspaces::{ChangeOut, ChangesIn, NewSharedProject};
     use gizai_core::model::{AgentInput, ProjectInput};
     use gizai_lib::cloud::{self, Config};
@@ -243,8 +235,8 @@ mod harness {
         (st, app)
     }
 
-    /// The web device: registered on the account (kind `web`) and paired with PC through the relay, as card 2's pairing
-    /// will. Its fixture for the PWA.
+    /// The web device: registered on the account (kind `web`), which PC trusts once Hersir Cloud tells it (HT-176:
+    /// `device.added`, no pairing). Its fixture for the PWA, with PC's keys as `GET /devices` lists them.
     fn web_device(f: &FakeCloud, pc: &AppState) -> (String, Value) {
         let keys = DeviceKeys::generate().unwrap_or_else(|e| fail(&format!("the device's keys: {e}")));
         let device_id = uuid();
@@ -253,34 +245,22 @@ mod harness {
             sign_pub: keys.sign_pub_b64(), box_pub: keys.box_pub_b64(), kind: "web".into(),
         }).unwrap_or_else(|e| fail(&format!("the device's registration: {e}")));
         let api = Api::new(f.url(), &registered.device_token).unwrap_or_else(|e| fail(&format!("the device's API: {e}")));
-
-        let shown = remote::pairing::start(pc).unwrap_or_else(|e| fail(&format!("PC's pairing: {e}")));
-        let code = codes::parse_code(&shown.code).unwrap_or_else(|e| fail(&format!("PC's code: {e}")));
-        let (bx, sg) = (keys.box_pub(), keys.sign_pub());
-        let side = DeviceSide { device_id: &device_id, name: DEVICE_NAME, kind: "web", box_pub: &bx, sign_pub: &sg };
-        let mac = codes::device_mac(&code.secret, &code.pairing_id, &side);
-        api.join_pairing(&code.pairing_id, &Join {
-            device_id: device_id.clone(), name: DEVICE_NAME.into(), kind: "web".into(), box_pub: b64(&bx), sign_pub: b64(&sg), mac: b64(&mac),
-        }).unwrap_or_else(|e| fail(&format!("the device's join: {e}")));
-        until("PC hears the device join", 30, || remote::status(pc).pairing.and_then(|p| p.joined));
-        remote::pairing::answer(pc, &shown.pairing_id, true, "full").unwrap_or_else(|e| fail(&format!("PC's Add: {e}")));
-        let confirmation = until("PC's confirmation", 30, || api.pairing_confirmation(&code.pairing_id).ok());
-
-        // the device checks PC's keys against the code, as the PWA will
-        let host_id = confirmation.host_id.to_ascii_lowercase();
-        let (hbox, hsign) = (key32(&confirmation.host_box_pub, "PC's box key"), key32(&confirmation.host_sign_pub, "PC's sign key"));
-        let want = codes::host_mac(&code.secret, &code.pairing_id, &HostSide { host_id: &host_id, box_pub: &hbox, sign_pub: &hsign }, &side, false);
-        let got = STANDARD.decode(&confirmation.mac).unwrap_or_default();
-        if !codes::mac_matches(&got, &want) {
-            fail("PC's confirmation doesn't match the code");
-        }
+        until("PC trusts the device", 30, || {
+            remote::status(pc).devices.iter().any(|d| d.id.eq_ignore_ascii_case(&device_id)).then_some(())
+        });
+        // the device takes PC's keys from the account's list, as the PWA does
+        let host_id = pc.db.device_id().to_ascii_lowercase();
+        let listed = api.devices().unwrap_or_else(|e| fail(&format!("the account's devices: {e}")));
+        let host = listed.into_iter().find(|d| d.id.eq_ignore_ascii_case(&host_id)).unwrap_or_else(|| fail("PC isn't on the account"));
+        key32(&host.box_pub, "PC's box key");
+        key32(&host.sign_pub, "PC's sign key");
         let fixture = json!({
             "deviceId": device_id,
             "token": registered.device_token,
             "server": f.url(),
             "boxSecret": b64(keys.box_secret().as_slice()),
             "boxPub": keys.box_pub_b64(),
-            "hosts": [{ "hostId": host_id, "name": HOST_NAME, "boxPub": confirmation.host_box_pub }],
+            "hosts": [{ "hostId": host_id, "name": HOST_NAME, "boxPub": host.box_pub }],
         });
         (device_id, fixture)
     }
@@ -291,7 +271,8 @@ mod harness {
         getrandom(&mut b);
         b[6] = (b[6] & 0x0f) | 0x40;
         b[8] = (b[8] & 0x3f) | 0x80;
-        codes::uuid_text(&b)
+        let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
+        format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
     }
 
     fn getrandom(b: &mut [u8]) {
@@ -363,111 +344,13 @@ mod harness {
         let _ = stream.write_all(body.as_bytes());
     }
 
-    /// GA-397: what a test asks PC or the fake to do (`POST` on the control port), for the PWA's sign-in and pairing:
-    /// - `/pair/start`: PC's Add a device: `{ pairingId, qr, code, expiresAt, hash }` (`hash`: the QR link's part after
-    ///   `#`, for the PWA's own address: `<the PWA>/pair#<hash>`);
-    /// - `/pair/add?scope=board|full`: waits (30 s at most) for a device to join PC's pairing, then PC adds it;
-    /// - `/pair/refuse`: PC's Cancel on the device that joined;
-    /// - `/pair/expire`: the pairing's 5 minutes end now on the fake;
-    /// - `/pair/swap-host-key`: the fake puts its own key in PC's next confirmation, so the device's check fails;
-    /// - `/remove?device=<id>`: PC removes that device (Settings → Your devices → Remove);
+    /// GA-397: what a test asks PC or the fake to do (`POST` on the control port), for the PWA's sign-in:
+    /// - `/remove?device=<id>`: PC's Remove from account on that device (Settings → Use from other devices, HT-176);
     /// - `/revoke?device=<id>`: the account page removes that device, so its token answers 401;
-    /// - HT-148: `/pair/request/answer?accept=true|false[&device=<id>]`: waits (30 s at most) for a signed-in phone's
-    ///   request (that phone's, with `device`), then PC's Add or Not this phone on it: `{ id, deviceId, name, numbers }`;
-    /// - `/pair/request/expire[?device=<id>]`: the fake ends the request PC asks about now (its 2 minutes);
-    /// - `/pair/request/length?ms=<ms>`: new requests last that long on the fake (2 minutes to begin with);
-    /// - `/pair/request/swap-key`: the fake puts another X25519 key in the next request, so PC shows other numbers;
-    /// - `/pair/request/clear`: Not this phone on every request PC asks about, so one an earlier test left goes.
-    /// HT-148: the request PC asks about from the phone `device` (its newest), or the first that waits when `device` is
-    /// empty.
-    fn request_of(pc: &AppState, device: &str) -> Option<remote::PairRequest> {
-        let all = remote::pairing::requests(pc);
-        if device.is_empty() {
-            return all.into_iter().next();
-        }
-        all.into_iter().rev().find(|r| r.device_id.eq_ignore_ascii_case(device))
-    }
-
+    /// - HT-178: `/forget?device=<id>`: that device leaves the account as if it had never been on it;
+    /// - HT-178: `/account?email=<address>`: another account (made when missing), with no computer on it;
     fn act(path: &str, query: &std::collections::HashMap<String, String>, f: &FakeCloud, pc: &AppState) -> Result<Value, String> {
-        let current = || remote::status(pc).pairing.ok_or_else(|| "PC shows no pairing: POST /pair/start first".to_string());
         match path {
-            "/pair/start" => {
-                let p = remote::pairing::start(pc)?;
-                let hash = p.qr.split_once('#').map(|(_, h)| h.to_string()).unwrap_or_default();
-                let mut v = serde_json::to_value(&p).map_err(|e| e.to_string())?;
-                v["hash"] = Value::String(hash);
-                Ok(v)
-            }
-            "/pair/add" => {
-                let id = current()?.pairing_id;
-                let end = Instant::now() + Duration::from_secs(30);
-                let joined = loop {
-                    if let Some(j) = remote::status(pc).pairing.and_then(|p| p.joined) {
-                        break j;
-                    }
-                    if Instant::now() > end {
-                        return Err("no device joined PC's pairing in 30 seconds".into());
-                    }
-                    std::thread::sleep(Duration::from_millis(200));
-                };
-                let scope = query.get("scope").map(String::as_str).unwrap_or("board");
-                remote::pairing::answer(pc, &id, true, scope)?;
-                Ok(json!({ "deviceId": joined.device_id, "name": joined.name, "kind": joined.kind }))
-            }
-            "/pair/refuse" => {
-                let id = current()?.pairing_id;
-                remote::pairing::answer(pc, &id, false, "board")?;
-                Ok(json!({ "refused": id }))
-            }
-            "/pair/expire" => {
-                let id = current()?.pairing_id;
-                f.expire_pairing(&id);
-                Ok(json!({ "expired": id }))
-            }
-            "/pair/swap-host-key" => {
-                f.replace_next_confirm_key();
-                Ok(json!({ "swapped": true }))
-            }
-            "/pair/request/answer" => {
-                let end = Instant::now() + Duration::from_secs(30);
-                let device = query.get("device").cloned().unwrap_or_default();
-                let r = loop {
-                    if let Some(r) = request_of(pc, &device) {
-                        break r;
-                    }
-                    if Instant::now() > end {
-                        return Err("no phone asked PC in 30 seconds".into());
-                    }
-                    std::thread::sleep(Duration::from_millis(200));
-                };
-                let accept = query.get("accept").is_none_or(|a| a != "false");
-                remote::pairing::answer_request(pc, &r.id, accept)?;
-                Ok(json!({ "id": r.id, "deviceId": r.device_id, "name": r.name, "numbers": r.numbers, "accepted": accept }))
-            }
-            "/pair/request/expire" => {
-                let r = request_of(pc, query.get("device").map(String::as_str).unwrap_or_default()).ok_or("PC asks about no such phone's request now")?;
-                f.expire_pairing_request(&r.id);
-                Ok(json!({ "expired": r.id }))
-            }
-            "/pair/request/length" => {
-                let ms: i64 = query.get("ms").and_then(|m| m.parse().ok()).filter(|m| *m > 0).ok_or("?ms=<milliseconds> is needed")?;
-                f.set_request_length(ms);
-                Ok(json!({ "length": ms }))
-            }
-            "/pair/request/swap-key" => {
-                f.replace_next_request_key();
-                Ok(json!({ "swapped": true }))
-            }
-            "/pair/request/clear" => {
-                // Not this phone on each, so a request an earlier test left isn't the next one's
-                let mut refused = Vec::new();
-                for r in remote::pairing::requests(pc) {
-                    // one Hersir Cloud no longer has ends too
-                    let _ = remote::pairing::answer_request(pc, &r.id, false);
-                    refused.push(r.id);
-                }
-                Ok(json!({ "refused": refused }))
-            }
             // HT-10 QA: an earlier chat of yours with the Chief, titled "Earlier chat <word>", with your message and the
             // Chief's answer. The chat you write in (`main_chat`) is kept first, so this one is an earlier chat to read.
             "/earlier" => {
@@ -499,15 +382,36 @@ mod harness {
                 let added = gizai_core::chat::add_item(&pc.db, &chief.actor_id, &thread, &new).map_err(|e| e.to_string())?;
                 Ok(json!({ "id": added.item.id, "thread": thread }))
             }
+            // Every item that waits is dismissed: the specs share one chat, and a question a spec before this one left
+            // open is in the sheet above a computer's text box, whose hint is then "Type your own answer".
+            "/settle" => {
+                let waiting = gizai_core::chat::waiting_items(&pc.db).map_err(|e| e.to_string())?;
+                for item in &waiting {
+                    gizai_core::chat::dismiss_item(&pc.db, &pc.you_id, &item.id).map_err(|e| e.to_string())?;
+                }
+                Ok(json!({ "dismissed": waiting.len() }))
+            }
             "/remove" => {
                 let id = query.get("device").ok_or("?device=<id> is needed")?;
-                remote::pairing::remove_device(pc, id)?;
+                remote::account::remove(pc, id)?;
                 Ok(json!({ "removed": id }))
             }
             "/revoke" => {
                 let id = query.get("device").ok_or("?device=<id> is needed")?;
                 f.remove_device(id, false);
                 Ok(json!({ "revoked": id }))
+            }
+            // HT-178: another account, with no computer on it (made when missing): `{ id, email }`
+            "/account" => {
+                let email = param(query, "email").ok_or("?email=<address> is needed")?;
+                let a = f.account_with_email(&email);
+                Ok(json!({ "id": a.id, "email": a.email }))
+            }
+            // HT-178: a test's own computer leaves no row behind
+            "/forget" => {
+                let id = query.get("device").ok_or("?device=<id> is needed")?;
+                f.forget_device(id);
+                Ok(json!({ "forgotten": id }))
             }
             // HT-137: Teams on app.hersir.dev. Each value is percent-decoded.
             "/teams/workspace" => {
@@ -602,6 +506,17 @@ mod harness {
                 api.unshare_project(&ws, &project).map_err(|e| format!("It wasn't stopped: {e}"))?;
                 Ok(json!({ "unshared": project }))
             }
+            // HT-178: the sharing computers leave their accounts, so the fixture's account has PC as its one computer
+            // again (every computer of the account shows on app.hersir.dev); the next share registers one again
+            "/teams/sharers/forget" => {
+                let mut known = SHARERS.lock().unwrap_or_else(|e| e.into_inner());
+                let gone: Vec<String> = known.drain(..).map(|(_, device, _)| device).collect();
+                drop(known);
+                for device in &gone {
+                    f.forget_device(device);
+                }
+                Ok(json!({ "forgotten": gone }))
+            }
             "/teams/ring" => {
                 let on = param(query, "on").ok_or("?on=true|false is needed")? != "false";
                 f.drop_events("ws.changed", !on);
@@ -623,10 +538,12 @@ mod harness {
         gizai_core::sharing::SharingSchema::load().map(|s| s.version).unwrap_or(0)
     }
 
+    /// HT-138: the sharing computers made so far: their account's id, device id and token.
+    static SHARERS: std::sync::Mutex<Vec<(String, String, String)>> = std::sync::Mutex::new(Vec::new());
+
     /// HT-138: the sharing computer of the account with `?email=` (the fixture's account without it): a computer device
-    /// registered once, which opens workspace `ws` here. Its API, and its device id.
+    /// registered once (until `/teams/sharers/forget`), which opens workspace `ws` here. Its API, and its device id.
     fn sharer(f: &FakeCloud, query: &std::collections::HashMap<String, String>, ws: &str) -> Result<(Api, String), String> {
-        static SHARERS: std::sync::Mutex<Vec<(String, String, String)>> = std::sync::Mutex::new(Vec::new());
         let account = match param(query, "email") {
             Some(email) => f.account_with_email(&email),
             None => f.account(),
@@ -763,18 +680,9 @@ mod harness {
             }),
             // GA-400 QA: pushOn, what the phone's remote_push_set set (GA-399); HT-154: pushKinds, its switches per kind
             // (remote_push_kinds), their defaults until it set them
-            "/devices" => Value::Array(remote::pairing::devices(pc).into_iter().map(|d| json!({
+            "/devices" => Value::Array(remote::account::devices(pc).into_iter().map(|d| json!({
                 "id": d.device_id, "name": d.name, "kind": d.kind, "scope": d.scope, "removedAt": d.removed_at, "pushOn": d.push_on,
                 "pushKinds": remote::push::kinds(pc, &d.device_id),
-            })).collect()),
-            "/pairs" => Value::Array(f.pairs().into_iter().map(|(h, d)| json!({ "hostId": h, "deviceId": d })).collect()),
-            // HT-148: the phone's request PC asks about now, and the fake's requests
-            "/pair/request" => match request_of(pc, &query("device")) {
-                Some(r) => serde_json::to_value(&r).unwrap_or(Value::Null),
-                None => return answer(&mut stream, "404 Not Found", &json!({ "message": "PC asks about no such phone's request now." })),
-            },
-            "/pair/requests" => Value::Array(f.pairing_requests().into_iter().map(|r| json!({
-                "id": r.id, "phone": r.phone, "host": r.host, "phoneName": r.phone_name, "expiresAt": r.expires_at, "answer": r.answer,
             })).collect()),
             "/" | "/ready" => json!({ "ready": true, "cloud": r.cloud, "hostId": r.host_id, "deviceId": r.device_id, "fixture": r.fixture }),
             "/relayed" => Value::Array(f.relayed().into_iter().map(|x| json!({ "channel": x.channel, "from": x.from, "data": x.data })).collect()),
@@ -832,7 +740,7 @@ mod harness {
         let ready = Ready { cloud: f.url().to_string(), host_id: host_id.clone(), device_id: device_id.clone(), fixture: fixture_path.clone() };
         println!("Fake Hersir Cloud at {}", f.url());
         println!("PC ({host_id}): its Chief answers through the fake Claude Code; Use from other devices is on.");
-        println!("Browser ({device_id}), a web device paired with PC: {}", fixture_path.display());
+        println!("Browser ({device_id}), a web device of PC's account: {}", fixture_path.display());
         println!("  HERSIR_WEB_FIXTURE={} npm run web", fixture_path.display());
         println!("What the fake got: http://127.0.0.1:{}/relayed, /received, /blobs, /calls; PC's chats: /chat, /prompts", a.control);
         println!("Ready. Stop it with Ctrl+C.");

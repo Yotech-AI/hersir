@@ -12,6 +12,15 @@
 //!   (`base_version`). A row a shared row reaches backwards (a label, a client) waits until a row of an open project points
 //!   at it. A reference to an actor this computer doesn't know (another computer's agent) gets a stand-in actor, so the
 //!   row holds.
+//! - **Labels** (HT-169): labels are unique by name on a computer (ignoring case), and every Hersir has its own
+//!   `backend`, `bug`, `frontend` and `qa`. A shared label with the name of a live label here *is* that label here
+//!   (merged, `put_label`): the cards' labels point at it, and its id maps to the shared one per workspace in the settings
+//!   (`cloud_label_map`, no table of its own). The workspace's changes never change this computer's label, which its own
+//!   projects use too: a colour isn't taken, only kept in the map; a new name moves the copies' cards to the label with
+//!   that name (this computer's, or the shared label's own row, with the workspace's colour); a removal takes it from the
+//!   copies' cards. Going up (`to_shared`), a
+//!   card's label goes by the shared id, and a change of this computer's own merged label stays here. Two workspaces with
+//!   the same name each map to the one label here.
 //! - **Members are actors** (`set_members`, `members`): each member of a workspace is a person actor with
 //!   `id = member_id` on every copy; `is_you` marks your own, and `you_ids` is you here and your member actors. A change
 //!   going up names your member actor where this computer named you (`to_members`), here too, so a card's assignee is the
@@ -93,11 +102,14 @@ pub struct MemberIn {
 }
 
 /// What opening a shared project here takes besides its rows: the member's folder with their clone of its repository,
-/// and which of their agents work which of its columns (column id → agent ids, in order).
+/// and which of their agents work which of its columns (column id → agent ids, in order). HT-171: `auto`, the columns
+/// whose agents start its cards by themselves here (Starts cards by itself, a column's Auto): this computer's own, as a
+/// column's `auto` isn't shared.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OpenCopy {
     pub folder: String,
     pub columns: BTreeMap<String, Vec<String>>,
+    pub auto: Vec<String>,
 }
 
 /// The daily check's finding for one project.
@@ -413,6 +425,319 @@ fn drop_row(c: &Connection, table: &str, t: &SharedTable, row_id: &str, blank: b
     }
 }
 
+// ---- labels: a shared label and this computer's own (HT-169) ----
+
+/// The settings key of the shared labels that show here as a label of this computer's, by workspace (`WsLabels`).
+const LABELS_KEY: &str = "cloud_label_map";
+
+/// The cards of a workspace's copies here, in SQL, the workspace as `?1`.
+const COPY_CARDS: &str = "SELECT t.id FROM tasks t JOIN cloud_projects cp ON cp.project_id = t.project_id \
+                          WHERE cp.workspace_id = ?1 AND cp.mode = 'copy'";
+
+/// A workspace's labels that have another id here than in Hersir Cloud. Labels are unique by name here (ignoring case),
+/// so a shared label with the name of a label of this computer is that label here (merged).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct WsLabels {
+    /// Coming down: a shared label's id → the label of this computer it is here.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    here: BTreeMap<String, String>,
+    /// Going up: a label of this computer → the shared label it goes as. Only for a label the workspace didn't know
+    /// when it was merged (no card of the workspace's projects here carried it); one it knew goes as itself.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    up: BTreeMap<String, String>,
+    /// The workspace's colour of a shared label merged here (`here`'s keys), as its last change had it: this computer's
+    /// label keeps its own, and a rename that makes it a row of its own here again takes this one (`relabel`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    color: BTreeMap<String, Value>,
+}
+
+fn label_maps(c: &Connection) -> Result<BTreeMap<String, WsLabels>> {
+    Ok(crate::settings::get_in(c, LABELS_KEY)?.unwrap_or_default())
+}
+
+fn label_map(c: &Connection, ws: &str) -> Result<WsLabels> {
+    Ok(label_maps(c)?.remove(ws).unwrap_or_default())
+}
+
+/// Whether a card of the workspace's projects here (shared from here or copies) carries the label: then Hersir Cloud
+/// knows it by its own id.
+fn known_label(c: &Connection, ws: &str, label: &str) -> Result<bool> {
+    Ok(c.query_row("SELECT count(*) > 0 FROM task_labels tl JOIN tasks t ON t.id = tl.task_id
+                    JOIN cloud_projects cp ON cp.project_id = t.project_id WHERE cp.workspace_id = ?1 AND tl.label_id = ?2",
+                   params![ws, label], |r| r.get(0))?)
+}
+
+/// The shared label `shared` of `ws` is this computer's label `local` here, or (None) a row of its own again. Going up,
+/// `local` goes as `shared` when the workspace doesn't know `local` yet (call it before a card here takes `local` for it).
+fn set_merged(c: &Connection, ws: &str, shared: &str, local: Option<&str>) -> Result<()> {
+    let mut maps = label_maps(c)?;
+    let m = maps.entry(ws.to_string()).or_default();
+    if m.here.get(shared).map(String::as_str) == local {
+        return Ok(());
+    }
+    m.here.remove(shared);
+    m.up.retain(|_, s| s != shared);
+    if local.is_none() {
+        m.color.remove(shared);
+    }
+    if let Some(local) = local {
+        m.here.insert(shared.to_string(), local.to_string());
+        if !m.up.contains_key(local) && !known_label(c, ws, local)? {
+            m.up.insert(local.to_string(), shared.to_string());
+        }
+    }
+    maps.retain(|_, m| !m.here.is_empty() || !m.up.is_empty());
+    crate::settings::set_conn(c, LABELS_KEY, &maps)
+}
+
+/// Keeps the workspace's colour of its label `shared`, merged here (`WsLabels::color`).
+fn keep_color(c: &Connection, ws: &str, shared: &str, color: &Value) -> Result<()> {
+    let mut maps = label_maps(c)?;
+    let Some(m) = maps.get_mut(ws).filter(|m| m.here.contains_key(shared)) else { return Ok(()) };
+    if m.color.get(shared) == Some(color) {
+        return Ok(());
+    }
+    m.color.insert(shared.to_string(), color.clone());
+    crate::settings::set_conn(c, LABELS_KEY, &maps)
+}
+
+/// The workspace's colour of its label `shared`, merged here, when a change of it said one.
+fn kept_color(c: &Connection, ws: &str, shared: &str) -> Result<Option<Value>> {
+    Ok(label_map(c, ws)?.color.remove(shared))
+}
+
+/// The live label of this computer the shared label `shared` of `ws` is here, when it is merged with one.
+fn merged_live(c: &Connection, ws: &str, shared: &str) -> Result<Option<String>> {
+    let Some(local) = label_map(c, ws)?.here.remove(shared) else { return Ok(None) };
+    let live: bool = c.query_row("SELECT count(*) > 0 FROM labels WHERE id = ?1 AND deleted_at IS NULL", [&local], |r| r.get(0))?;
+    Ok(live.then_some(local))
+}
+
+/// The live label with this name here, ignoring case (as `labels::save` keeps names unique), other than `except`.
+fn label_named(c: &Connection, name: &str, except: &str) -> Result<Option<String>> {
+    Ok(c.query_row("SELECT id FROM labels WHERE name = ?1 COLLATE NOCASE AND deleted_at IS NULL AND id <> ?2 ORDER BY created_at, id LIMIT 1",
+                   params![name.trim(), except], |r| r.get(0)).optional()?)
+}
+
+/// A removed label of this computer with this name gives it up ("bug (removed <id>)"), so a shared label can have it: the
+/// names' unique index counts removed labels too.
+fn free_name(c: &Connection, name: &str, except: &str) -> Result<()> {
+    c.execute("UPDATE labels SET name = name || ' (removed ' || id || ')' WHERE name = ?1 AND deleted_at IS NOT NULL AND id <> ?2",
+              params![name, except])?;
+    Ok(())
+}
+
+/// The workspace's copies' cards with the label `from` carry `to` instead, capture off (the caller's).
+fn move_cards(c: &Connection, ws: &str, from: &str, to: &str) -> Result<usize> {
+    if from == to {
+        return Ok(0);
+    }
+    c.execute(&format!("INSERT OR IGNORE INTO task_labels(task_id, label_id, created_at, deleted_at)
+                        SELECT task_id, ?3, created_at, deleted_at FROM task_labels WHERE label_id = ?2 AND task_id IN ({COPY_CARDS})"),
+              params![ws, from, to])?;
+    Ok(c.execute(&format!("DELETE FROM task_labels WHERE label_id = ?2 AND task_id IN ({COPY_CARDS})"), params![ws, from])?)
+}
+
+fn is_deleted(row: &Map<String, Value>) -> bool {
+    row.get("deleted_at").is_some_and(|d| !d.is_null())
+}
+
+/// Writes one of Hersir Cloud's label rows here, capture off. A shared label is here the live label with its name,
+/// ignoring case: this computer's own when it has one (merged: `set_merged`), else a row of its own, as any shared row.
+/// The id of the label it is here, and whether anything changed.
+fn put_label(c: &Connection, ws: &str, t: &SharedTable, row: &Map<String, Value>, version: Option<i64>, skip: &BTreeSet<String>) -> Result<(String, bool)> {
+    let Some(shared) = row_id_of(t, row) else { return Err(Error::Invalid("a row of labels has no key".into())) };
+    if let Some(local) = merged_live(c, ws, &shared)? {
+        let changed = merged_label(c, ws, t, &shared, &local, row, version)?;
+        return Ok((local, changed));
+    }
+    if let Some(name) = row.get("name").and_then(Value::as_str).filter(|_| !skip.contains("name")) {
+        if let Some(local) = label_named(c, name, &shared)? {
+            // this computer has a label with its name: the shared label is that one here, the copies' cards with its
+            // own row too, and this computer's label stays as it is
+            set_merged(c, ws, &shared, Some(&local))?;
+            move_cards(c, ws, &shared, &local)?;
+            merged_label(c, ws, t, &shared, &local, row, version)?;
+            return Ok((local, true));
+        }
+        free_name(c, name, &shared)?;
+    }
+    set_merged(c, ws, &shared, None)?;
+    let wrote = put_row(c, "labels", t, row, version, skip)?;
+    Ok((shared, wrote))
+}
+
+/// A change of the workspace to its label `shared`, which is this computer's `local` here. This computer's label keeps
+/// its name and colour, as the member's own projects have it: a colour is only kept for the shared label (`keep_color`);
+/// a new name moves the copies' cards to the label with that name (`relabel`); a removal takes it from the copies' cards,
+/// and the labels are apart again. True when the copies' cards changed.
+fn merged_label(c: &Connection, ws: &str, t: &SharedTable, shared: &str, local: &str, row: &Map<String, Value>, version: Option<i64>) -> Result<bool> {
+    if is_deleted(row) {
+        let n = c.execute(&format!("DELETE FROM task_labels WHERE label_id = ?2 AND task_id IN ({COPY_CARDS})"), params![ws, local])?;
+        set_merged(c, ws, shared, None)?;
+        return Ok(n > 0);
+    }
+    if let Some(color) = row.get("color") {
+        keep_color(c, ws, shared, color)?;
+    }
+    let name: String = c.query_row("SELECT name FROM labels WHERE id = ?1", [local], |r| r.get(0))?;
+    match row.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()) {
+        Some(new) if !new.eq_ignore_ascii_case(name.trim()) => {
+            relabel(c, ws, t, shared, local, new, version)?;
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+
+/// The workspace renamed its label `shared`, which is `from` here: the copies' cards carry the label with the new name
+/// instead, this computer's own when it has one, else the shared label's own row (made here, or renamed) with the
+/// workspace's colour (`kept_color`; `from`'s only when no change of it said one). No label of this computer is renamed.
+/// The label it is here now.
+fn relabel(c: &Connection, ws: &str, t: &SharedTable, shared: &str, from: &str, name: &str, version: Option<i64>) -> Result<String> {
+    let to = match label_named(c, name, from)? {
+        Some(to) => to,
+        None => {
+            let color = match kept_color(c, ws, shared)? {
+                Some(v) => v,
+                None => c.query_row("SELECT color FROM labels WHERE id = ?1", [from], |r| r.get::<_, Option<String>>(0))?
+                    .map_or(Value::Null, Value::String),
+            };
+            let mut row = Map::new();
+            row.insert("id".into(), Value::String(shared.to_string()));
+            row.insert("name".into(), Value::String(name.to_string()));
+            row.insert("color".into(), color);
+            row.insert("deleted_at".into(), Value::Null);
+            free_name(c, name, shared)?;
+            put_row(c, "labels", t, &row, version, &BTreeSet::new())?;
+            shared.to_string()
+        }
+    };
+    set_merged(c, ws, shared, Some(to.as_str()).filter(|to| *to != shared))?;
+    move_cards(c, ws, from, &to)?;
+    Ok(to)
+}
+
+/// A card's label of Hersir Cloud's (`task_labels`) with this computer's label id: a shared label merged here is this
+/// computer's label. True when it changed.
+fn to_local(c: &Connection, ws: &str, tbl: &str, row: &mut Map<String, Value>) -> Result<bool> {
+    if tbl != "task_labels" {
+        return Ok(false);
+    }
+    let Some(shared) = row.get("label_id").and_then(Value::as_str).map(str::to_string) else { return Ok(false) };
+    let Some(local) = merged_live(c, ws, &shared)? else { return Ok(false) };
+    row.insert("label_id".into(), Value::String(local));
+    Ok(true)
+}
+
+/// `to_local` for a change of the feed: its row id and columns.
+fn change_here(c: &Connection, ws: &str, t: &SharedTable, ch: &Incoming) -> Result<Incoming> {
+    let mut out = ch.clone();
+    if ch.tbl != "task_labels" {
+        return Ok(out);
+    }
+    let mut key: Map<String, Value> = t.key_columns().iter().zip(key_values(t, &ch.row_id))
+        .map(|(k, v)| (k.to_string(), Value::String(v))).collect();
+    if to_local(c, ws, &ch.tbl, &mut key)? {
+        out.row_id = row_id_of(t, &key).unwrap_or(out.row_id);
+        if let Some(Value::Object(m)) = out.cols.as_mut()
+            && m.contains_key("label_id")
+        {
+            m.insert("label_id".into(), key["label_id"].clone());
+        }
+    }
+    Ok(out)
+}
+
+/// Hersir Cloud's rows of a project with this computer's label ids, for comparing and finding rows (no write): a card's
+/// label by `to_local`, and a merged label's row as this computer's label has it (its name and colour are its own).
+fn rows_here(c: &Connection, ws: &str, rows: &BTreeMap<String, Vec<Value>>) -> Result<BTreeMap<String, Vec<Value>>> {
+    let mut out = rows.clone();
+    if label_map(c, ws)?.here.is_empty() {
+        return Ok(out);
+    }
+    let schema = schema()?;
+    if let (Some(list), Some(t)) = (out.get_mut("labels"), schema.table("labels")) {
+        let sql = format!("SELECT {} FROM labels AS r WHERE r.id = ?1", crate::cloud_share::all_cols_sql(t, "r"));
+        for row in list.iter_mut() {
+            let Some(shared) = row.get("id").and_then(Value::as_str).map(str::to_string) else { continue };
+            let Some(local) = merged_live(c, ws, &shared)? else { continue };
+            let mine: Option<String> = c.query_row(&sql, [&local], |r| r.get(0)).optional()?;
+            if let Some(v) = mine.and_then(|j| serde_json::from_str(&j).ok()) {
+                *row = v;
+            }
+        }
+    }
+    if let Some(list) = out.get_mut("task_labels") {
+        for row in list.iter_mut() {
+            if let Value::Object(m) = row {
+                to_local(c, ws, "task_labels", m)?;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The changes going up with the workspace's label ids (HT-169): a card's label that is a shared label here goes as the
+/// shared label; a change of this computer's own label that a shared label is merged with (its name, its colour, its
+/// removal, or the label sent whole before a card points at it) stays on this computer and leaves the outbox, as the
+/// workspace's label is the workspace's. How many left.
+pub fn to_shared(db: &Db, changes: &mut Vec<crate::cloud_share::Change>) -> Result<usize> {
+    db.write(None, |w| {
+        let c = w.conn();
+        let maps = label_maps(c)?;
+        if maps.values().all(|m| m.up.is_empty()) {
+            return Ok(0);
+        }
+        let mut stay: Vec<String> = Vec::new();
+        for ch in changes.iter_mut() {
+            let Some(up) = maps.get(&ch.workspace_id).map(|m| &m.up) else { continue };
+            match ch.tbl.as_str() {
+                "labels" if up.contains_key(&ch.row_id) => stay.push(ch.id.clone()),
+                "task_labels" => {
+                    let Some((task, label)) = ch.row_id.split_once(',') else { continue };
+                    let Some(shared) = up.get(label).cloned() else { continue };
+                    ch.row_id = format!("{task},{shared}");
+                    if let Some(Value::Object(m)) = ch.cols.as_mut()
+                        && m.contains_key("label_id")
+                    {
+                        m.insert("label_id".into(), Value::String(shared));
+                    }
+                }
+                _ => {}
+            }
+        }
+        for id in &stay {
+            c.execute("DELETE FROM cloud_outbox WHERE id = ?1 AND sent_at IS NULL", [id])?;
+        }
+        changes.retain(|ch| !stay.contains(&ch.id));
+        Ok(stay.len())
+    })
+}
+
+/// `to_shared` for a project's rows as a share sends them (`cloud_share::share_begin`): a card's label as the shared
+/// label, and this computer's label a shared label is merged with left out (the workspace has the shared one).
+pub(crate) fn to_shared_rows(c: &Connection, ws: &str, rows: &mut BTreeMap<String, Vec<Value>>) -> Result<()> {
+    let up = label_map(c, ws)?.up;
+    if up.is_empty() {
+        return Ok(());
+    }
+    if let Some(list) = rows.get_mut("labels") {
+        list.retain(|r| r.get("id").and_then(Value::as_str).is_none_or(|id| !up.contains_key(id)));
+    }
+    if let Some(list) = rows.get_mut("task_labels") {
+        for row in list.iter_mut() {
+            if let Some(shared) = row.get("label_id").and_then(Value::as_str).and_then(|l| up.get(l)).cloned()
+                && let Value::Object(m) = row
+            {
+                m.insert("label_id".into(), Value::String(shared));
+            }
+        }
+    }
+    rows.retain(|_, list| !list.is_empty());
+    Ok(())
+}
+
 /// The tables whose rows `table`'s rows reach backwards: (other, its column, `table`'s column).
 fn reached_back<'a>(schema: &'a SharingSchema, table: &str) -> Vec<(&'a str, &'a SharedTable, &'a str, &'a str)> {
     let mut out = Vec::new();
@@ -513,7 +838,7 @@ fn place(c: &Connection, ctx: &Ctx, ch: &Incoming, t: &SharedTable) -> Result<Pl
 
 /// Writes, before `row` of `table`, the held rows it points at.
 fn release_held(c: &Connection, ctx: &mut Ctx, table: &str, row: &Map<String, Value>, version: i64) -> Result<()> {
-    let schema = ctx.schema;
+    let (schema, ws) = (ctx.schema, ctx.ws);
     for (other, t, column, target) in reached_back(schema, table) {
         let Some(v) = row.get(target).filter(|v| !v.is_null()) else { continue };
         let ids: Vec<(String, String)> = ctx.held.iter()
@@ -521,19 +846,48 @@ fn release_held(c: &Connection, ctx: &mut Ctx, table: &str, row: &Map<String, Va
         for k in ids {
             if let Some(held) = ctx.held.remove(&k) {
                 ensure_actors_of(c, other, &held, None)?;
-                put_row(c, other, t, &held, Some(version), &BTreeSet::new())?;
+                if other == "labels" {
+                    put_label(c, ws, t, &held, Some(version), &BTreeSet::new())?;
+                } else {
+                    put_row(c, other, t, &held, Some(version), &BTreeSet::new())?;
+                }
             }
         }
     }
     Ok(())
 }
 
+/// A change of the feed written here: the row's id here (a shared label merged with this computer's: that label's), and
+/// whether it goes in the change log (not when only the copies' cards moved between this computer's labels).
+struct Wrote {
+    row_id: String,
+    log: bool,
+}
+
 /// One change of the feed, here, capture off.
-fn apply_one(c: &Connection, ctx: &mut Ctx, ch: &Incoming) -> Result<bool> {
+fn apply_one(c: &Connection, ctx: &mut Ctx, ch: &Incoming) -> Result<Option<Wrote>> {
     let schema = ctx.schema;
-    let Some(t) = schema.table(&ch.tbl) else { return Ok(false) };
+    let Some(t) = schema.table(&ch.tbl) else { return Ok(None) };
+    // HT-169: a shared label that is this computer's own label here: its changes move the copies' cards between labels
+    if ch.tbl == "labels"
+        && let Some(local) = merged_live(c, ctx.ws, &ch.row_id)?
+    {
+        let mut row = match &ch.cols {
+            Some(Value::Object(m)) => m.clone(),
+            _ => Map::new(),
+        };
+        row.insert("id".into(), Value::String(ch.row_id.clone()));
+        if ch.op == "delete" {
+            row.insert("deleted_at".into(), Value::from(ids::now_ms()));
+        }
+        let moved = merged_label(c, ctx.ws, t, &ch.row_id, &local, &row, Some(ch.seq))?;
+        return Ok(moved.then_some(Wrote { row_id: local, log: false }));
+    }
+    // a card's label by this computer's id
+    let here = change_here(c, ctx.ws, t, ch)?;
+    let ch = &here;
     match place(c, ctx, ch, t)? {
-        Place::Elsewhere => return Ok(false),
+        Place::Elsewhere => return Ok(None),
         Place::Held => {
             let entry = ctx.held.entry((ch.tbl.clone(), ch.row_id.clone())).or_default();
             if let Some(Value::Object(m)) = &ch.cols {
@@ -544,17 +898,18 @@ fn apply_one(c: &Connection, ctx: &mut Ctx, ch: &Incoming) -> Result<bool> {
                     entry.entry(k.to_string()).or_insert(Value::String(v));
                 }
             }
-            return Ok(false);
+            return Ok(None);
         }
         Place::Here => {}
     }
-    let (waiting, deleting) = waiting_fields(c, ctx.ws, &ch.tbl, &ch.row_id)?;
+    let (mut waiting, deleting) = waiting_fields(c, ctx.ws, &ch.tbl, &ch.row_id)?;
     // the server's delete stands: a change of this computer that waits for the row is refused when it goes
     if ch.op == "delete" {
-        return drop_row(c, &ch.tbl, t, &ch.row_id, false);
+        let gone = drop_row(c, &ch.tbl, t, &ch.row_id, false)?;
+        return Ok(gone.then(|| Wrote { row_id: ch.row_id.clone(), log: true }));
     }
     if deleting {
-        return Ok(false);
+        return Ok(None);
     }
     let mut row = match &ch.cols {
         Some(Value::Object(m)) => m.clone(),
@@ -567,7 +922,7 @@ fn apply_one(c: &Connection, ctx: &mut Ctx, ch: &Incoming) -> Result<bool> {
         && !ctx.our_team(team)
         && !c.query_row("SELECT count(*) > 0 FROM teams WHERE id = ?1", [team], |r| r.get::<_, bool>(0))?
     {
-        return Ok(false);
+        return Ok(None);
     }
     // the columns of a team come in any order: a next column not here yet is set at the end
     if ch.tbl == "workflow_states"
@@ -579,7 +934,22 @@ fn apply_one(c: &Connection, ctx: &mut Ctx, ch: &Incoming) -> Result<bool> {
     }
     ensure_actors_of(c, &ch.tbl, &row, Some(ch))?;
     release_held(c, ctx, &ch.tbl, &row, ch.seq)?;
-    put_row(c, &ch.tbl, t, &row, Some(ch.seq), &waiting)
+    // HT-169: the label a card's label points at may be this computer's own since just now
+    let mut row_id = ch.row_id.clone();
+    if to_local(c, ctx.ws, &ch.tbl, &mut row)? {
+        row_id = row_id_of(t, &row).unwrap_or(row_id);
+        let (now_waiting, deleting) = waiting_fields(c, ctx.ws, &ch.tbl, &row_id)?;
+        if deleting {
+            return Ok(None);
+        }
+        waiting = now_waiting;
+    }
+    if ch.tbl == "labels" {
+        let (id, wrote) = put_label(c, ctx.ws, t, &row, Some(ch.seq), &waiting)?;
+        return Ok(wrote.then(|| Wrote { log: id == row_id, row_id: id }));
+    }
+    let wrote = put_row(c, &ch.tbl, t, &row, Some(ch.seq), &waiting)?;
+    Ok(wrote.then_some(Wrote { row_id, log: true }))
 }
 
 /// Writes Hersir Cloud's changes here, in order, capture off, and moves the workspace's place in its feed to `last_seq`
@@ -599,18 +969,28 @@ pub fn apply_changes(db: &Db, ws: &str, changes: &[Incoming], last_seq: i64) -> 
                         c.execute_batch("RELEASE cloud_change")?;
                         // this computer's own change back with its number: written, but in the activity once
                         let own: bool = c.query_row("SELECT count(*) > 0 FROM cloud_outbox WHERE id = ?1", [&ch.id], |r| r.get(0))?;
-                        if wrote {
-                            out.applied += 1;
-                            out.tables.insert(ch.tbl.clone());
+                        let Some(wrote) = wrote else { continue };
+                        out.applied += 1;
+                        out.tables.insert(ch.tbl.clone());
+                        if !wrote.log {
+                            // HT-169: a shared label of this computer's own: the copies' cards moved between labels
+                            out.tables.insert("task_labels".into());
                         }
-                        if wrote && !own {
-                            // in the change log too, as a write here would be (the activity, the devices' feed)
-                            let diff = ch.cols.clone().unwrap_or(Value::Null);
-                            match ch.op.as_str() {
-                                "insert" => w.insert(&ch.tbl, &ch.row_id, diff)?,
-                                "delete" => w.delete(&ch.tbl, &ch.row_id)?,
-                                _ => w.update(&ch.tbl, &ch.row_id, diff)?,
+                        if wrote.log && !own {
+                            // in the change log too, as a write here would be (the activity, the devices' feed), by the
+                            // row's id here and by the member who made it (HT-171: "Assigned to you by Ana Ruiz"); a member
+                            // not listed here yet is named once the members are read
+                            let by = Some(ch.member_id.as_str()).filter(|m| !m.trim().is_empty());
+                            if let Some(m) = by {
+                                ensure_actor(c, m, None, "person")?;
                             }
+                            let op = match ch.op.as_str() {
+                                "insert" => "insert",
+                                "delete" => "delete",
+                                _ => "update",
+                            };
+                            let diff = (op != "delete").then(|| ch.cols.clone().unwrap_or(Value::Null));
+                            w.change_by(by, &ch.tbl, &wrote.row_id, op, diff)?;
                         }
                     }
                     Err(e) => {
@@ -722,6 +1102,26 @@ pub fn open_copy(db: &Db, ws: &str, project_id: &str, rows: &BTreeMap<String, Ve
                 }
                 crate::columns::write_agents(w, state, &list)?;
             }
+            // HT-171: the columns that start its cards by themselves here: one that takes agents, has one of yours and a
+            // next column (a finished card isn't picked up again), as a column's Auto asks
+            for state in &open.auto {
+                let col: Option<(String, String, Option<String>)> = c.query_row(
+                    "SELECT name, category, next_state_id FROM workflow_states WHERE id = ?1 AND team_id IS ?2 AND deleted_at IS NULL",
+                    params![state, team], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
+                let Some((name, category, next)) = col else {
+                    return Err(Error::Invalid("Pick agents for this project's own columns.".into()));
+                };
+                if !crate::columns::takes_agents(&category) {
+                    return Err(Error::Invalid(format!("{name} can't start cards by itself: Backlog, Review, Done and Cancelled columns take no agents.")));
+                }
+                if open.columns.get(state).is_none_or(Vec::is_empty) {
+                    return Err(Error::Invalid(format!("Pick an agent for {name} before it starts cards by itself.")));
+                }
+                if next.is_none() {
+                    return Err(Error::Invalid(format!("{name} can't start cards by itself: it has no next column for a finished card.")));
+                }
+                c.execute("UPDATE workflow_states SET auto = 1 WHERE id = ?1", [state])?;
+            }
             w.insert("projects", project_id, serde_json::json!({ "key": key, "shared": "copy" }))?;
             Ok(())
         })
@@ -766,7 +1166,17 @@ fn write_rows(c: &Connection, schema: &SharingSchema, ws: &str, project_id: &str
         let Some(list) = rows.get(table) else { continue };
         for row in list {
             let Value::Object(m) = row else { continue };
-            let Some(row_id) = row_id_of(t, m) else { continue };
+            // HT-169: a card's label by this computer's id (its labels are written before it); one whose label isn't
+            // here is left out, so it can't stop the rest
+            let mut m = std::borrow::Cow::Borrowed(m);
+            if table == "task_labels" {
+                to_local(c, ws, table, m.to_mut())?;
+                let label = m.get("label_id").and_then(Value::as_str).unwrap_or_default();
+                if !c.query_row("SELECT count(*) > 0 FROM labels WHERE id = ?1", [label], |r| r.get::<_, bool>(0))? {
+                    continue;
+                }
+            }
+            let Some(row_id) = row_id_of(t, &m) else { continue };
             seen.entry(table.to_string()).or_default().insert(row_id.clone());
             let (mut skip, deleting) = if fresh { (BTreeSet::new(), false) } else { waiting_fields(c, ws, table, &row_id)? };
             if deleting {
@@ -776,7 +1186,12 @@ fn write_rows(c: &Connection, schema: &SharingSchema, ws: &str, project_id: &str
             if table == "workflow_states" {
                 skip.insert("next_state_id".into());
             }
-            put_row(c, table, t, m, Some(seq), &skip)?;
+            // HT-169: a shared label with the name of a label of this computer's is that label here
+            if table == "labels" {
+                put_label(c, ws, t, &m, Some(seq), &skip)?;
+                continue;
+            }
+            put_row(c, table, t, &m, Some(seq), &skip)?;
         }
         if table == "workflow_states" {
             for row in list {
@@ -895,9 +1310,15 @@ pub fn roll_back(db: &Db, change_id: &str, error: &str, row: Option<&Value>) -> 
                     for (k, v) in t.key_columns().iter().zip(key_values(t, &row_id)) {
                         m.entry(k.to_string()).or_insert(Value::String(v));
                     }
+                    // HT-169: the server's row by this computer's label ids
+                    to_local(c, &ws, &tbl, &mut m)?;
                     let (waiting, _) = waiting_fields(c, &ws, &tbl, &row_id)?;
                     ensure_actors_of(c, &tbl, &m, None)?;
-                    put_row(c, &tbl, t, &m, None, &waiting)?;
+                    if tbl == "labels" {
+                        put_label(c, &ws, t, &m, None, &waiting)?;
+                    } else {
+                        put_row(c, &tbl, t, &m, None, &waiting)?;
+                    }
                     Ok(RollBack::Done)
                 }
                 _ if error == "deleted" => {
@@ -923,8 +1344,12 @@ pub fn roll_back(db: &Db, change_id: &str, error: &str, row: Option<&Value>) -> 
 /// when the server doesn't have it (on a copy).
 pub fn roll_back_from_rows(db: &Db, change_id: &str, rows: &BTreeMap<String, Vec<Value>>) -> Result<()> {
     let schema = schema()?;
-    let (tbl, row_id, project) = match db.read(|c| outbox_change(c, change_id))? {
-        Some((_, project, tbl, row_id, _, _)) => (tbl, row_id, project),
+    let (tbl, row_id, project, rows) = match db.read(|c| {
+        let Some((ws, project, tbl, row_id, _, _)) = outbox_change(c, change_id)? else { return Ok(None) };
+        // HT-169: the server's rows by this computer's label ids
+        Ok(Some((tbl, row_id, project, rows_here(c, &ws, rows)?)))
+    })? {
+        Some(found) => found,
         None => return Ok(()),
     };
     let Some(t) = schema.table(&tbl) else { return Ok(()) };
@@ -1145,6 +1570,9 @@ pub(crate) fn wipe_in(w: &Writer, ws: &str) -> Result<Vec<String>> {
             st.query_map([ws], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?
         };
         let mut keys = Vec::new();
+        // HT-169: this computer's own labels that a shared label of the workspace was merged with stay
+        let mut maps = label_maps(c)?;
+        let own_labels: BTreeSet<String> = maps.remove(ws).map(|m| m.here.into_values().collect()).unwrap_or_default();
         for (pid, key, team) in copies {
             // every row first, then deleted newest tables first
             let mut found: Vec<(&str, &SharedTable, Vec<String>)> = Vec::new();
@@ -1154,6 +1582,9 @@ pub(crate) fn wipe_in(w: &Writer, ws: &str) -> Result<Vec<String>> {
             for (table, t, ids) in found.into_iter().rev() {
                 let back = matches!(t.project_path(), Some(ProjectPath::Back { .. }));
                 for id in ids {
+                    if back && table == "labels" && own_labels.contains(&id) {
+                        continue;
+                    }
                     if back {
                         // a label or a client of this computer's own projects too: only when nothing points at it
                         c.execute_batch("SAVEPOINT cloud_back")?;
@@ -1216,6 +1647,10 @@ pub(crate) fn wipe_in(w: &Writer, ws: &str) -> Result<Vec<String>> {
             }
         }
         c.execute("DELETE FROM cloud_audit_heads WHERE workspace_id = ?1", [ws])?;
+        // HT-169: its labels' ids here and there
+        if label_maps(c)?.contains_key(ws) {
+            crate::settings::set_conn(c, LABELS_KEY, &maps)?;
+        }
         if !keys.is_empty() {
             w.delete("cloud_projects", ws)?;
         }
@@ -1280,7 +1715,8 @@ pub fn check(db: &Db, ws: &str, project_id: &str, server: &BTreeMap<String, Vec<
             out
         };
         let mut mine = index(&here);
-        let theirs = index(server);
+        // HT-169: the server's by this computer's label ids, a label merged with one here as this computer has it
+        let theirs = index(&rows_here(c, ws, server)?);
         // a row only marked deleted here (something of this computer still points at it) that the server deleted
         mine.retain(|k, row| theirs.contains_key(k) || !row.iter().any(|(c, v)| c == "deleted_at" && !v.is_null()));
         drift.here = mine.len();

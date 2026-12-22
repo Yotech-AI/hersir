@@ -1,4 +1,4 @@
-// GA-400 QA: the phone's side of notifications, and installing, with the fixture's phone (paired with PC):
+// GA-400 QA: the phone's side of notifications, and installing, with the fixture's phone (a web device of PC's account):
 // - the service worker at /sw.js keeps the build's page and files, and the PWA opens without network and says No
 //   connection (S8);
 // - Chromium: a push sealed for this device (with its key from the fixture, as PC seals one: X25519 with PC's box key,
@@ -12,7 +12,7 @@
 // - Chromium: the manifest parses and Chrome finds the PWA installable;
 // - HT-154: Safari on an iPhone outside the Home Screen (an iPhone's user agent, navigator.standalone false, faked in both
 //   browsers): A1's last line opens I1 before anything is stored, Got it closes it; no line on Android, in a computer's
-//   browser or in the Home Screen app; nothing between pairing and the chat; Allow notifications there opens I1;
+//   browser or in the Home Screen app; nothing between signing in and the chat; Allow notifications there opens I1;
 // - HT-154: N1 (#/settings/notifications) reads PC's switches for this phone (on, on, on, off) and a switch changes PC's
 //   at once (web_host's GET /devices pushKinds); Settings' row opens it once notifications are on; Turn off notifications
 //   still turns pushes off on PC. A1, I1, S6, S7 and N1 are photographed at 375 and 430 px, dark and light, into the
@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { randomBytes, webcrypto } from "node:crypto";
 import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import { CONTROL, FIXTURE_FILE, SIGN_IN_PWA, VAPID_PUBLIC_KEY } from "../../playwright.config";
+import { noQuestions } from "./computer";
 
 type Fixture = { deviceId: string; boxSecret: string; hosts: { hostId: string; name: string; boxPub: string }[] };
 type Shown = { title: string; body: string; tag: string; data: { url?: string; host?: string | null } | null };
@@ -44,7 +45,8 @@ async function control<T>(request: APIRequestContext, path: string): Promise<T> 
 
 /** Every CSP violation and uncaught error of the page, checked after each test (as the other specs). */
 const problems = new WeakMap<Page, string[]>();
-test.beforeEach(async ({ page, context, browserName, baseURL }) => {
+test.beforeEach(async ({ page, context, browserName, baseURL, request }) => {
+  await noQuestions(request);
   // headless Chromium starts with notifications denied, and a page reads the permission once: grant it before any page
   // loads (a phone where you said yes when asked; requestPermission still answers, and is counted, in the tests below)
   if (browserName === "chromium") await context.grantPermissions(["notifications"], { origin: new URL(baseURL!).origin });
@@ -209,7 +211,9 @@ test.describe("pushes", () => {
     const word = randomBytes(6).toString("hex");
     const asked = await askedItem(request, word);
     await page.goto("/#/chat");
-    await expect(page.getByText("Ask the Chief on PC. @ names a project")).toBeVisible({ timeout: 45_000 });
+    // what waits is in the sheet above the text box, and your own answer goes in the box
+    await expect(page.getByRole("region", { name: `Question ${word}` }).getByText(`Shall I go on with ${word}?`)).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByRole("textbox", { name: "Type your own answer" })).toBeVisible();
     await workerReady(page);
     const w = context.serviceWorkers().find((x) => x.url().startsWith(origin(page)));
     expect(w, "the worker").toBeTruthy();
@@ -348,7 +352,10 @@ async function iphone(page: Page, standalone: boolean) {
 const IPHONE_SAFARI = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
 const ANDROID_CHROME = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 const A1_TITLE = "Hersir on your phone";
-const A1_LAST = "On iPhone, add Hersir to your Home Screen first.";
+/** HT-172: A1's first step in Safari on an iPhone outside the Home Screen (HT-154 had "On iPhone, add Hersir to your Home
+ *  Screen first." as its last line), and the line over the two ways in, the second choice there. */
+const A1_FIRST = "Add Hersir to your Home Screen first. Signing in here doesn't carry over to it.";
+const A1_ANYWAY = "Sign in here anyway";
 const I1 = {
   title: "Add Hersir to your Home Screen",
   why: "On iPhone, notifications only come to Hersir on the Home Screen.",
@@ -381,19 +388,29 @@ const storedNothing = (page: Page) => page.evaluate(async () => {
   return { device, local: localStorage.length };
 });
 
-test.describe("I1 Add to Home Screen, from A1's last line", () => {
+test.describe("I1 Add to Home Screen, from A1's first step", () => {
   test.use({ viewport: SIZES[0], isMobile: true, hasTouch: true, deviceScaleFactor: 2, userAgent: IPHONE_SAFARI });
   test.skip(({ browserName }) => browserName === "firefox");
 
-  test("Safari's tab on an iPhone: A1 ends with the line, Show me how opens I1 before anything is stored, Got it closes it", async ({ page }) => {
+  test("Safari's tab on an iPhone: A1's first step is the Home Screen, signing in here the second choice; Show me how opens I1 before anything is stored, Got it closes it", async ({ page }) => {
     await iphone(page, false);
     await page.goto(SIGN_IN_PWA);
     await expect(page.getByRole("heading", { name: A1_TITLE, exact: true })).toBeVisible({ timeout: 45_000 });
     const before = await storedNothing(page);
     expect(before.device).toBe(false);
-    await expect(page.getByText(A1_LAST)).toBeVisible();
+    await expect(page.getByText(A1_FIRST, { exact: true })).toBeVisible();
+    // HT-172: the order on screen: title, text, the first step and Show me how, then Sign in here anyway over the two ways
+    const main = page.locator("main");
+    const order = await main.evaluate((m) => (m as HTMLElement).innerText.split("\n").map((l) => l.trim()).filter(Boolean));
+    expect(order.slice(order.indexOf(A1_TITLE))).toEqual([A1_TITLE, "Chat with the Chief on your computer and answer what waits for you, from anywhere.",
+      A1_FIRST, "Show me how", A1_ANYWAY, "Continue with Google", "Continue with email", "Use the account your computer signs in with."]);
     const how = page.getByRole("button", { name: "Show me how", exact: true });
     await expect(how).toBeVisible();
+    await expect(how).toHaveClass(/\bprimary\b/);
+    // Show me how is above Sign in here anyway, which is above the two ways in
+    const y = async (l: ReturnType<Page["getByText"]>) => (await l.boundingBox())!.y;
+    expect(await y(how)).toBeLessThan(await y(page.getByText(A1_ANYWAY, { exact: true })));
+    expect(await y(page.getByText(A1_ANYWAY, { exact: true }))).toBeLessThan(await y(page.getByRole("button", { name: "Continue with Google", exact: true })));
     await how.tap();
     const sheet = page.getByRole("dialog", { name: I1.title });
     await expect(sheet).toBeVisible();
@@ -416,7 +433,7 @@ test.describe("I1 Add to Home Screen, from A1's last line", () => {
     await expect(sheet).toHaveCount(0);
   });
 
-  test("no line on Android, in a computer's browser, or in the Home Screen app", async ({ browser }) => {
+  test("no first step and no Sign in here anyway on Android, in a computer's browser, or in the Home Screen app", async ({ browser }) => {
     const cases = [
       { name: "the Home Screen app", ua: IPHONE_SAFARI, mobile: true, standalone: true as boolean | null },
       { name: "Android", ua: ANDROID_CHROME, mobile: true, standalone: null },
@@ -431,13 +448,14 @@ test.describe("I1 Add to Home Screen, from A1's last line", () => {
       await p.goto(SIGN_IN_PWA);
       await expect(p.getByRole("heading", { name: A1_TITLE, exact: true }), c.name).toBeVisible({ timeout: 45_000 });
       await expect(p.locator(".web-ways button"), c.name).toHaveText(["Continue with Google", "Continue with email"]);
-      await expect(p.getByText(A1_LAST), c.name).toHaveCount(0);
+      await expect(p.getByText(A1_FIRST), c.name).toHaveCount(0);
+      await expect(p.getByText(A1_ANYWAY), c.name).toHaveCount(0);
       await expect(p.getByRole("button", { name: "Show me how" }), c.name).toHaveCount(0);
       await ctx.close();
     }
   });
 
-  test("the paired phone in Safari's tab opens the chat with nothing between; Allow notifications there opens I1", async ({ page }) => {
+  test("the signed-in phone in Safari's tab opens the chat with nothing between; Allow notifications there opens I1", async ({ page }) => {
     await iphone(page, false);
     await page.goto("/");
     await expect(page.locator(".web-app.phone .phone-top")).toBeVisible({ timeout: 45_000 });

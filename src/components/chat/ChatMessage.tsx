@@ -1,8 +1,9 @@
 // One speaker's run of messages: your text on the right (with its links to Gizai items as chips, and the files you added),
 // the Chief's text and tool calls on the left, with one row of buttons under the whole answer (GA-298, AnswerRow.tsx): Open
 // GA-12, Open board, Open in Editor and Open in terminal (GA-279's), each opening in the chat's side island.
-// HT-39 (Figma frame 01): your message is a bubble with no line, label or time; the Chief's answer has no avatar, name or
-// indent and runs the column's width, with one quiet row under it: Copy (the answer's text) and the time.
+// HT-39 (Figma frame 01): your message is a bubble with no line or label; the Chief's answer has no avatar, name or
+// indent and runs the column's width. As in T3 Code, under each of your messages and under a written answer one quiet row,
+// Copy and the time, shown while the pointer is on it (AnswerFoot).
 // HT-48: a Coordinator's answer (HT-45) has a small head: its project's colour dot and "HT Coordinator"; a click opens its
 // conversation beside the chat. The Chief's own answers have none.
 // HT-70: a question or an approval has the same links under it as its block under Waiting for you (WaitingLinks.tsx).
@@ -14,20 +15,22 @@
 // HT-151: on a phone the cards an answer links are blocks under it (phone/PhoneBlocks.tsx, design/pwa-2 C4), each opening
 // the card's page, with its pull request's block after it, in the place of the pull request rows and the row of buttons
 // (which open beside the chat, which a phone hasn't got). Copy and the time stay.
-import { memo, useMemo, useState } from "react";
+// HT-177: a message of yours written on another computer or the phone has that device's small label over it ("linux pc").
+// HT-179: on app.hersir.dev too, where "another" is any device but this browser.
+import { createContext, memo, useContext, useMemo, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Check, ChevronRight, CircleAlert, Clock, Copy, Info } from "lucide-react";
+import { Bot, Check, ChevronRight, CircleAlert, CircleStop, Clock, Copy, Eye, GitMerge, Globe, Info, MessageCircle, Pencil, Reply, Search, SquarePen, Terminal, Wrench } from "lucide-react";
 import { openFile } from "../../api";
 import { ItemChip, LinkedText, MarkdownView } from "../MarkdownView";
 import { fileExt, fileName } from "../../lib/files";
 import { formatBytes } from "../../lib/format";
-import { FROM_CLAUDE_DESKTOP, fromClaudeDesktop, timeOfDay, toolCard, type Group } from "../../lib/chat";
+import { editedOf, FROM_CLAUDE_DESKTOP, fromClaudeDesktop, timeOfDay, toolCard, toolKind, type Group, type ToolKind } from "../../lib/chat";
 import { askedCall, asksWho, CHIEF_ASKS, messageAsker } from "../../lib/asks";
 import type { ChatAsk, ChatMessage, ChatNoteMeta, FileRow } from "../../types";
 import { foldCardsMade, mergedParts, type AnswerPart } from "../../lib/chatBlocks";
 import { progressOf } from "../../lib/chatProgress";
 import { linkedCards } from "../../lib/chatOpen";
-import { AnswerRow } from "./AnswerRow";
+import { AnswerRow, FileLinksIn } from "./AnswerRow";
 import { CardsMade, PullRows } from "./ChatBlocks";
 import { AskBlock } from "./AskBlock";
 import { ProgressBlock } from "./ProgressBlock";
@@ -39,6 +42,10 @@ import { ProjectMark } from "../ProjectMark";
 import { useProjectByKey } from "./useChatProject";
 import { usePhoneLayout } from "../phone/usePhone";
 import { PhoneAnswerCards } from "../phone/PhoneBlocks";
+import { useWorkspace } from "../../lib/hosts";
+import { messageDevice, sentFromTip } from "../../lib/remote";
+import { webDevice } from "../../lib/webApp";
+import { ComputerLabel } from "../ComputerLabel";
 
 /** The files added to a message you sent (or queued): each opens with the system's app. */
 export function MessageFiles({ files }: { files?: FileRow[] | null }) {
@@ -62,12 +69,21 @@ export function MessageFiles({ files }: { files?: FileRow[] | null }) {
 }
 
 /** Your message: its text with item chips, and its files. GA-351: one that came from Claude Desktop (its ask_chief, `meta`) has a
- *  small line over it that says so, sent or queued. */
+ *  small line over it that says so, sent or queued. HT-177: one written on another computer or the phone has that device's
+ *  label over it (ComputerLabel, lib/remote's messageDevice); this computer's own have none. HT-179: on app.hersir.dev, whose
+ *  hosts are only other computers, this browser's own have none (webDevice). */
 export function UserBubble({ text, files, meta }: { text: string; files?: FileRow[] | null; meta?: ChatNoteMeta | null }) {
+  // Jeffrey's Edit: an edited message's first line, for the Chief, shows as a small "Edited"
+  const edited = editedOf(text);
+  const own = edited?.text ?? text;
+  const ws = useWorkspace();
+  const device = messageDevice(meta, ws.own ?? webDevice(), ws.shown);
   return (
     <>
+      {device && <div className="msg-device"><ComputerLabel name={device.name} title={sentFromTip(device.name)} /></div>}
       {fromClaudeDesktop(meta) && <div className="msg-from">{FROM_CLAUDE_DESKTOP}</div>}
-      {text.trim() && <div className="bubble"><LinkedText text={text} /></div>}
+      {edited && <div className="msg-from" title={`In place of: ${edited.was}`}>Edited</div>}
+      {own.trim() && <div className="bubble"><LinkedText text={own} /></div>}
       <MessageFiles files={files} />
     </>
   );
@@ -108,17 +124,23 @@ function pretty(v: unknown): string {
   return JSON.stringify(v, null, 2);
 }
 
+/** The icon of a call's row by its kind (T3 Code's work log). */
+const KIND_ICON: Record<ToolKind, typeof Eye> = {
+  read: Eye, search: Search, edit: SquarePen, agent: Bot, ask: MessageCircle, web: Globe, git: GitMerge, terminal: Terminal, other: Wrench,
+};
+
 /** Memoised on its message (GA-176): the group that holds the answer being written redraws with each streamed piece, and its
  *  tool cards needn't read their input and result again. */
 export const ToolCard = memo(function ToolCard({ m }: { m: ChatMessage }) {
   const [open, setOpen] = useState(false);
   const c = toolCard(m);
   const t = (m.tool ?? {}) as Record<string, unknown>;
+  const Kind = KIND_ICON[toolKind(m.toolName ?? "")];
   return (
     <div className={`tool-card ${c.state}`}>
       <div className="tc-row">
         <span className="tc-state" aria-hidden>{c.state === "running" ? <span className="pulse" /> : c.state === "error" ? <CircleAlert className="icon sm" />
-          : c.state === "waiting" ? <Clock className="icon sm" /> : <Check className="icon sm" />}</span>
+          : c.state === "waiting" ? <Clock className="icon sm" /> : <Kind className="icon sm" />}</span>
         <span className="tc-verb">{c.verb}</span>
         {c.label && (c.href ? <a className="tc-label" href={c.href}>{c.label}</a> : <span className="tc-label">{c.label}</span>)}
         <button className="tc-more" aria-expanded={open} aria-label={open ? "Hide details" : "Show details"} title="Details" onClick={() => setOpen((o) => !o)}>
@@ -159,20 +181,31 @@ export const MessageGroup = memo(function MessageGroup({ g, live, noteActions, a
       // them keeps "The Team Lead couldn't" and "Gizai's"
       || /^The (Chief|Team Lead) couldn't/.test(m.bodyMd ?? "") || /^(Hersir|Gizai)'s tools didn't/.test(m.bodyMd ?? "");
     const actions = noteActions?.(m);
-    const text = m.meta?.kind === "merged" ? <MergedText m={m} /> : m.bodyMd;
-    const note = <div className={`chat-note${bad ? " bad" : ""}${actions ? " has-actions" : ""}`} role={bad ? "alert" : undefined}>{bad ? <CircleAlert className="icon sm" /> : <Info className="icon sm" />}<span>{text}</span></div>;
+    const stopped = isStop(m);
+    const text = m.meta?.kind === "merged" ? <MergedText m={m} /> : m.bodyMd === STOPPED ? <>Stopped <span className="note-by">by you</span></> : m.bodyMd;
+    const icon = bad ? <CircleAlert className="icon sm" /> : stopped ? <CircleStop className="icon sm" /> : <Info className="icon sm" />;
+    const note = <div className={`chat-note${bad ? " bad" : ""}${stopped ? " stopped" : ""}${actions ? " has-actions" : ""}`} role={bad ? "alert" : undefined}>{icon}<span>{text}</span></div>;
     return actions ? <>{note}<div className="chat-note-actions">{actions}</div></> : note;
   }
   if (g.side === "user") {
     return (
       <div className="chat-group user">
-        {g.items.map((m) => <div key={m.id} className="chat-msg user"><UserBubble text={m.bodyMd ?? ""} files={m.files} meta={m.meta} /></div>)}
+        {g.items.map((m) => <div key={m.id} className="chat-msg user"><UserBubble text={m.bodyMd ?? ""} files={m.files} meta={m.meta} /><AnswerFoot items={[m]} /></div>)}
       </div>
     );
   }
   if (g.summary) return <SummaryGroup g={g} live={live} />;
   return <AgentGroup g={g} live={live} after={after} youId={youId} />;
 });
+
+/** The notes the backend leaves when an answer stopped (src-tauri/src/chat.rs): by your Stop, or because Hersir quit. Like
+ *  T3 Code's "Run interrupted", they show with a stop sign, and Stop's own says "Stopped by you". */
+const STOPPED = "Stopped.";
+const isStop = (m?: ChatMessage) => m?.role === "system" && (m.bodyMd === STOPPED || m.bodyMd === "Stopped because Hersir quit.");
+/** T3 Code's Resume thread: while a stop note is the chat's last word, Send in an empty box says Resume and sends RESUME
+ *  as your message. */
+export const endsStopped = (messages: ChatMessage[]) => isStop(messages[messages.length - 1]);
+export const RESUME = "Continue where you stopped.";
 
 /** HT-84: the merged line's text: its identifier as a card chip (a click opens the card beside the chat, Ctrl+click or
  *  Cmd+click its page) and its #459 as a link that opens the pull request in the browser. */
@@ -211,8 +244,30 @@ function SummaryGroup({ g, live }: { g: Group; live?: React.ReactNode }) {
 /** The Chief's answer: its text and tool calls, with create_task calls that follow each other folded into one block (HT-29),
  *  the pull requests of the cards it links under it, then its row of buttons. HT-30: a show_progress call shows as the progress block.
  *  HT-39: no head; once it is written, Copy and the time under it (AnswerFoot). */
+/** A step of an answer: a tool call that ran or is running. A refused one, one kept for your OK, a progress block and a
+ *  Coordinator's question stay rows of their own. */
+const isStep = (m: ChatMessage, coordinator?: string) =>
+  m.role === "tool" && !progressOf(m) && !(coordinator && askedCall(m)) && ["ok", "running"].includes(toolCard(m).state);
+
+/** T3 Code's work log: an answer's steps fold into one line, "3 steps", where the first was. Open while the answer is
+ *  written and closed once it is, unless you clicked it. */
+function StepsFold({ steps, live }: { steps: ChatMessage[]; live: boolean }) {
+  const [shown, setShown] = useState<boolean | null>(null);
+  const open = shown ?? live;
+  return (
+    <div className="steps-fold">
+      <button type="button" className="steps-head" aria-expanded={open} onClick={() => setShown(!open)}>
+        {`${steps.length} ${steps.length === 1 ? "step" : "steps"}`}<ChevronRight className="icon sm" />
+      </button>
+      {open && steps.map((m) => <ToolCard key={m.id} m={m} />)}
+    </div>
+  );
+}
+
 function AgentGroup({ g, live, after, youId }: { g: Group; live?: React.ReactNode; after?: React.ReactNode; youId?: string }) {
   const parts = useMemo(() => foldCardsMade(g.items), [g.items]);
+  // the calls drawn as rows: a card made is in its block
+  const steps = useMemo(() => parts.flatMap((p) => (p.kind === "message" && isStep(p.m, g.coordinator) ? [p.m] : [])), [parts, g.coordinator]);
   const linked = useMemo(() => linkedCards(g.items.filter((m) => m.role !== "tool").map((m) => m.bodyMd ?? "").join("\n")), [g.items]);
   // HT-149: on the phone the steps that follow each other fold into one line you can open; the blocks stay as they are
   const phone = usePhoneLayout();
@@ -220,18 +275,23 @@ function AgentGroup({ g, live, after, youId }: { g: Group; live?: React.ReactNod
   return (
     <div className={`chat-group agent${g.coordinator ? " coordinator" : ""}`}>
       <div className="chat-body">
-        {g.coordinator && <CoordinatorHead projectKey={g.coordinator} />}
-        {shown.map((p) => p.kind === "made" ? <CardsMade key={p.key} cards={p.cards} />
-          : p.kind === "steps" ? <StepsLine key={p.key} steps={p.steps} />
-          : p.m.role === "tool" ? <ToolOrBlock key={p.m.id} m={p.m} coordinator={g.coordinator} />
-          : <AgentText key={p.m.id} md={p.m.bodyMd ?? ""} item={p.m.item} id={p.m.id} who={p.m.item ? messageAsker(p.m) : undefined} />)}
-        {live}
-        {phone ? linked.length > 0 && <PhoneAnswerCards cards={linked} /> : <>
-          {linked.length > 0 && <PullRows cards={linked} />}
-          <AnswerRow items={g.items} you={youId} />
-        </>}
-        {!live && g.items.length > 0 && <AnswerFoot items={g.items} />}
-        {after}
+        <FileLinksIn items={g.items}>
+          {g.coordinator && <CoordinatorHead projectKey={g.coordinator} />}
+          {/* the steps fold: on a phone each run of them (StepsLine, HT-149), else all of an answer's in one (StepsFold) */}
+          {shown.map((p) => p.kind === "made" ? <CardsMade key={p.key} cards={p.cards} />
+            : p.kind === "steps" ? <StepsLine key={p.key} steps={p.steps} />
+            : !phone && p.m.id === steps[0]?.id ? <StepsFold key="steps" steps={steps} live={!!live} />
+            : !phone && steps.some((s) => s.id === p.m.id) ? null
+            : p.m.role === "tool" ? <ToolOrBlock key={p.m.id} m={p.m} coordinator={g.coordinator} />
+            : <AgentText key={p.m.id} md={p.m.bodyMd ?? ""} item={p.m.item} id={p.m.id} who={p.m.item ? messageAsker(p.m) : undefined} />)}
+          {live}
+          {phone ? linked.length > 0 && <PhoneAnswerCards cards={linked} /> : <>
+            {linked.length > 0 && <PullRows cards={linked} />}
+            <AnswerRow items={g.items} you={youId} />
+          </>}
+          {!live && g.items.length > 0 && <AnswerFoot items={g.items} />}
+          {after}
+        </FileLinksIn>
       </div>
     </div>
   );
@@ -292,11 +352,19 @@ function CoordinatorHead({ projectKey }: { projectKey: string }) {
   );
 }
 
-/** HT-39: under a written answer, one quiet row: Copy, which puts the answer's text (its messages, not its tool calls) on
- *  the clipboard and shows a tick for two seconds, then the time of its last message. */
+/** Jeffrey's Reply and Edit (T3 Code's): what the chat you write in does with an answer's text (Reply quotes it in the box)
+ *  and with your message (Edit puts it in the box, to send again). None elsewhere: no Reply or Edit under its messages. */
+export const MessageActions = createContext<{ reply: (text: string) => void; edit: (m: ChatMessage) => void } | null>(null);
+
+/** HT-39: under a written answer, or one of your messages, one quiet row: Copy, which puts the text (its messages, not its
+ *  tool calls) on the clipboard and shows a tick for two seconds, Reply under an answer or Edit under yours, then the
+ *  time of its last message. */
 const AnswerFoot = memo(function AnswerFoot({ items }: { items: ChatMessage[] }) {
   const [copied, setCopied] = useState(false);
-  const text = useMemo(() => items.filter((m) => m.role !== "tool").map((m) => (m.bodyMd ?? "").trim()).filter(Boolean).join("\n\n"), [items]);
+  const act = useContext(MessageActions);
+  const mine = items.length === 1 && items[0]!.role === "user";
+  const text = useMemo(() => items.filter((m) => m.role !== "tool").map((m) => { const b = m.bodyMd ?? ""; return (editedOf(b)?.text ?? b).trim(); })
+    .filter(Boolean).join("\n\n"), [items]);
   const copy = () => navigator.clipboard.writeText(text).then(() => {
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -307,6 +375,14 @@ const AnswerFoot = memo(function AnswerFoot({ items }: { items: ChatMessage[] })
         <button type="button" className="answer-copy" aria-label={copied ? "Copied" : "Copy"} title={copied ? "Copied" : "Copy"} onClick={copy}>
           {copied ? <Check className="icon" /> : <Copy className="icon" />}
         </button>
+      )}
+      {act && text && !mine && (
+        <button type="button" className="answer-copy" aria-label="Reply" title="Reply: quote it in the text box" onClick={() => act.reply(text)}>
+          <Reply className="icon" /></button>
+      )}
+      {act && mine && (
+        <button type="button" className="answer-copy" aria-label="Edit" title="Edit: change it and send it again" onClick={() => act.edit(items[0]!)}>
+          <Pencil className="icon" /></button>
       )}
       <span className="answer-time">{timeOfDay(items[items.length - 1]!.createdAt)}</span>
     </div>

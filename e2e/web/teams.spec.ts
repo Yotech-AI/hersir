@@ -1,7 +1,7 @@
 // HT-137 QA: app.hersir.dev's account page and a workspace's pages (Teams, HT-b), end to end in Chromium and WebKit against
 // the fake Hersir Cloud (web_host's control port sets each case up: `POST /teams/workspace`, `/teams/member`,
 // `/teams/invite`, `/teams/tamper`, `/teams/plan`; `GET /teams/invites`, `/teams/audit`). The web app is the fixture's
-// (its device is on the fake's first account, paired with PC), built with VITE_HERSIR_TEAMS=1 (playwright.config.ts); the
+// (its device is on the fake's first account, PC's), built with VITE_HERSIR_TEAMS=1 (playwright.config.ts); the
 // web build without it is src/web/WebApp.test.tsx's. Every test makes workspaces of its own, with names no other test
 // uses, as the fake stays up for the whole run.
 //

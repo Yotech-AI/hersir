@@ -6,6 +6,11 @@
 //
 // On a phone, HT-153's screens (components/phone/PhoneBoard, PhoneCardPage) with the workspace's addresses.
 //
+// HT-171: whose each card is, from Hersir Cloud's claims (cloud.ts, `GET …/claims`), as on the desktop: a held card that
+// no agent works on now says "Taken by Ana on PC" on the board (one an agent works on keeps "Frontend for Ben", teal); the
+// card has Taken by in its properties and, in its Agent run, "Frontend Agent for Ben Smit is working · 12 min" and "Taken by
+// Ben Smit on MacBook · Claude Code, Opus 5.5" while the holder's run goes.
+//
 // HT-142 (HT-f): writable for members and up (HC-d): cards drag between columns, Add a card makes one at the bottom of a
 // column (Hersir Cloud numbers it), and the card page edits its title, texts, priority and assignee (the workspace's members,
 // and Assign to me) and takes comments; each goes up as a change (cloud.ts) and shows on every computer from the feed. A
@@ -14,8 +19,8 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { Eye, Lock, Plus } from "lucide-react";
 import { getTeam, itemId, listTasks, moveTask } from "../../api";
-import { viewerLine } from "../../lib/teams";
-import { Board } from "../../components/Board";
+import { takenTag, viewerLine } from "../../lib/teams";
+import { Board, type TeamTag } from "../../components/Board";
 import { PhoneBoard, type InWorkspace } from "../../components/phone/PhoneBoard";
 import { PhoneCardPage } from "../../components/phone/PhoneCardPage";
 import { useCardRuns } from "../../lib/useCardRuns";
@@ -25,8 +30,8 @@ import { TaskPage } from "../../pages/TaskPage";
 import { Icon } from "../Icon";
 import type { Workspace } from "./api";
 import {
-  READ_ONLY, addCard, cloudScope, cloudVersion, cloudWrites, setCloudRole, setCloudScope, sharedProjects, subscribeCloud, watchShared, workspaceMembers,
-  type SharedProject,
+  READ_ONLY, addCard, cloudClaim, cloudClaims, cloudRunSummaries, cloudScope, cloudVersion, cloudWrites, setCloudRole, setCloudScope, sharedProjects,
+  subscribeCloud, watchShared, workspaceMembers, type SharedProject,
 } from "./cloud";
 import { boardHref, cardHref, wsHref } from "./route";
 import { SHARED_NONE } from "./words";
@@ -92,6 +97,13 @@ function BoardOf({ w, p }: { w: Workspace; p: SharedProject }) {
   const working = useMemo(() => new Map(live.map((r) => [r.taskId, members.find((m) => m.actorId === r.agentId)?.name ?? "An agent"])), [live, members]);
   const { runs, now } = useCardRuns(live);
   const list = tasks.data ?? [];
+  // HT-171: "Taken by Ana on PC" on a held card no agent works on now
+  const v = useSyncExternalStore(subscribeCloud, cloudVersion, cloudVersion);
+  const tags = useMemo(() => {
+    const out = new Map<string, TeamTag>();
+    for (const [id, c] of cloudClaims(w.id)) if (!working.has(id)) out.set(id, { kind: "taken", text: takenTag(c) });
+    return out;
+  }, [w.id, v, working]); // eslint-disable-line react-hooks/exhaustive-deps
   const open = (id: string) => {
     const t = list.find((x) => x.id === id);
     if (t) location.hash = cardHref(w.id, t.identifier);
@@ -107,7 +119,7 @@ function BoardOf({ w, p }: { w: Workspace; p: SharedProject }) {
       {writes && team.data && <AddCard w={w} p={p} states={team.data.states} />}
       <div className="board-wrap tm-board" data-project={p.id}>
         {team.data && tasks.data && <Board readOnly={!writes} tasks={list} states={team.data.states} onMove={writes ? move : noop} onOpen={open} working={working}
-          members={members} runs={runs} now={now} />}
+          members={members} runs={runs} now={now} teamTags={tags} />}
       </div>
       {!writes && <ReadOnlyLine viewer={w.role === "viewer" ? w.name : undefined} />}
     </>
@@ -165,8 +177,9 @@ function SharedCard({ w, id, projects }: { w: Workspace; id: string; projects: S
   if (card.error && !card.data) return <Note alert>{card.error}</Note>;
   if (!card.data) return null;
   const writes = cloudWrites(w.id);
+  // HT-171: whose it is, and the holder's run (read again as the workspace's rows and claims change: useShared draws this)
   return <TaskPage key={card.data} id={card.data} shared={{ crumbs, projectHref: boardHref(w.id, p?.id), writable: writes, workspace: w.name,
-    members: workspaceMembers(w.id), you: writes ? w.memberId : null }} />;
+    members: workspaceMembers(w.id), you: writes ? w.memberId : null, claim: cloudClaim(w.id, card.data), runs: cloudRunSummaries(w.id, card.data) }} />;
 }
 
 /** On a phone: HT-153's board with the workspace's addresses. */

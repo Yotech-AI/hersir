@@ -30,7 +30,7 @@ import { useDropZone } from "../../lib/useDropZone";
 import type { ChatCli, RunsOn } from "../../types";
 import type { EditorHandle } from "../MarkdownEditor";
 import { MarkdownView } from "../MarkdownView";
-import { MessageGroup } from "./ChatMessage";
+import { MessageGroup, RESUME, endsStopped } from "./ChatMessage";
 import { ChatQueue } from "./ChatQueue";
 import { Composer, coordinatorWords, useFileCheck, type ChatButtons, type ComposerText } from "./Composer";
 import { RunsOnPill } from "./RunsOnPill";
@@ -220,6 +220,7 @@ export function CoordinatorChatBody({ projectKey }: { projectKey: string }) {
           )}
           <Composer key={draftKey} box={box} draftKey={draftKey} words={coordinatorWords(name)} autoFocus={false} picks
             onCheck={checkAdd} onNote={setFileNote} onSend={send} onStop={stop}
+            onResume={endsStopped(messages) ? () => { void send(RESUME); } : undefined}
             working={working} disabled={gone} busy={busy} pending={pending} editor={editor}
             picker={c && runsOn ? (
               <RunsOnPill who="" name={name} value={runsOn} clis={clis ?? []} onPick={pickLine}

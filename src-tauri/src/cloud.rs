@@ -3,7 +3,9 @@
 //! - **Signing in** goes through the browser with `gizai_agents::oauth` as it is (`discover("<server>/api")`, then
 //!   `begin` with Hersir's own client id, so no registration runs, then `finish`), then `POST /devices` registers this
 //!   computer with its device id, name, platform, version and new public keys. Its token is renewed in its last 30 days.
-//!   A 401 `removed` or `signed_out` signs this computer out, with the server's message as the last error.
+//!   A 401 `removed` or `signed_out` signs this computer out, with the server's message as the last error. HT-160: a debug
+//!   build pointed at another Hersir Cloud with `HERSIR_CLOUD_SIGN_IN_AS` set signs in without a browser (`sign_in_as`,
+//!   `fetch_sign_in`), for the headless UI test's Teams steps; a release build always opens the browser.
 //! - **The keychain** (service `hersir`) holds `cloud/<account>/token`, `cloud/<account>/key` (the account key) and
 //!   `cloud/<account>/device` (this computer's keys). The recovery code is never stored: `make_key` (the account's first)
 //!   and `new_recovery` (a new one) keep it in memory until its last group is typed back (`confirm_recovery`), and only
@@ -153,6 +155,46 @@ impl Config {
             Config::production()
         }
     }
+}
+
+/// HT-160: who a sign-in without a browser signs in as, for the headless UI test's Teams steps (`scripts/teams-cage.sh`):
+/// in a debug build pointed at another Hersir Cloud (`HERSIR_CLOUD_URL`, as `Config::from_vars` reads it), the email in
+/// `HERSIR_CLOUD_SIGN_IN_AS`. Sign in then fetches the authorize address itself with that email as `login_hint`
+/// (`fetch_sign_in`), which the fake Hersir Cloud approves at once, instead of opening the browser. Without `debug`, or
+/// without either variable, None: Sign in opens the browser. Without `debug` no variable is read.
+pub fn sign_in_as_from_vars(debug: bool, var: impl Fn(&str) -> Option<String>) -> Option<String> {
+    if !debug {
+        return None;
+    }
+    let set = |name: &str| var(name).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    set("HERSIR_CLOUD_URL")?;
+    set("HERSIR_CLOUD_SIGN_IN_AS")
+}
+
+/// This build's: a debug build reads the variables (`sign_in_as_from_vars`); a release build has no sign-in without a
+/// browser and never reads them.
+pub fn sign_in_as() -> Option<String> {
+    #[cfg(debug_assertions)]
+    {
+        sign_in_as_from_vars(true, gizai_agents::env::var)
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        None
+    }
+}
+
+/// HT-160: what a browser does with the sign-in address, for `sign_in_as`: opens it with `login_hint=<email>` added and
+/// follows the answer back to Hersir's loopback address (`gizai_cloud_client::fake::browse_back`). It blocks until the
+/// loopback address answered, which it does once `sign_in` waits for it: call it on a thread of its own. Only a Hersir
+/// Cloud that approves at once (the fake) sends it straight back; one that shows a sign-in page is an error.
+pub fn fetch_sign_in(authorize_url: &str, email: &str) -> Result<(), String> {
+    let hint: String = email.bytes().map(|b| match b {
+        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
+        _ => format!("%{b:02X}"),
+    }).collect();
+    let sep = if authorize_url.contains('?') { '&' } else { '?' };
+    gizai_cloud_client::fake::browse_back(&format!("{authorize_url}{sep}login_hint={hint}")).map(|_| ())
 }
 
 // ---- what the window gets (research 5.4, word for word) ----
@@ -351,6 +393,17 @@ fn account(st: &AppState, cfg: &Config) -> Option<AccountSetting> {
     account_setting(st).filter(|a| a.server == cfg.server)
 }
 
+/// Whether this computer is signed in to Hersir Cloud (its account is kept), without asking the keychain.
+pub(crate) fn signed_in(st: &AppState) -> bool {
+    account(st, &st.cloud.config()).is_some()
+}
+
+/// HT-176: the account this computer is signed in to now (None: signed out), without the keychain: the doorbell looks at
+/// it every second, and leaves Reverb once it changed.
+pub(crate) fn signed_account(st: &AppState) -> Option<String> {
+    account(st, &st.cloud.config()).map(|a| a.id)
+}
+
 fn write_account(st: &AppState, a: Option<&AccountSetting>) -> Result<(), String> {
     settings::set(&st.db, ACCOUNT_KEY, &a).map_err(|e| e.to_string())
 }
@@ -530,6 +583,8 @@ fn forget(st: &AppState, account: &AccountSetting, all: bool) {
     let _ = settings::set(&st.db, LAST_BACKUP_KEY, &None::<LastBackupSetting>);
     *lock(&st.cloud.seen) = Seen::default();
     *lock(&st.cloud.pending) = None;
+    // HT-176: a computer that isn't signed in can't be reached, so it isn't kept awake for that
+    crate::remote::apply_awake(st);
 }
 
 // ---- a session: the account and its API, the token renewed when due ----
@@ -800,6 +855,9 @@ pub fn sign_in(st: &AppState, open: impl Fn(&str) -> Result<(), String>, timeout
         Ok(()) => {
             let s = refresh(st);
             (st.notify)(Note::CloudChanged(s.clone()));
+            // HT-176: Use from other devices is on by default: keep-awake as it says, now that it can be reached
+            crate::remote::apply_awake(st);
+            crate::remote::changed(st);
             Ok(s)
         }
         Err(e) => {
@@ -911,28 +969,41 @@ pub fn set_name(st: &AppState, name: &str) -> Result<CloudStatus, String> {
 
 /// Tells Hersir Cloud this computer's name and version (`PUT /devices/me` with both) when either differs from what it
 /// has: this computer's entry in `devices` (`GET /devices`) when that was read, else what Hersir Cloud last took
-/// (`cloud_device_sent`). Nothing is sent when nothing differs. At start (`tell_at_start`) and on each reconcile of
-/// Remote (`remote::doorbell::reconcile`: when it connects, every 5 minutes and on Check again), so a new version after an
-/// update, and a name Hersir Cloud couldn't hear when it was saved, reach it.
+/// (`cloud_device_sent`). HT-176: *Use from other devices* (`remote_on`) goes along when the entry's differs from this
+/// computer's switch (signing in sets it off on Hersir Cloud; a switch turned off while Hersir Cloud couldn't be reached),
+/// and with a name and version sent at start, when the entry wasn't read. Nothing is sent when nothing differs. At start
+/// (`tell_at_start`) and on each reconcile of Remote (`remote::doorbell::reconcile`: when it connects, every 5 minutes and
+/// on Check again), so a new version after an update, and a name Hersir Cloud couldn't hear when it was saved, reach it.
 pub(crate) fn tell_device(st: &AppState, api: &Api, account: &str, devices: Option<&[Device]>) {
     let server = st.cloud.config().server;
     let me = st.db.device_id().to_ascii_lowercase();
     let now = DeviceSent { account: account.to_string(), server, name: computer_name(st), app_version: env!("CARGO_PKG_VERSION").to_string() };
-    let theirs = match devices {
+    let on = crate::remote::is_on(st);
+    // what Hersir Cloud has: name and version, and its switch when the entry was read
+    let (theirs, their_on) = match devices {
         Some(all) => match all.iter().find(|d| d.this || d.id.eq_ignore_ascii_case(&me)) {
-            Some(d) => Some((d.name.clone(), d.app_version.clone())),
+            Some(d) => (Some((d.name.clone(), d.app_version.clone())), Some(d.remote_on)),
             // signed out or removed meanwhile: its next call says so
             None => return,
         },
-        None => device_sent(st).filter(|d| d.account == now.account && d.server == now.server).map(|d| (d.name, d.app_version)),
+        None => (device_sent(st).filter(|d| d.account == now.account && d.server == now.server).map(|d| (d.name, d.app_version)), None),
     };
-    if theirs.as_ref().is_some_and(|(name, version)| *name == now.name && *version == now.app_version) {
+    let named = theirs.as_ref().is_some_and(|(name, version)| *name == now.name && *version == now.app_version);
+    let switched = their_on.is_none_or(|o| o == on);
+    if named && switched {
         if devices.is_some() && device_sent(st).as_ref() != Some(&now) {
             set_device_sent(st, &now);
         }
         return;
     }
-    let change = DeviceChanges { name: Some(now.name.clone()), app_version: Some(now.app_version.clone()), ..Default::default() };
+    let mut change = DeviceChanges::default();
+    if !named {
+        change.name = Some(now.name.clone());
+        change.app_version = Some(now.app_version.clone());
+    }
+    if their_on != Some(on) {
+        change.remote_on = Some(on);
+    }
     match api.update_device(&change) {
         Ok(_) => set_device_sent(st, &now),
         Err(e @ (CloudError::SignedOut(_) | CloudError::Removed(_))) => {
@@ -1475,6 +1546,8 @@ pub fn remove_computer(st: &AppState, id: &str, lost: bool) -> Result<Vec<CloudC
         return Err("Which computer? Its id is missing.".into());
     }
     s.api.remove_device(id, lost).map_err(|e| failed(st, &s, e))?;
+    // HT-176: its sessions with this computer end at once
+    crate::remote::account::gone(st, id);
     if id == "me" || id.eq_ignore_ascii_case(st.db.device_id()) {
         forget(st, &s.account, true);
         changed(st);
@@ -1504,12 +1577,27 @@ pub async fn cloud_status(st: tauri::State<'_, AppState>) -> R<CloudStatus> {
     off(&st, |st| Ok(refresh(st))).await
 }
 
-/// Opens the browser to sign in and waits for it, up to 10 minutes.
+/// Opens the browser to sign in and waits for it, up to 10 minutes. HT-160: a debug build with `HERSIR_CLOUD_SIGN_IN_AS`
+/// (`sign_in_as`) fetches the sign-in address itself instead, on a thread of its own, and a fetch that fails ends the wait.
 #[tauri::command]
 pub async fn cloud_sign_in<Rt: tauri::Runtime>(app: tauri::AppHandle<Rt>, st: tauri::State<'_, AppState>) -> R<CloudStatus> {
     use tauri_plugin_opener::OpenerExt;
+    let without_browser = sign_in_as();
     off(&st, move |st| {
-        sign_in(st, |url| app.opener().open_url(url, None::<&str>).map_err(|e| format!("Couldn't open your browser: {e}")), SIGN_IN_TIMEOUT)
+        let waiting = st.clone();
+        let open = |url: &str| match &without_browser {
+            Some(email) => {
+                let (url, email, waiting) = (url.to_string(), email.clone(), waiting.clone());
+                std::thread::Builder::new().name("cloud-sign-in-fetch".into()).spawn(move || {
+                    if let Err(e) = fetch_sign_in(&url, &email) {
+                        eprintln!("hersir: the sign-in without a browser (HERSIR_CLOUD_SIGN_IN_AS) failed: {e}");
+                        cancel_sign_in(&waiting);
+                    }
+                }).map(|_| ()).map_err(|e| format!("Couldn't sign in without a browser: {e}"))
+            }
+            None => app.opener().open_url(url, None::<&str>).map_err(|e| format!("Couldn't open your browser: {e}")),
+        };
+        sign_in(st, open, SIGN_IN_TIMEOUT)
     })
     .await
 }

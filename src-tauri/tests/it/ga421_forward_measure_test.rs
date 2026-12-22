@@ -1,6 +1,7 @@
 //! GA-421 QA: each forwarded call measured (`noise::call_measured`, `forward::measure_line`, at debug level through
-//! `logs::debug`), and the fake relay's delay (`FakeCloud::set_relay_delay`). Two Hersirs in one test, paired through the
-//! fake Hersir Cloud's relay as in remote_files_flow_test.rs: "PC" the host, "MacBook" the device whose window shows PC.
+//! `logs::debug`), and the fake relay's delay (`FakeCloud::set_relay_delay`). Two Hersirs in one test, signed in to the same
+//! account of the fake Hersir Cloud (HT-176: nothing pairs them) and talking through its relay as in
+//! remote_files_flow_test.rs: "PC" the host, "MacBook" the device whose window shows PC.
 //!
 //! - The log line: the command, the answer's size, "as a blob" for an answer over 1 MiB with the time its blob's id came,
 //!   the time from sending to the answer, and "refused after … ms" for a refusal.
@@ -79,7 +80,7 @@ fn host_state(h: &Hersir, id: &str) -> String {
     remote::host_list(&h.st).into_iter().find(|x| x.id == id).map(|x| x.state).unwrap_or_default()
 }
 
-/// PC hosting MacBook, paired with the full scope, and MacBook's window on PC.
+/// PC hosting MacBook (the same account, so with the full scope), and MacBook's window on PC.
 fn paired(f: &FakeCloud) -> (Hersir, Hersir) {
     let mut pc = hersir(f, "PC");
     let mac = hersir(f, "MacBook");
@@ -89,13 +90,7 @@ fn paired(f: &FakeCloud) -> (Hersir, Hersir) {
     remote::set(&pc.st, RemoteChange { on: Some(true), keep_awake: None }).unwrap();
     start(&pc, f);
     start(&mac, f);
-    let p = remote::pairing::start(&pc.st).unwrap();
-    let st = mac.st.clone();
-    let code = p.code.clone();
-    let joining = std::thread::spawn(move || remote::pairing::pair(&st, &code, None));
-    until("PC hears MacBook join", 30, || remote::status(&pc.st).pairing.and_then(|p| p.joined));
-    remote::pairing::answer(&pc.st, &p.pairing_id, true, "full").unwrap();
-    joining.join().unwrap().expect("MacBook paired");
+    // HT-176: the same account: MacBook starts its session with PC by itself
     until("MacBook shows PC connected", 30, || (host_state(&mac, &pc.id) == "connected").then_some(()));
     forward::select(&mac.st, &pc.id).unwrap();
     // one call, so the session is up before anything is measured

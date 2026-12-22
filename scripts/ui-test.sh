@@ -263,7 +263,7 @@
 #     (a) text typed in the box is kept in hersir.chat.drafts, and is still in the box after the board and back; (b) after a
 #     restart the text is back; emptying the box takes its draft away.
 # 31. the cards to review (HT-84), against prep_review_block's SHOP-1 (#88) and SHOP-2 (#91) in Review, their pull requests
-#     from its fake gh (SHOP-2 has conflicts with its base): one block at the end of the main chat, "Ready for review" with
+#     from its fake gh (SHOP-2 has conflicts with its base): one block in the chat's corner (opened), "Ready for review" with
 #     "2 cards", a row per card (the title, #number with GitHub's icon, the identifier, "branch → base", QA passed, the lines
 #     and files); SHOP-2's "Conflicts" in --danger and its Merge off with why in its title, SHOP-1's Merge on; the pill says
 #     "2 waiting for you" and "1 of 1". In dark and in light the block follows the theme, and a still of each goes to
@@ -283,6 +283,17 @@
 #     "reads plain text only: …", which it says in place of its models when picked; Esc closes it. Settings → Coding CLIs shows
 #     both forms with their letters and my-agent's can't lines; Settings → Defaults offers the Chief and the Coordinators my-agent,
 #     not aider. No Gemini, Inbox, New task or New chat.
+# 34. Teams (HT-160), on scripts/teams-cage.sh: a fake Hersir Cloud (its control endpoint sets up the workspace Yotech with
+#     Ana, its owner, Ben, a member, and Vera, a viewer) and two Hersirs, each in a headless cage of its own on the debug
+#     build target/debug/hersir-teams (a release build never reads HERSIR_CLOUD_URL or HERSIR_FAKE_KEYCHAIN): PC, on a
+#     copy of the demo data, as Ana, and Laptop, on new data, as Ben. Each signs in with Settings → Hersir Cloud's Sign in,
+#     without a browser (HERSIR_CLOUD_SIGN_IN_AS); Laptop, Ben's first computer, saves his recovery code and turns Cloud
+#     Backup on, then opens Yotech on this computer. The steps mode's see: and type: check and type. (a) sharing: PC shares a project with the workspace, and it shows under
+#     Yotech in PC's sidebar; (b) Laptop opens it with Open on this computer, and it shows in Laptop's sidebar with PC's
+#     cards; (c) Laptop takes a card, and PC shows "Taken by Ben on Laptop" within a few seconds; (d) the fake refuses one
+#     of Laptop's changes (Ben made a viewer), and Laptop's outbox line shows the refusal with Try again and Drop. Only the
+#     PIDs the helper started are ended, also after a failing step. docs/teams.md → Teams in the UI test says how a later
+#     Teams card adds its steps.
 # Makes .devdata/demo when it is missing, and builds the app when it is missing or stale (scripts/app-ready.sh).
 # usage: scripts/ui-test.sh
 set -uo pipefail
@@ -496,4 +507,64 @@ fresh
 NODE=$(node -e 'process.stdout.write(process.execPath)')
 (source scripts/env.sh && cargo run -q -p gizai-core --example prep_acp_chat -- .devdata/uitest "$PWD/crates/gizai-agents/tests/fake-claude.sh" "$NODE" "$PWD/crates/gizai-agents/tests/fake-acp.cjs")
 DATA=$PWD/.devdata/uitest ROUTE=chat MODE=acp-chat TIMEOUT=120 scripts/smoke-cage.sh || fail=1
+# 34. Teams (HT-160): scripts/teams-cage.sh's fake Hersir Cloud and two Hersirs, PC (Ana) and Laptop (Ben), each in a cage of
+# its own on the debug build. docs/teams.md → Teams in the UI test says how a later Teams card adds its steps here.
+source scripts/teams-cage.sh
+TEAMS_SHOTS=$PWD/.devdata/teams/shots
+teams_steps() {
+  local gfw gfw3 yt side untick folder claimed seen
+  read -r gfw gfw3 < <(python3 -c "import sqlite3; c=sqlite3.connect('.devdata/demo/gizai.db'); print(*[c.execute(q).fetchone()[0] for q in (\"select id from projects where key='GFW'\", \"select id from tasks where identifier='GFW-3'\")])")
+  [ -n "$gfw3" ] || { echo "UI FAIL: Teams: no GFW or GFW-3 in the demo data"; return 1; }
+  yt='.nav-section[aria-label="Yotech"]'
+  side='[data-side-toggle][aria-expanded="false"]'   # opens the sidebar when it is closed
+  untick='.open-shared-ask .ws-row input[type="checkbox"]:checked'   # one column's Starts cards by itself, when one is ticked
+  teams_hersir PC ana@example.com .devdata/demo && teams_hersir Laptop ben@example.com || return 1
+  # (a) sharing: PC signs in with Settings → Hersir Cloud's Sign in (no browser), shares Groene Fiets webshop with Yotech,
+  # and it shows under Yotech in PC's sidebar; the fake has it
+  teams_run PC settings/cloud "steps:signin=.btn.primary:text(Sign in);see@20000:button:text(Sign out);#/project/$gfw/overview;share=button:text(Share with a workspace);share-go@3000=.share-ask .btn.primary:text(Share);see@20000:button:text(Shared with Yotech);$side;see:$yt a.nav-item:text(Groene Fiets webshop)" 90 \
+    || { echo "UI FAIL: Teams (a) sharing"; return 1; }
+  [ "$(teams_ctl GET /teams/projects ws="$TEAMS_WS" | teams_json 'any(p["key"] == "GFW" and not p["stopped"] for p in v)')" = true ] \
+    || { echo "UI FAIL: Teams (a): the fake has no GFW in Yotech"; return 1; }
+  # (b) Laptop signs in as Ben (Ben's first computer: it saves his recovery code and turns Cloud Backup on, as Settings →
+  # Hersir Cloud asks before it shows the workspaces), opens Yotech on this computer, then Groene Fiets webshop with Open on
+  # this computer (a folder typed in), with Starts cards by itself unticked on every column (a new Hersir's To do, In
+  # progress and Testing start cards by themselves, HT-171): it shows under Yotech in Laptop's sidebar, and its board has
+  # PC's cards; Laptop's copy of it starts no card by itself
+  folder=$TEAMS_DIR/Laptop/groene-fiets && mkdir -p "$folder"
+  teams_run Laptop settings/cloud "steps:signin=.btn.primary:text(Sign in);see@20000:button:text(Sign out);see@20000:.cloud-code-text;type:#cloud-last-group|{last:.cloud-code-text};backup=.btn.primary:text(Turn on Cloud Backup);see@20000:.cloud-workspaces button:text(Open on this computer);open-ws=.cloud-workspaces button:text(Open on this computer);open-here=.ask .btn.primary:text(Open here);see:.cloud-workspaces:text(open here);$side;see@20000:$yt .nav-item.dim:text(Groene Fiets webshop)" 90 \
+    || { echo "UI FAIL: Teams (b) Laptop's sign-in and Yotech"; return 1; }
+  teams_run Laptop settings/cloud "steps:$side;open-row=$yt .nav-item.dim:text(Groene Fiets webshop);type:#open-shared-folder|$folder;see:.open-shared-ask .ws-row input[type=\"checkbox\"];$untick;$untick;$untick;$untick;$untick;open-go@3000=.open-shared-ask .btn.primary:text(Open);see@30000:$yt a.nav-item:text(Groene Fiets webshop);#/board/project/$gfw;see@20000:[data-card=\"GFW-1\"]:text(Mollie webhook);see:[data-card=\"GFW-3\"]:text(Postcode and house number lookup)" 120 \
+    || { echo "UI FAIL: Teams (b) opening on a second Hersir"; return 1; }
+  [ "$(python3 -c "import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); print(c.execute(\"select count(*) from workflow_states s join projects p on p.team_id = s.team_id where p.key = 'GFW' and p.deleted_at is null and s.deleted_at is null and s.auto = 1\").fetchone()[0])" "$TEAMS_DIR/Laptop/data/gizai.db")" = 0 ] \
+    || { echo "UI FAIL: Teams (b): a column of Laptop's Groene Fiets webshop starts cards by itself"; return 1; }
+  # (c) PC shows the board (its still "shown" says when), then Laptop takes GFW-3 (the board's start route, as the task route
+  # runs the self-test's editor probe); PC shows "Taken by Ben on Laptop", within 10 s of the fake having Ben's claim (PC's
+  # still "seen" says when)
+  teams_start PC "board/project/$gfw" "steps:see@30000:[data-card=\"GFW-3\"];$side;shown=$yt .nav-label;see@60000:[data-card=\"GFW-3\"]:text(Taken by Ben on Laptop);seen=[data-card=\"GFW-3\"]:text(Taken by Ben on Laptop)" 150
+  teams_until 60 test -s "$TEAMS_SHOTS/PC/shown-after.png" || { echo "UI FAIL: Teams (c): PC's board didn't show"; teams_wait PC; return 1; }
+  ! teams_claimed ben@example.com || { echo "UI FAIL: Teams (c): Ben held GFW-3 before Laptop took it"; teams_wait PC; return 1; }
+  teams_start Laptop "board/project/$gfw" "steps:#/task/$gfw3;take=.shared-claim-line button, button.take:text(Take);wait:30000" 90
+  teams_until 60 teams_claimed ben@example.com || { echo "UI FAIL: Teams (c): Laptop's Take didn't reach the fake"; teams_wait PC; teams_wait Laptop; return 1; }
+  claimed=$(date +%s.%N)
+  teams_wait PC || { echo "UI FAIL: Teams (c): PC didn't show Taken by Ben on Laptop"; teams_wait Laptop; return 1; }
+  seen=$(python3 -c "import os, sys; print(os.path.getmtime(sys.argv[1]))" "$TEAMS_SHOTS/PC/seen-before.png") || { teams_wait Laptop; return 1; }
+  python3 -c "import sys; d = float(sys.argv[2]) - float(sys.argv[1]); print(f'Teams (c): PC showed Taken by Ben on Laptop {d:.1f} s after the take'); sys.exit(d > 10)" "$claimed" "$seen" \
+    || { echo "UI FAIL: Teams (c): PC took too long"; teams_wait Laptop; return 1; }
+  teams_wait Laptop || return 1
+  # (d) the fake refuses Laptop's next change (a viewer's refusal); Laptop moves GFW-3 to In progress, and its outbox line
+  # shows the refusal, with Try again and Drop
+  teams_ctl POST /fail method=POST path="/workspaces/$TEAMS_WS/changes" status=403 code=role email=ben@example.com \
+    message="You can only view Yotech's projects." > /dev/null || return 1
+  teams_run Laptop "board/project/$gfw" "steps:#/task/$gfw3;status=.props [aria-haspopup=\"menu\"];move@3000=.pop[aria-label=\"Status\"] .opt:text(In progress);$side;see@30000:.outbox-wrap .side-line.fail;outbox=.outbox-wrap .side-line;see:.outbox-pop .outbox-refused:text(You can only view Yotech's projects.);see:.outbox-pop .outbox-refused button:text(Try again);see:.outbox-pop .outbox-refused button:text(Drop)" 90 \
+    || { echo "UI FAIL: Teams (d) a refused change"; return 1; }
+  [ "$(teams_ctl GET /calls | teams_json 'any(c["status"] == 403 and c["path"].endswith("/changes") for c in v)')" = true ] \
+    || { echo "UI FAIL: Teams (d): the fake refused no change"; return 1; }
+  echo "UI OK: Teams (a) to (d)"
+}
+if ! teams_app; then echo "UI FAIL: could not build the Teams steps' app"; fail=1
+elif ! teams_cloud --workspace Yotech --member ana@example.com:owner:Ana --member ben@example.com:member:Ben \
+  --member vera@example.com:viewer:Vera; then fail=1
+else teams_steps || fail=1
+fi
+teams_end
 exit $fail

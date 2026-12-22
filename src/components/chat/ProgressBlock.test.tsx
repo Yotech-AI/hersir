@@ -58,7 +58,9 @@ vi.mock("react", async (orig) => {
     if (s.sub !== subscribe) { s.cleanup?.(); s.sub = subscribe; s.cleanup = subscribe(() => { h.dirty = true; }); }
     return snapshot();
   }) as typeof R.useSyncExternalStore;
-  const hooks = { useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect: useEffect, useSyncExternalStore };
+  // no provider here: a context gives its default (ChatMessage's MessageActions: none, so no Reply or Edit)
+  const useContext = ((ctx: { _currentValue?: unknown }) => (h.cur ? ctx._currentValue : R.useContext(ctx as never))) as typeof R.useContext;
+  const hooks = { useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect: useEffect, useSyncExternalStore, useContext };
   return { ...R, default: { ...R, ...hooks }, ...hooks };
 });
 vi.mock("react-dom", async (orig) => ({ ...(await orig<object>()), createPortal: (children: ReactNode) => children }));
@@ -81,7 +83,7 @@ vi.mock("../../lib/chatSide", async (orig) => ({
 vi.mock("../../lib/windowFocus", async (orig) => ({ ...(await orig<object>()), whenShown: (fn: () => void) => ({ run: fn, stop: () => {} }) }));
 // the Chief's text as it is, no row of buttons
 vi.mock("../MarkdownView", () => ({ MarkdownView: ({ md }: { md: string }) => <div className="md">{md}</div>, LinkedText: ({ text }: { text: string }) => <>{text}</> }));
-vi.mock("./AnswerRow", () => ({ AnswerRow: () => null }));
+vi.mock("./AnswerRow", () => ({ AnswerRow: () => null, FileLinksIn: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock("../../lib/changes", () => ({ count: (n: number) => n.toLocaleString("en-GB") }));
 
 const store = new Map<string, string>();
@@ -328,7 +330,8 @@ describe("an old answer's block: the numbers of that moment, with 'then'", () =>
 
 describe("a call that didn't end well stays a tool card", () => {
   it("still running: 'Looked at the progress of shop-web', running", async () => {
-    await show(() => <M.MessageGroup g={group([progress(FRAME, NOW, { tool: { input: { project: "shop-web" } } })])} />);
+    // drawn while the answer is written: a written one folds its steps into one line (ChatFigmaLook.test.tsx)
+    await show(() => <M.MessageGroup g={group([progress(FRAME, NOW, { tool: { input: { project: "shop-web" } } })])} live={<i />} />);
     expect(all("progress-block")).toHaveLength(0);
     const card = one("tool-card")!;
     expect([card.props.className, text(one("tc-verb", kids(card))), text(one("tc-label", kids(card)))]).toEqual(["tool-card running", "Looked at the progress of", "shop-web"]);
@@ -341,7 +344,8 @@ describe("a call that didn't end well stays a tool card", () => {
   });
 
   it("another server's show_progress is its tool card", async () => {
-    await show(() => <M.MessageGroup g={group([progress(FRAME, NOW, { toolName: "mcp__otus__show_progress" })])} />);
+    // drawn while the answer is written: a written one folds its steps into one line (ChatFigmaLook.test.tsx)
+    await show(() => <M.MessageGroup g={group([progress(FRAME, NOW, { toolName: "mcp__otus__show_progress" })])} live={<i />} />);
     expect([all("progress-block").length, all("tool-card").length]).toEqual([0, 1]);
   });
 });

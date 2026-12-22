@@ -14,6 +14,8 @@
 // ("2 of 3 merged into the feature branch", "With QA", …), in the batch's order (lib/batches.ts), with a rule on their left;
 // each of them (not its QA card, whose title names it) names the batch in its quiet line, before "after …". Cards in no
 // batch look as before.
+// HT-177: on another computer's workspace each card has that computer's small label ("linux pc", ComputerLabel): last in
+// its quiet line, and on a compact card before the assignee.
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   DndContext, MeasuringStrategy, PointerSensor, closestCenter, getFirstCollision, pointerWithin, useDroppable, useSensor, useSensors,
@@ -39,6 +41,8 @@ import { agentBadge, dotKind, isMustHave, pullRef, runWords, workDot, type CardR
 import { takesAgents } from "../lib/columns";
 import { withBadge } from "../lib/runs";
 import { gatherBatches, laneRuns, STAGE_CATEGORY, type BoardBatch } from "../lib/batches";
+import { runsOnText } from "../lib/remote";
+import { ComputerLabel } from "./ComputerLabel";
 
 const CAP = 50;
 const RAIL_CATEGORIES = new Set(["backlog", "done", "cancelled"]);
@@ -51,8 +55,10 @@ type Selection = { col: string; ids: ReadonlySet<string>; last: string | null };
 /** A checkbox's change is done in its click (which has Shift); React wants an onChange too. */
 const noop = () => {};
 
-const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waitsFor, onPick, picked, badge, badgeTip, runCli, runText, batch, team, locked }: {
+const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waitsFor, onPick, picked, badge, badgeTip, runCli, runText, batch, team, locked, computer }: {
   task: Task; onOpen: (id: string, e?: OpenEvent) => void; working?: string;
+  /** HT-177: the computer its project runs on, when that is another computer ("linux pc"): its small label, last in the quiet line. */
+  computer?: string;
   /** HT-142: a shared card's Teams tag: it waits for your Take (gold), or whose it is ("Taken by Ana on PC"). */
   team?: TeamTag;
   /** HT-142: a card of a project shared where your role is Viewer: it doesn't drag (and has no Archive or checkbox). */
@@ -82,7 +88,7 @@ const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waits
   const cat = task.stateCategory;
   const merged = task.prState === "merged";
   // HT-42: one quiet line with what applies: the cards it builds on, its labels, its run, its pull request, By hand
-  const quiet = !!batch || !!after || task.labels.length > 0 || !!working || !!pr || task.byHand || (!!shots && cat === "review") || !!team;
+  const quiet = !!batch || !!after || task.labels.length > 0 || !!working || !!pr || task.byHand || (!!shots && cat === "review") || !!team || !!computer;
   return (
     <div ref={setNodeRef} className={"card" + (picked ? " picked" : "") + (isDragging ? " dragging" : "") + (team?.kind === "take" ? " waits" : "")} data-card={task.identifier}
       style={{ transform: CSS.Transform.toString(transform), transition }} {...attributes} {...listeners}
@@ -125,6 +131,7 @@ const Card = memo(function Card({ task, onOpen, onArchive, working, shots, waits
           {team?.kind === "take" && <span className="take-tag"><span className="d" aria-hidden="true" />{team.text}</span>}
           {team?.kind === "taken" && <span className="who-tag">{team.text}</span>}
           {team?.kind === "unsent" && <span className="who-tag"><CloudOff className="icon" aria-hidden="true" />{team.text}</span>}
+          {computer && <ComputerLabel name={computer} title={runsOnText(computer)} />}
         </div>
       )}
     </div>
@@ -137,8 +144,10 @@ export type TeamTag = { kind: "take" | "taken" | "unsent"; text: string };
 
 /** A compact card (the Chat's Board tab): the id (with the chat icon when it is one of the chat's cards), the assignee's
  *  avatar, the title in 3 lines at most, and On hold when held. Dragged as a card on the Tasks page is. */
-const CompactCard = memo(function CompactCard({ task, onOpen, marked, working, batch }: {
+const CompactCard = memo(function CompactCard({ task, onOpen, marked, working, batch, computer }: {
   task: Task; onOpen: (id: string, e?: OpenEvent) => void; marked: boolean; working?: string;
+  /** HT-177: another computer's name, as the full card has it: its small label before the assignee. */
+  computer?: string;
   /** HT-112: the name of its batch, under the title. */
   batch?: string;
 }) {
@@ -153,6 +162,7 @@ const CompactCard = memo(function CompactCard({ task, onOpen, marked, working, b
         {marked && <MessagesSquare className="icon in-chat" aria-hidden />}
         {working && <span className="pulse" title={`${working} is working`} />}
         <span className="grow" />
+        {computer && <ComputerLabel name={computer} title={runsOnText(computer)} />}
         {task.assigneeName && <Avatar name={task.assigneeName} kind={task.assigneeKind} size="sm" />}
       </div>
       <div className="title">{task.title}</div>
@@ -200,9 +210,9 @@ function MoveAll({ state, target, cards, onGo }: { state: WorkflowState; target?
 }
 
 function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, working, members, shots, titleOf, compact, marked,
-  target, onMoveMany, onArchiveMany, picked, onPick, onClear, runs, now, batchOf, teamTags, locked }: {
+  target, onMoveMany, onArchiveMany, picked, onPick, onClear, runs, now, batchOf, teamTags, locked, computer }: {
   state: WorkflowState; ids: string[]; byId: Map<string, Task>; rail: boolean; working: Map<string, string>; members?: Member[]; shots?: Map<string, number>;
-  teamTags?: Map<string, TeamTag>; locked?: ReadonlySet<string>;
+  teamTags?: Map<string, TeamTag>; locked?: ReadonlySet<string>; computer?: string;
   /** HT-42: the running cards' runs (task id → its CLI, model and start) and the time their minutes count to. */
   runs?: Map<string, CardRun>; now?: number;
   /** A card's title by its identifier, for the "Waits for" tooltips (GA-228). */
@@ -241,7 +251,7 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, worki
     // a batch's name on its cards; its QA card's title ("Batch: <name>") says it already
     const of = batchOf(id);
     const batch = of && of.qaTaskId !== id ? of.name : undefined;
-    if (compact) return <CompactCard key={id} task={t} onOpen={onOpen} marked={!!marked?.has(t.identifier)} working={working.get(id)} batch={batch} />;
+    if (compact) return <CompactCard key={id} task={t} onOpen={onOpen} marked={!!marked?.has(t.identifier)} working={working.get(id)} batch={batch} computer={computer} />;
     const waits = t.waitsFor?.length ? waitsTip(t.waitsFor, titleOf) : undefined;
     const run = runs?.get(id);
     // without a model of its own the run has its agent's
@@ -251,7 +261,7 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, worki
     const lock = !!locked?.has(id);
     return <Card key={id} task={t} onOpen={onOpen} onArchive={lock ? undefined : archive} working={working.get(id)} shots={shots?.get(id)} waitsFor={waits}
       onPick={bulk && !lock ? onPick : undefined} picked={!!sel?.has(id)} badge={badgeOf} badgeTip={who} runCli={words?.cli} runText={words?.text} batch={batch}
-      team={teamTags?.get(id)} locked={lock} />;
+      team={teamTags?.get(id)} locked={lock} computer={computer} />;
   };
   // The note follows the column: your review, or who starts its cards (its agents when Auto, Run when Manual).
   const note = compact ? null : boardNote(state, members);
@@ -303,8 +313,11 @@ function Column({ state, ids, byId, rail, onToggleRail, onOpen, onArchive, worki
 }
 
 export function Board({ tasks, states, onMove, onOpen, onArchive, onMoveMany, onArchiveMany, working = new Map(), members, shots, compact, marked,
-  readOnly, runs, now, batches, teamTags, locked }: {
+  readOnly, runs, now, batches, teamTags, locked, computer }: {
   tasks: Task[]; states: WorkflowState[];
+  /** HT-177: the computer the board's cards run on, when the window shows another computer ("linux pc"): each card has its
+   *  small label. None on this computer's own board. */
+  computer?: string;
   /** HT-142: the Teams tags of a shared project's cards, by task id (lib/teamTags). */
   teamTags?: Map<string, TeamTag>;
   /** HT-142: the cards of projects shared where your role is Viewer (lib/useTeams' useViewOnly): they don't drag, and
@@ -487,7 +500,7 @@ export function Board({ tasks, states, onMove, onOpen, onArchive, onMoveMany, on
       onDragEnd={onDragEnd}>
       <div className={compact ? "board compact" : "board"}>
         {states.map((s) => (
-          <Column key={s.id} state={s} ids={cols[s.id] ?? []} byId={byId} rail={isRail(s.id)} onToggleRail={toggleRail} onOpen={onOpen} onArchive={onArchive} working={working} members={members} shots={shots} titleOf={titleOf} teamTags={teamTags} locked={locked}
+          <Column key={s.id} state={s} ids={cols[s.id] ?? []} byId={byId} rail={isRail(s.id)} onToggleRail={toggleRail} onOpen={onOpen} onArchive={onArchive} working={working} members={members} shots={shots} titleOf={titleOf} teamTags={teamTags} locked={locked} computer={computer}
             compact={compact} marked={marked} target={targetOf(s)} onMoveMany={onMoveMany} onArchiveMany={onArchiveMany}
             picked={sel?.col === s.id ? sel.ids : null} onPick={pick} onClear={clearSel} runs={runs} now={now} batchOf={batchOf} />
         ))}

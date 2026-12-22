@@ -85,6 +85,14 @@ describe("the bar above the text box", () => {
     const plain = thread();
     expect(plain).toContain(">Approval</span>");
     expect(plain).not.toContain("answering-ready");
+    // Chief questions: a click can't answer several picks or several questions, so those are answered on the ask itself
+    const q = (multiple: boolean) => ({ question: "", answers: [{ label: READY }, { label: "Wait" }], multiple });
+    h.items = [item({ questions: [q(true)] })];
+    expect(thread()).not.toContain("answering-ready");
+    h.items = [item({ questions: [{ ...q(false), question: "Format?" }, { ...q(false), question: "When?" }] })];
+    expect(thread()).not.toContain("answering-ready");
+    h.items = [item({ questions: [{ ...q(false), answers: [{ label: READY, description: "One line" }, { label: "Wait" }] }] })];
+    expect(thread().match(/title="Sends this answer"/g)).toHaveLength(2);
   });
 
   it("isn't there without an item in the address, for one that no longer waits, or one asked in another chat", () => {

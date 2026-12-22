@@ -120,6 +120,8 @@ vi.mock("../../api", async (orig) => {
   return out;
 });
 vi.stubGlobal("window", { devicePixelRatio: 1, addEventListener: () => {}, removeEventListener: () => {} });
+// the next frame: at once
+vi.stubGlobal("requestAnimationFrame", (f: (t: number) => void) => { f(0); return 0; });
 // the page's localStorage: kept over a restart (GA-248)
 const store = new Map<string, string>();
 vi.stubGlobal("localStorage", {
@@ -675,5 +677,60 @@ describe("Ask the Chief for a card (HT-14) with a draft", () => {
     expect(boxText()).toBe("@KADE ");
     expect(h.goto).toEqual([]);
     expect(h.editor!.autoFocus).toBe(true);
+  });
+});
+
+// Jeffrey's Reply and Edit (ChatMessage's MessageActions, under a message): Reply puts a quote of the answer above what the box
+// holds; Edit puts your message after it, and what you send next goes at the end of the chat as that message edited.
+describe("Reply and Edit", () => {
+  type Actions = { reply: (text: string) => void; edit: (m: unknown) => void };
+  const actions = () => findAll(tree, (f) => typeof (f.props.value as Actions | undefined)?.reply === "function")[0].props.value as Actions;
+  const MINE = { id: "u1", threadId: "c1", role: "user", bodyMd: "Split off a smaller first step", createdAt: Date.UTC(2026, 11, 21, 9, 5) };
+  const editBanner = () => {
+    const b = findAll(tree, (f) => f.type === "div" && f.props.className === "chat-banner" && f.props.role === "status")[0];
+    return b ? squash(textOf(b.props.children as ReactNode)) : null;
+  };
+
+  it("Reply puts the answer's start as a quote above what is typed, with the cursor at the end", () => {
+    type("and the totals?");
+    actions().reply("## Four cards\n\n- **KADE-1** export");
+    render();
+    expect(boxText()).toBe("> Four cards KADE-1 export\n\nand the totals?");
+    expect(h.goto).toEqual([boxText().length]);
+  });
+
+  it("Edit puts your message after the draft; Send sends it marked as edited, at the end, and the banner goes", async () => {
+    type("half a thought");
+    const first = actions();
+    actions().edit(MINE);
+    render();
+    expect(boxText()).toBe("half a thought\n\nSplit off a smaller first step");
+    expect(editBanner()).toMatch(/^Editing your message from \d\d:\d\d: it goes again at the end of the chat, marked Edited\.$/);
+    // the same buttons as before: the messages don't draw again
+    expect(actions()).toBe(first);
+    type("Split off a smaller first step, and move it to next week");
+    button("Send").onClick();
+    await settle();
+    expect(called("sendChat")).toEqual([["c1", '[Edited: replaces my earlier message "Split off a smaller first step"]\n\nSplit off a smaller first step, and move it to next week', null, []]]);
+    expect(editBanner()).toBeNull();
+  });
+
+  it("Stop editing sends the box as it is", async () => {
+    actions().edit(MINE);
+    render();
+    button("Stop editing").onClick();
+    render();
+    expect(editBanner()).toBeNull();
+    button("Send").onClick();
+    await settle();
+    expect(called("sendChat")).toEqual([["c1", "Split off a smaller first step", null, []]]);
+  });
+
+  it("another chat isn't being edited", () => {
+    actions().edit(MINE);
+    render();
+    ui.threadId = "c2";
+    render();
+    expect(editBanner()).toBeNull();
   });
 });

@@ -39,7 +39,8 @@
 // call that waits for your OK, commands to run, a hold) is this one's (WaitingBlock).
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ArrowUpRight, Ban, Check, CheckCheck, ChevronDown, ChevronUp, Copy, Eye, EyeOff, GitMerge, GitPullRequest, SquareArrowOutUpRight, StepForward, Terminal as TerminalIcon, Undo2, X } from "lucide-react";
+import { ArrowUpRight, Ban, Check, CheckCheck, ChevronDown, ChevronsUpDown, ChevronUp, CirclePause, Copy, Eye, EyeOff, GitMerge, GitPullRequest, KeyRound, MessageCircleQuestion, Minus, ShieldCheck,
+  SquareArrowOutUpRight, StepForward, Terminal as TerminalIcon, Undo2, X, type LucideIcon } from "lucide-react";
 import {
   answerPermission, approvePendingAction, continueAfterRunForMe, discardPendingAction, mergeCard, pullRequestsFor, updateTask, waitingDone,
 } from "../../api";
@@ -48,8 +49,9 @@ import { loadSendBack, NO_BUILDER_RUN, sendBack, sendBackPlaceholder, sendBackTi
 import { usePending } from "../../lib/usePending";
 import {
   blockAttr, callIdOf, cardCount, cardIdOf, isChiefItem, mergeOff, NO_PULL_REQUEST, OPEN_ON_BITBUCKET, permissionOf, READY_FOR_REVIEW,
-  runForMeNote, showHidden, waitBlocks, waitingCount, waitingStep,
+  runForMeNote, showHidden, waitBlocks, waitingCount, waitingStep, type WaitBlock,
 } from "../../lib/waiting";
+import { snippet } from "../../lib/chat";
 import { andMore } from "../../lib/chatOpen";
 import { PULLS_SHOWN } from "../../lib/chatBlocks";
 import { openCardTab } from "../../lib/chatSide";
@@ -119,23 +121,31 @@ function OpenTerminal({ cardId, you, onError }: { cardId: string; you?: string; 
 }
 
 /** HT-82: a question or an approval of the Chief's or a Coordinator's under Waiting for you, as its block (AskBlock): the same
- *  look and the same rows as in the chat. A ready answer goes as the answer to it (`onAnswer`). */
-function WaitingAsk({ w, at, current, onAnswer, onHide }: {
-  w: Waiting; at: number; current: boolean; onAnswer: (itemId: string, text: string) => Promise<void>; onHide?: (w: Waiting) => void;
+ *  look and the same rows as in the chat. A ready answer goes as the answer to it (`onAnswer`). With `more` it is the sheet
+ *  above the text box instead (Claude's), saying how many other asks wait after it; it has no place among the blocks. */
+export function WaitingAsk({ w, at, current = false, onAnswer, onHide, more }: {
+  w: Waiting; at?: number; current?: boolean; onAnswer: (itemId: string, text: string) => Promise<void>; onHide?: (w: Waiting) => void; more?: number;
 }) {
   const places = useMemo(() => ({ onAnswer }), [onAnswer]);
   return (
     <AskContext.Provider value={places}>
-      <AskBlock id={w.id} who={waitingAsker(w.title)} seed={{ kind: w.kind === "approval" ? "approval" : "question", answers: w.answers ?? [], recommended: w.recommended ?? null,
-        tasks: w.card ? [w.card.id] : [], waiting: true }} text={w.text} links={w.links ?? []} at={at} current={current} onHide={onHide && (() => onHide(w))} />
+      <AskBlock id={w.id} who={waitingAsker(w.title)} seed={{ kind: w.kind === "approval" ? "approval" : "question", answers: w.answers ?? [], recommended: w.recommended ?? null, questions: w.questions,
+        tasks: w.card ? [w.card.id] : [], waiting: true }} text={w.text} links={w.links ?? []} at={at} current={current} onHide={onHide && (() => onHide(w))}
+        sheet={more !== undefined} more={more} />
     </AskContext.Provider>
   );
 }
 
+/** HT-17: what an answer of the Chief's or a Coordinator's asks before a tool runs (holdsAnswer): its block as the sheet above
+ *  the text box, as the answer waits on it; it has no place among the blocks. */
+export const WaitingSheet = ({ w, you, onHide }: { w: Waiting; you?: string; onHide?: (w: Waiting) => void }) =>
+  <Block w={w} current={false} you={you} onHide={onHide} sheet />;
+
 /** One block. `current`: the one up and down are at. `onHide`: Hide for later (HT-62). HT-82: not for what the Chief or a
- *  Coordinator asks (WaitingAsk). HT-152: also one thing open under Waiting for you on a phone (WaitingBlock). */
-function Block({ w, at, current, you, onHide }: {
-  w: Waiting; at: number; current: boolean; you?: string; onHide?: (w: Waiting) => void;
+ *  Coordinator asks (WaitingAsk). HT-152: also one thing open under Waiting for you on a phone (WaitingBlock). `sheet`: the
+ *  sheet above the text box (WaitingSheet), without a place (`at`). */
+function Block({ w, at, current, you, onHide, sheet = false }: {
+  w: Waiting; at?: number; current: boolean; you?: string; onHide?: (w: Waiting) => void; sheet?: boolean;
 }) {
   const [err, setErr] = useState<string | null>(null);
   // busy from the click until the call returned, and a little longer: the block leaves on the next read of waiting()
@@ -214,7 +224,8 @@ function Block({ w, at, current, you, onHide }: {
 
   const links = w.links ?? [];
   return (
-    <section className={`waiting-block${current ? " current" : ""}`} {...{ [blockAttr]: at }} aria-label={w.title} aria-current={current || undefined}>
+    <section className={`waiting-block${current ? " current" : ""}${sheet ? " waiting-sheet" : ""}`} {...{ [blockAttr]: at }} aria-label={w.title}
+      aria-current={current || undefined}>
       <div className="wf-head">
         <b>{w.title}</b>
         {onHide && (
@@ -371,6 +382,26 @@ function ReviewBlock({ items, at, current, onHide }: { items: Waiting[]; at: num
   );
 }
 
+const KIND_ICONS: Record<Waiting["kind"], LucideIcon> = {
+  question: MessageCircleQuestion, approval: ShieldCheck, permission: KeyRound, run_for_me: TerminalIcon, hold: CirclePause, review: GitPullRequest,
+};
+
+/** Jeffrey's boss: in the corner, a block you aren't at is one row: its kind's icon, its title (an ask's says who asks, as its
+ *  block does), and on a quiet line its card and the first words of its text, or the cards to review. A click steps to it. */
+function WaitingRow({ b, at, onStep }: { b: WaitBlock; at: number; onStep: (at: number) => void }) {
+  const w = b.items[0]!;
+  const Icon = KIND_ICONS[w.kind];
+  const title = b.reviews ? `${READY_FOR_REVIEW} · ${cardCount(b.items.length)}` : isChiefItem(w) ? waitingAsker(w.title) : w.title;
+  const line = b.reviews ? b.items.map((x) => x.card?.id).filter(Boolean).join(", ")
+    : [w.card?.id, w.text && snippet(w.text, "", 120)].filter(Boolean).join(" · ");
+  return (
+    <button type="button" className="wf-row" {...{ [blockAttr]: at }} onClick={() => onStep(at)}>
+      <Icon className="icon sm" aria-hidden />
+      <span className="wf-row-text"><b>{title}</b>{line && <span className="wf-row-line">{line}</span>}</span>
+    </button>
+  );
+}
+
 /** HT-142: Waiting for you's Teams blocks, in a file of their own (outside the start files). */
 const AssignedToYou = lazy(() => import("../teams/AssignedToYou").then((m) => ({ default: m.AssignedToYou })));
 
@@ -383,9 +414,9 @@ function OnPhone({ phone, children }: { phone: () => ReactNode; children: ReactN
  *  entries that show (HT-62: not the ones hidden for later), the oldest first; HT-84: the cards to review in it are one
  *  block (waitBlocks). HT-82: `skip`, the asks whose blocks are under the chat's last answer, right above: they keep their
  *  place among the blocks (up and down go to them there) but don't show here again. */
-export function WaitingForYou({ list, step, you, onAnswer, onHide, skip, takes }: {
+export function WaitingForYou({ list, step, you, onAnswer, onHide, skip, onStep, takes }: {
   list: Waiting[]; step: number; you?: string; onAnswer: (itemId: string, text: string) => Promise<void>; onHide?: (w: Waiting) => void;
-  skip?: ReadonlySet<string>; takes?: WaitingTakes;
+  skip?: ReadonlySet<string>; onStep?: (at: number) => void; takes?: WaitingTakes;
 }) {
   const blocks = waitBlocks(list).map((b, i) => ({ b, i })).filter(({ b }) => !skip?.has(b.id));
   // HT-142: with Teams on, `takes` are the shared cards assigned to you that wait for your Take (TD30, the chat reads them
@@ -395,7 +426,8 @@ export function WaitingForYou({ list, step, you, onAnswer, onHide, skip, takes }
     <section className="waiting-for-you" aria-label="Waiting for you">
       <h3 className="wf-title">Waiting for you</h3>
       {!!takes?.length && <Suspense fallback={null}><AssignedToYou groups={takes} /></Suspense>}
-      {blocks.map(({ b, i }) => (b.reviews
+      {blocks.map(({ b, i }) => (onStep && i !== step ? <WaitingRow key={b.id} b={b} at={i} onStep={onStep} />
+        : b.reviews
         ? <ReviewBlock key={b.id} items={b.items} at={i} current={i === step} onHide={onHide && (() => b.items.forEach(onHide))} />
         : isChiefItem(b.items[0]!) ? <WaitingAsk key={b.id} w={b.items[0]!} at={i} current={i === step} onAnswer={onAnswer} onHide={onHide} />
         : b.items[0]!.kind === "permission" ? (
@@ -411,13 +443,14 @@ export function WaitingForYou({ list, step, you, onAnswer, onHide, skip, takes }
 /** Above the text box: "3 waiting for you · 1 of 3", up and down; a click on the count goes to the block it is at.
  *  Nothing when nothing waits. HT-62: `count` is all that waits, hidden or not; `shown` the blocks that show, which up and
  *  down step through and "1 of 2" counts; while `hidden` is more than 0, "Show 2 hidden" (`onShowHidden`). */
-export function WaitingPill({ count, shown = count, hidden = 0, step, onStep, onShowHidden }: {
+export function WaitingPill({ count, shown = count, hidden = 0, step, onStep, onShowHidden, folded, onFold }: {
   count: number; shown?: number; hidden?: number; step: number; onStep: (to: number) => void; onShowHidden?: () => void;
+  folded?: boolean; onFold?: () => void;
 }) {
   if (count === 0) return null;
   return (
     <div className="waiting-pill" role="group" aria-label="Waiting for you">
-      <button type="button" className="wf-count" title={shown > 0 ? "Go to it in the chat" : undefined} onClick={() => onStep(step)}>{waitingCount(count)}</button>
+      <button type="button" className="wf-count" title={!onFold && shown > 0 ? "Go to it in the chat" : undefined} onClick={() => onStep(step)}>{waitingCount(count)}</button>
       {shown > 0 && (
         <>
           <span className="wf-step" aria-live="polite">{waitingStep(step, shown)}</span>
@@ -430,6 +463,10 @@ export function WaitingPill({ count, shown = count, hidden = 0, step, onStep, on
       {hidden > 0 && onShowHidden && (
         <button type="button" className="btn ghost sm wf-show" title={showHidden(hidden)} aria-label={showHidden(hidden)} onClick={onShowHidden}>
           <Eye className="icon sm" />{showHidden(hidden)}</button>
+      )}
+      {onFold && (
+        <button type="button" className="btn ghost sm icon-only wf-fold" aria-label={folded ? "Show what waits" : "Fold"} title={folded ? "Show what waits" : "Fold"}
+          aria-expanded={!folded} onClick={onFold}>{folded ? <ChevronsUpDown className="icon sm" /> : <Minus className="icon sm" />}</button>
       )}
     </div>
   );

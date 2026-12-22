@@ -6,6 +6,7 @@ import apiSource from "../api.ts?raw";
 import { PICK_TITLE } from "../lib/restore";
 import { keyBetween } from "../lib/sortKey";
 import { cloudAnswer } from "./mockCloud";
+import { chatAnswer, isChatCommand } from "./mockChat";
 import { isRemoteCommand, remoteAnswer } from "./mockRemote";
 import { screenshotPicture } from "./pictures";
 
@@ -394,6 +395,8 @@ export async function answer(cmd: string, args: Row): Promise<unknown> {
   if (cmd.startsWith("cloud_")) return cloudAnswer(cmd, args, { status: restoreNow, changed: restoreChanged });
   // Hersir on your other computers (GA-328): made-up hosts and devices, src/browser/mockRemote.ts (?remote=<state>)
   if (isRemoteCommand(cmd)) return remoteAnswer(cmd, args);
+  // a made-up conversation with the Chief, src/browser/mockChat.ts
+  if (isChatCommand(cmd)) return chatAnswer(cmd, args);
   if (cmd === "onboarding_pending" && new URLSearchParams(globalThis.location?.search ?? "").has("onboarding")) return true;
   // the folder in Settings: none once Backups is turned off
   if (cmd === "list_backups" && args.folder == null && backups() && !backups()!.folder) return [];

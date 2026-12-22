@@ -27,7 +27,7 @@
 //   the main chat and from Open on its line in the Projects tab. It has no Own page; Ctrl+W closes it.
 // The page itself only follows whether the island or the strip shows (useChatSideLayout), so the conversation isn't drawn
 // again when a terminal changes or the island is dragged.
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
   ChevronDown, CircleAlert, Columns3, FileCode, Folder, Maximize2, MessagesSquare, PanelRight, Plus, Settings, SquareKanban, Terminal as TerminalIcon, X,
@@ -55,7 +55,9 @@ import { FolderPicker } from "../editor/FolderPicker";
 import { GoToFile } from "../editor/GoToFile";
 import { ChatTerminalBody, OpenTerminalPicker, useStartOff } from "./ChatTerminal";
 import { CardTab, ChatCardBody } from "./ChatCard";
-import { BoardTab, boardName, boardOwnPage, ChatBoardBody } from "./ChatBoard";
+import { BoardTab, boardName, boardOwnPage } from "./BoardTab";
+// the board itself (components/Board.tsx) loads once the Board tab shows, so it is outside the start files (startChunks.test.ts)
+const ChatBoardBody = lazy(() => import("./ChatBoard").then((m) => ({ default: m.ChatBoardBody })));
 import { ChatProjectsBody, ProjectsTab } from "./ChatProjects";
 import { CoordinatorChatBody, CoordinatorTab } from "./CoordinatorChat";
 import { coordinatorName } from "../../lib/coordinators";
@@ -533,7 +535,7 @@ function SideIsland({ islandRef, side, all, focus, focusNext, fresh, you, hide }
         )}
         {shownCard ? <ChatCardBody key={shownCard} identifier={shownCard} />
           : shownFile ? <ChatEditorBody key={shownFile} id={shownFile} focus={focus} focusNext={focusNext} />
-          : shownBoard ? <ChatBoardBody />
+          : shownBoard ? <Suspense fallback={null}><ChatBoardBody /></Suspense>
           : shownProjects ? <ChatProjectsBody />
           : shownCoordinator ? <CoordinatorChatBody key={shownCoordinator} projectKey={shownCoordinator} />
           : shownTerm ? <ChatTerminalBody s={shownTerm} focusNext={focusNext} /> : <div className="chat-side-body" />}

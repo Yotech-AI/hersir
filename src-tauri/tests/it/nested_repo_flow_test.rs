@@ -236,11 +236,23 @@ async fn a_submodule_whose_folder_name_isnt_utf8_is_refused_with_the_sentence_by
     assert_eq!(git(&wt, &["rev-parse", "HEAD"]), head, "nothing was committed");
     assert!(!probe.exists(), "Commit… ran the submodule's filter");
 
-    // Settings → Data: Remove anyway's stash refuses, and the worktree and its change stay
+    // Settings → Data: HT-168: its commit isn't pushed, so Remove anyway keeps it before anything is stashed, and the row
+    // says so (no Remove anyway)
     finish(&st, &task);
     let listed = gizai_lib::worktrees::list(&st).unwrap();
     let w = listed.iter().find(|w| w.task_id == task).expect("Settings → Data lists the worktree");
-    assert!(w.uncommitted > 0, "{w:?}");
+    assert!(w.uncommitted > 0 && w.unpushed == 1, "{w:?}");
+    let r = gizai_lib::worktrees::remove_anyway(&st, &task).unwrap();
+    assert_eq!((r.removed, r.note.as_str()),
+               (false, format!("kept its worktree: branch {branch} has 1 commit that is on neither main nor a remote").as_str()));
+    assert!(git(&local, &["stash", "list"]).is_empty(), "nothing went into git's stash");
+    // HT-116: the plain Remove keeps it too: its branch has the submodule's commit, which only this computer has
+    let r = gizai_lib::worktrees::remove(&st, std::slice::from_ref(&task)).unwrap();
+    assert_eq!((r[0].removed, r[0].note.as_str()),
+               (false, format!("kept its worktree: branch {branch} has 1 commit that is on neither main nor a remote").as_str()));
+
+    // pushed: Remove anyway's stash refuses, and the worktree and its change stay
+    git(&wt, &["push", "-q", "origin", &branch]);
     let r = gizai_lib::worktrees::remove_anyway(&st, &task).unwrap();
     assert!(!r.removed, "{r:?}");
     assert!(r.note.starts_with("kept its worktree: git couldn't put its uncommitted "), "{}", r.note);
@@ -253,10 +265,9 @@ async fn a_submodule_whose_folder_name_isnt_utf8_is_refused_with_the_sentence_by
     let kept = format!("kept its worktree {} ({NOT_UTF8})", wt.display());
     let r = gizai_lib::worktrees::remove_anyway(&st, &task).unwrap();
     assert_eq!((r.removed, r.note.as_str()), (false, kept.as_str()));
-    // HT-116: the plain Remove keeps it sooner: its branch has the submodule's commit, which only this computer has
+    // the commit pushed, the plain Remove keeps it at the removal too, with the sentence
     let r = gizai_lib::worktrees::remove(&st, std::slice::from_ref(&task)).unwrap();
-    assert_eq!((r[0].removed, r[0].note.as_str()),
-               (false, format!("kept its worktree: branch {branch} has 1 commit that is on neither main nor a remote").as_str()));
+    assert_eq!((r[0].removed, r[0].note.as_str()), (false, kept.as_str()));
     // after a merge: the same removal, with the branch to go
     let removal = gizai_agents::worktree::remove_card_worktree_with(&local, &st.data_dir.join("worktrees"), &st.temp_base, &branch, true);
     assert_eq!(removal.phrases(&branch), [kept.clone()]);

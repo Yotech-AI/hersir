@@ -30,7 +30,7 @@ use tauri::ipc::{Invoke, InvokeBody, InvokeError};
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::noise::Answer;
-use super::{events, files, lock, noise, pairing};
+use super::{account, events, files, lock, noise};
 use crate::AppState;
 use crate::runs::Note;
 
@@ -54,10 +54,10 @@ pub fn window_own(cmd: &str) -> bool {
 /// computer's clipboard into a file here, which `send_chat` uploads with the message (GA-374).
 pub const RUNS_HERE: [&str; 1] = ["paste_clipboard_image"];
 
-/// The host the window shows, when it is another computer that is still paired with this one; None: this computer.
+/// The host the window shows, when it is another computer of the account; None: this computer.
 pub fn shown(st: &AppState) -> Option<String> {
     let shown = lock(&st.remote.live).shown.clone()?;
-    pairing::host(st, &shown).map(|h| h.host_id)
+    account::host(st, &shown).map(|h| h.host_id)
 }
 
 /// Where the window's command `cmd` runs: None here, else the host it goes to.
@@ -71,7 +71,7 @@ pub fn hides(st: &AppState, note: &Note) -> bool {
     events::is_own_event(note) && shown(st).is_some()
 }
 
-/// `host_select`: the window's workspace, this computer's (its own id) or a paired host's. From then on the window's
+/// `host_select`: the window's workspace, this computer's (its own id) or another host's. From then on the window's
 /// commands go to that host and its events come to the window; a host that is online gets a session at once. A host
 /// that can't be reached may be chosen too (its offline page shows, and its commands are refused at once).
 pub fn select(st: &AppState, host_id: &str) -> Result<(), String> {
@@ -79,10 +79,10 @@ pub fn select(st: &AppState, host_id: &str) -> Result<(), String> {
     let me = st.db.device_id().to_ascii_lowercase();
     let shown = if id.is_empty() || id == me {
         None
-    } else if pairing::host(st, &id).is_some() {
+    } else if account::host_now(st, &id).is_some() {
         Some(id)
     } else {
-        return Err("That computer isn't paired with this one.".into());
+        return Err(account::NOT_ACCOUNTS.into());
     };
     super::set_last_host(st, shown.as_deref())?;
     {
@@ -264,7 +264,7 @@ pub fn screenshot(st: &AppState, host: &str, args: &Value) -> Result<Vec<u8>, St
 
 /// An older host answered without the file.
 fn not_a_file(st: &AppState, host: &str) -> String {
-    let name = pairing::host(st, host).map(|h| h.name).unwrap_or_else(|| "the other computer".into());
+    let name = account::host(st, host).map(|h| h.name).unwrap_or_else(|| "the other computer".into());
     format!("Update Hersir on {name} to open its files here.")
 }
 

@@ -3,26 +3,30 @@
 // hersir.dev's look (web.css, web-tokens.css): the title in Title (Hero on S1), the text in Body text-2, fields 44 high,
 // the main action a 52 px pill full width, numbered steps on 24 px discs, icons from Icon.tsx and states as status dots.
 //
-// HT-147 (design/pwa-2/README.md, *Sign-in and pairing, as one flow*): A1 Sign in, A5 Coming back (the sign-in ran out,
-// the computers stay paired) and A6 Signed out, each with Continue with Google first and Continue with email second, low
+// HT-147 (design/pwa-2/README.md, *Sign-in and pairing, as one flow*): A1 Sign in, A5 Coming back (the sign-in ran out;
+// signing in brings the account's computers back) and A6 Signed out, each with Continue with Google first and Continue with email second, low
 // on the screen. Both start signing in on Hersir Cloud's own pages in this tab, as its CORS keeps them off this origin
 // (PROTOCOL.md, *The PWA (Hersir web)*); Google's goes straight on to Google (signin.ts, `via=google`).
 //
 // HT-154 (design/pwa-2/README.md, *Sign-in and pairing* 7; I1, A1): in Safari on an iPhone outside the Home Screen, A1's
 // last line, On iPhone, add Hersir to your Home Screen first, with Show me how, opens I1 (Add Hersir to your Home Screen,
-// a sheet from the bottom) before anything is stored; nothing between pairing and the chat any more. Android and a
-// computer's browser have their own Install: no line there.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+// a sheet from the bottom) before anything is stored. Android and a computer's browser have their own Install: no line
+// there. HT-178: nothing pairs; signed in, the account's computers are there (Looking, NoComputer).
+//
+// HT-172: there, adding to the Home Screen is A1's first step, as the Home Screen app keeps its own storage apart from
+// Safari's and a sign-in in Safari doesn't carry over: Add Hersir to your Home Screen first, with Show me how (I1), and
+// under it Sign in here anyway with the two ways in, as the second choice. A sign-in Hersir Cloud refused
+// (`/callback?error=…`) shows one sentence and one button, the way it started (SignInFailed), never A1 again.
+import { useEffect, useState, type ReactNode } from "react";
 import {
-  ArrowLeft, Check, ChevronRight, CircleAlert, CircleCheck, CircleX, Hourglass, LoaderCircle, Monitor, MonitorOff, Moon, Plus,
-  RefreshCw, Share, Smartphone, SquarePlus, WifiOff, type LucideIcon,
+  ArrowLeft, Check, CircleAlert, LoaderCircle, Monitor, MonitorOff, Plus, RefreshCw, Share, Smartphone, SquarePlus, WifiOff, type LucideIcon,
 } from "lucide-react";
 import markSvg from "../../design/brand/mark-on-dark.svg?raw";
 import { initials } from "../lib/remote";
 import type { Host } from "../types";
 import { BottomSheet } from "../components/phone/PhoneShell";
 import { Icon } from "./Icon";
-import { notPairedText, type NotPairedWhy } from "./pair";
+import { NO_COMPUTER, SIGNED_OUT_LINE } from "./pair";
 import type { SignInVia } from "./signin";
 import { StatusDot, type Status } from "./StatusDot";
 
@@ -46,13 +50,12 @@ export function WebBar({ onBack, right }: { onBack?: () => void; right?: ReactNo
 }
 
 /** One of the PWA's own screens: the bar, then one island. `hero`: A1, whose title is Hero (HT-145). `low`: what it holds
- *  sits low on the screen, in reach of a thumb (A1, A5, A6). `fill`: it fills the island, and its `web-end` part (P1's
- *  line, P2's Cancel, P3's to P6's buttons) sits at the bottom (HT-148). */
-export function OwnScreen({ onBack, children, label, hero = false, low = false, fill = false }: {
-  onBack?: () => void; children: ReactNode; label: string; hero?: boolean; low?: boolean; fill?: boolean;
+ *  sits low on the screen, in reach of a thumb (A1, A5, A6). */
+export function OwnScreen({ onBack, children, label, hero = false, low = false }: {
+  onBack?: () => void; children: ReactNode; label: string; hero?: boolean; low?: boolean;
 }) {
   return (
-    <div className={`web-own${hero ? " web-hero" : ""}${low ? " web-low" : ""}${fill ? " web-fill" : ""}`}>
+    <div className={`web-own${hero ? " web-hero" : ""}${low ? " web-low" : ""}`}>
       <WebBar onBack={onBack} />
       <main className="web-island" aria-label={label}><div className="web-page">{children}</div></main>
     </div>
@@ -62,6 +65,12 @@ export function OwnScreen({ onBack, children, label, hero = false, low = false, 
 export function Problem({ text }: { text: string | null | undefined }) {
   if (!text) return null;
   return <p className="web-error" role="alert"><Icon icon={CircleAlert} size={18} /><span>{text}</span></p>;
+}
+
+/** HT-178: a plain line that isn't a problem, such as what an old pairing link says (`PAIRING_GONE`). */
+export function Note({ text }: { text: string | null | undefined }) {
+  if (!text) return null;
+  return <p className="web-text web-note" role="status">{text}</p>;
 }
 
 // ---- A1 Sign in, A5 Coming back, A6 Signed out ----
@@ -80,21 +89,18 @@ export const CONTINUE_EMAIL = "Continue with email";
 export const SAME_ACCOUNT = "Use the account your computer signs in with.";
 export const AGAIN_TITLE = "Sign in again";
 export const SIGNED_OUT_TITLE = "You signed out";
-/** A5's and Settings' line under a computer that stays paired. */
-export const STAYS_PAIRED = "Paired with this phone";
 
-/** A5's text: the sign-in ran out, and the computers that stay paired, by name. */
+/** A5's text: the sign-in ran out, and the account's computers it brings back, by name (HT-178: nothing to pair again). */
 export function againText(names: string[]): string {
   const ran = "Your sign-in on this phone ran out.";
   if (names.length === 0) return ran;
-  if (names.length === 1) return `${ran} ${names[0]} stays paired: sign in and it's back.`;
-  return `${ran} ${andList(names)} stay paired: sign in and they're back.`;
+  if (names.length === 1) return `${ran} Sign in and ${names[0]} is back.`;
+  return `${ran} Sign in and ${andList(names)} are back.`;
 }
 
-/** A6's text: the computers Sign out forgot, by name. */
+/** A6's text: signing in brings the account's computers back (HT-178), by name when it knew them. */
 export function signedOutText(names: string[]): string {
-  const then = "Sign in, then pair a computer to use it here again.";
-  return names.length ? `This phone forgot ${andList(names)}. ${then}` : then;
+  return names.length ? `Sign in and ${andList(names)} ${names.length === 1 ? "is" : "are"} back.` : "Sign in to use your computers here.";
 }
 
 /** Google's own G, in its four colours, on Continue with Google (Google's sign-in button rules); the one mark here with
@@ -110,9 +116,12 @@ function GoogleMark() {
   );
 }
 
-/** The two ways in, Google first; each sends the tab to Hersir Cloud and spins until it has gone. `foot`: the line under
- *  them. Back from Hersir Cloud with the browser's Back, the page may come back as it was: the buttons work again. */
-function WaysIn({ onSignIn, problem, foot }: { onSignIn: (via: SignInVia) => Promise<void>; problem?: string | null; foot: string }) {
+/** The two ways in, Google first (`only`: that one way alone); each sends the tab to Hersir Cloud and spins until it has
+ *  gone. `foot`: the line under them. Back from Hersir Cloud with the browser's Back, the page may come back as it was: the
+ *  buttons work again. */
+function WaysIn({ onSignIn, problem, foot, only }: {
+  onSignIn: (via: SignInVia) => Promise<void>; problem?: string | null; foot?: string; only?: SignInVia;
+}) {
   const [busy, setBusy] = useState<SignInVia | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -134,61 +143,74 @@ function WaysIn({ onSignIn, problem, foot }: { onSignIn: (via: SignInVia) => Pro
     <>
       <Problem text={err ?? problem} />
       <div className="web-ways">
-        {way("google", CONTINUE_GOOGLE, <GoogleMark />)}
-        {way("email", CONTINUE_EMAIL, null)}
+        {only !== "email" && way("google", CONTINUE_GOOGLE, <GoogleMark />)}
+        {only !== "google" && way("email", CONTINUE_EMAIL, null)}
       </div>
-      <p className="web-foot">{foot}</p>
+      {foot && <p className="web-foot">{foot}</p>}
     </>
   );
 }
 
 type SignInProps = { problem?: string | null; onSignIn: (via: SignInVia) => Promise<void> };
 
-/** A1's last line in Safari on an iPhone outside the Home Screen (HT-154), and its link, which opens I1. */
-export const HOME_SCREEN_FIRST = "On iPhone, add Hersir to your Home Screen first.";
+/** A1's first step in Safari on an iPhone outside the Home Screen (HT-172; HT-154 had it as the last line), its button,
+ *  which opens I1, and the line over the two ways in, the second choice there. */
+export const HOME_SCREEN_FIRST = "Add Hersir to your Home Screen first. Signing in here doesn't carry over to it.";
 export const SHOW_ME_HOW = "Show me how";
+export const SIGN_IN_ANYWAY = "Sign in here anyway";
 
 /** A1: what Hersir on this phone is for, and the two ways in. `problem`: why signing in has to happen (again). `install`:
- *  Safari on an iPhone outside the Home Screen (`notify.ts` `inIosTab`), where the last line opens I1 (HT-154). */
-export function SignIn({ problem, onSignIn, install = false }: SignInProps & { install?: boolean }) {
+ *  Safari on an iPhone outside the Home Screen (`notify.ts` `inIosTab`), where adding to the Home Screen comes first, with
+ *  Show me how (I1), and the two ways in come second, under Sign in here anyway (HT-172). */
+export function SignIn({ problem, onSignIn, install = false, note = null }: SignInProps & { install?: boolean; note?: string | null }) {
   const [how, setHow] = useState(false);
   return (
     <OwnScreen label={SIGN_IN_TITLE} hero low>
       <h1 className="t-drawer-title">{SIGN_IN_TITLE}</h1>
       <p className="web-text">{SIGN_IN_TEXT}</p>
-      <WaysIn onSignIn={onSignIn} problem={problem} foot={SAME_ACCOUNT} />
-      {install && (
-        <p className="web-foot web-install">{HOME_SCREEN_FIRST}{" "}
-          <button type="button" className="web-link" aria-haspopup="dialog" onClick={() => setHow(true)}>{SHOW_ME_HOW}</button></p>
-      )}
+      <Note text={note} />
+      {install ? (
+        <>
+          <div className="web-first">
+            <p className="web-first-text">{HOME_SCREEN_FIRST}</p>
+            <button type="button" className="btn primary web-wide" aria-haspopup="dialog" onClick={() => setHow(true)}>{SHOW_ME_HOW}</button>
+          </div>
+          <p className="web-anyway">{SIGN_IN_ANYWAY}</p>
+          <WaysIn onSignIn={onSignIn} problem={problem} foot={SAME_ACCOUNT} />
+        </>
+      ) : <WaysIn onSignIn={onSignIn} problem={problem} foot={SAME_ACCOUNT} />}
       {how && <AddToHomeScreen onClose={() => setHow(false)} />}
     </OwnScreen>
   );
 }
 
-/** A5, coming back: the sign-in on this phone ran out, and its computers stay paired; signing in brings them back.
- *  `hosts`: their names; `account`: the email address it signed in with, when known. */
+/** HT-172: Hersir Cloud refused the sign-in (`/callback?error=…`): its one sentence (`problem`), and one button, the way
+ *  it started (`via`), which starts the same sign-in again. */
+export function SignInFailed({ problem, via, onSignIn }: { problem: string; via: SignInVia; onSignIn: (via: SignInVia) => Promise<void> }) {
+  return (
+    <OwnScreen label={problem} low>
+      <div className="web-outcome" role="alert">
+        <Icon icon={CircleAlert} size={22} className="web-outcome-icon" />
+        <h1 className="t-drawer-title">{problem}</h1>
+      </div>
+      <WaysIn onSignIn={onSignIn} only={via} />
+    </OwnScreen>
+  );
+}
+
+/** A5, coming back: the sign-in on this phone ran out; signing in brings the account's computers back. `hosts`: their
+ *  names as it knew them; `account`: the email address it signed in with, when known. */
 export function SignInAgain({ hosts, account, problem, onSignIn }: SignInProps & { hosts: string[]; account: string | null }) {
   return (
     <OwnScreen label={AGAIN_TITLE} low>
       <h1 className="t-drawer-title">{AGAIN_TITLE}</h1>
       <p className="web-text">{againText(hosts)}</p>
-      {hosts.length > 0 && (
-        <ul className="web-kept" aria-label={COMPUTERS_TITLE}>
-          {hosts.map((name, i) => (
-            <li key={`${i}:${name}`}>
-              <Icon icon={Monitor} />
-              <span className="web-kept-text"><span className="web-kept-name">{name}</span><span className="web-kept-line">{STAYS_PAIRED}</span></span>
-            </li>
-          ))}
-        </ul>
-      )}
       <WaysIn onSignIn={onSignIn} problem={problem} foot={account ? `You signed in as ${account}.` : SAME_ACCOUNT} />
     </OwnScreen>
   );
 }
 
-/** A6, after Sign out: this phone forgot its computers (`hosts`, their names), and the two ways in. */
+/** A6, after Sign out: what signing in brings back (`hosts`, the computers' names), and the two ways in. */
 export function SignedOut({ hosts, problem, onSignIn }: SignInProps & { hosts: string[] }) {
   return (
     <OwnScreen label={SIGNED_OUT_TITLE} low>
@@ -199,191 +221,41 @@ export function SignedOut({ hosts, problem, onSignIn }: SignInProps & { hosts: s
   );
 }
 
-// ---- HT-148: P1 Pick a computer, P2 Check the numbers, P3 Paired, P4 to P6 Not paired ----
-// design/pwa-2/README.md, *Sign-in and pairing, as one flow*, word for word: a signed-in phone pairs by picking one of
-// the account's computers (P1, skipped with one) and checking two numbers (P2) while the computer asks; no code to type,
-// and the phone's name isn't asked (it is made from the browser, and changed in Devices).
-
-/** Settings' button that opens P1. */
-export const PAIR_TITLE = "Pair with a computer";
-export const PICK_TITLE = "Pick a computer";
-export const PICK_TEXT = "These computers are signed in to your account. The one you pick asks to add this phone.";
-/** P1's line under the list: a computer that isn't listed isn't signed in to the account. */
-export const notListedFoot = (account: string | null) =>
-  `Not listed? Open Hersir on it and sign in with ${account || "the account this phone signed in with"}.`;
-export const NO_COMPUTERS = "No computer is signed in to your account yet.";
-export const ALL_PAIRED = "This phone is paired with every computer signed in to your account.";
-/** P2. */
-export const addOnTitle = (host: string) => `Add this phone on ${host}`;
-export const addOnText = (host: string) => `${host} asks now. Check that it shows these two numbers, then click Add there.`;
-/** P3. */
-export const addedTitle = (host: string) => `${host} added this phone`;
-export const addedText = (host: string) => `Chat with the Chief on ${host} and answer what waits for you, from here.`;
-export const OPEN_CHAT = "Open the chat";
-/** P4 to P6, and a computer with Use from other devices off. */
-export const refusedTitle = (host: string) => `${host} didn't add this phone`;
-export const noAnswerTitle = (host: string) => `${host} didn't answer`;
-export const asleepTitle = (host: string) => `${host} isn't answering`;
-export const askAgain = (host: string) => `Ask ${host} again`;
-export const PICK_ANOTHER = "Pick another computer";
+// ---- HT-178: signed in means connected ----
+// Nothing pairs: the account's computers show by themselves once this browser is signed in (main.ts). P1 to P6 and the
+// QR link's screen went; what stays is the first look at the account's computers, and the one sentence without them.
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
-/** A moment as P1 and P6 say it: its time today, else its day ("08:12", "3 Dec"). */
+/** A moment as the switcher and the chat's band say it: its time today, else its day ("08:12", "3 Dec"). */
 export function sinceText(ms: number, now = Date.now()): string {
   const d = new Date(ms);
   if (d.toDateString() === new Date(now).toDateString()) return clock(ms);
   return d.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
-/** P2's countdown: "1:52 left". */
-export function leftText(until: number, now = Date.now()): string {
-  const s = Math.max(0, Math.ceil((until - now) / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left`;
-}
-
-/** The time now, a second apart. */
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
-  return now;
-}
-
-/** A computer of the account, as P1 lists it. */
-export type ComputerRow = { id: string; name: string; online: boolean; remoteOn: boolean; lastSeenAt: number | null };
-
-/** P1's line under a computer: On, Asleep since 08:12 (or Asleep), or Use from other devices off. */
-export function computerLine(c: ComputerRow, now = Date.now()): { status: Status; text: string } {
-  if (c.online && c.remoteOn) return { status: "success", text: "On" };
-  if (c.online) return { status: "off", text: "Use from other devices is off" };
-  return { status: "off", text: c.lastSeenAt ? `Asleep since ${sinceText(c.lastSeenAt, now)}` : "Asleep" };
-}
-
-/** P1: the account's computers (null while they load), each a row that asks it; the line under them. `note`: why it shows
- *  (this phone was removed from a computer); `problem`: why the last pick didn't ask; `allPaired`: none is listed because
- *  this phone is paired with each. */
-export function PickComputer({ computers, account, note, problem, onPick, onBack, allPaired = false }: {
-  computers: ComputerRow[] | null; account: string | null; note?: string | null; problem?: string | null;
-  onPick: (id: string) => void; onBack?: () => void; allPaired?: boolean;
-}) {
-  const now = useNow();
+/** The first look at the account's computers, before anything is kept: a spinner, or why it couldn't, with Try again. */
+export const LOOKING = "Looking for your computers…";
+export function Looking({ problem, onRetry }: { problem: string | null; onRetry: () => void }) {
   return (
-    <OwnScreen label={PICK_TITLE} onBack={onBack} fill>
-      <h1 className="t-drawer-title">{PICK_TITLE}</h1>
-      <Problem text={note} />
-      <p className="web-text">{PICK_TEXT}</p>
-      <Problem text={problem} />
-      {computers === null ? (
-        <div className="web-status" role="status"><Icon icon={LoaderCircle} className="spin" /><span>Looking for your computers…</span></div>
-      ) : computers.length === 0 ? <p className="web-text">{allPaired ? ALL_PAIRED : NO_COMPUTERS}</p> : (
-        <ul className="web-computers" aria-label={COMPUTERS_TITLE}>
-          {computers.map((c) => {
-            const line = computerLine(c, now);
-            return (
-              <li key={c.id}>
-                <button type="button" className="web-computer" data-online={c.online || undefined} onClick={() => onPick(c.id)}>
-                  <Icon icon={Monitor} />
-                  <span className="web-kept-text">
-                    <span className="web-kept-name">{c.name}</span>
-                    <span className="web-kept-line web-computer-line"><StatusDot status={line.status} />{line.text}</span>
-                  </span>
-                  <Icon icon={ChevronRight} size={18} className="web-computer-go" />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <p className="web-foot web-end">{notListedFoot(account)}</p>
+    <OwnScreen label={LOOKING}>
+      {problem ? (
+        <>
+          <Problem text={problem} />
+          <button type="button" className="btn web-wide" onClick={onRetry}><Icon icon={RefreshCw} />Try again</button>
+        </>
+      ) : <div className="web-status" role="status"><Icon icon={LoaderCircle} className="spin" /><span>{LOOKING}</span></div>}
     </OwnScreen>
   );
 }
 
-/** P2: the computer asks now; the two numbers it shows too, how long it waits, and Cancel. */
-export function CheckNumbers({ host, numbers, until, onCancel }: { host: string; numbers: [string, string]; until: number; onCancel: () => void }) {
-  const now = useNow();
+/** No computer on the account yet: the one sentence, and no button. A computer that signs in shows up by itself. `note`:
+ *  what an old pairing link says, over it. */
+export function NoComputer({ note = null }: { note?: string | null }) {
   return (
-    <OwnScreen label={addOnTitle(host)} fill>
-      <h1 className="t-drawer-title">{addOnTitle(host)}</h1>
-      <p className="web-text">{addOnText(host)}</p>
-      <div className="web-numbers" role="group" aria-label="The two numbers">
-        {numbers.map((n, i) => <span key={i} className="web-number">{n}</span>)}
-      </div>
-      <p className="web-waiting" role="status">Waiting for {host} · {leftText(until, now)}</p>
-      <button type="button" className="btn web-wide web-end" onClick={onCancel}>Cancel</button>
-    </OwnScreen>
-  );
-}
-
-/** P2 before the request is sent: the computer is being asked. */
-export function Asking({ host, onCancel }: { host: string; onCancel: () => void }) {
-  return (
-    <OwnScreen label={addOnTitle(host)} fill>
-      <h1 className="t-drawer-title">{addOnTitle(host)}</h1>
-      <div className="web-status" role="status"><Icon icon={LoaderCircle} className="spin" /><span>Asking {host}…</span></div>
-      <button type="button" className="btn web-wide web-end" onClick={onCancel}>Cancel</button>
-    </OwnScreen>
-  );
-}
-
-/** P3: the computer added this phone; Open the chat. */
-export function Paired({ host, onOpen }: { host: string; onOpen: () => void }) {
-  const opened = useRef<HTMLButtonElement>(null);
-  useEffect(() => { opened.current?.focus(); }, []);
-  return (
-    <OwnScreen label={addedTitle(host)} fill>
-      <div className="web-outcome" role="status">
-        <Icon icon={CircleCheck} size={22} className="web-outcome-icon success" />
-        <h1 className="t-drawer-title">{addedTitle(host)}</h1>
-        <p className="web-text">{addedText(host)}</p>
-      </div>
-      <button ref={opened} type="button" className="btn primary web-wide web-end" onClick={onOpen}>{OPEN_CHAT}</button>
-    </OwnScreen>
-  );
-}
-
-/** P4 (Not this phone), P5 (no answer in 2 minutes), P6 (asleep, or Hersir closed there; `lastSeenAt`) and a computer with
- *  Use from other devices off: what happened, Ask PC again, and Pick another computer when there is another. */
-export function NotPairedScreen({ host, why, lastSeenAt, onAgain, onOther }: {
-  host: string; why: NotPairedWhy; lastSeenAt?: number | null; onAgain: () => void; onOther?: () => void;
-}) {
-  const title = why === "refused" ? refusedTitle(host) : why === "expired" ? noAnswerTitle(host) : asleepTitle(host);
-  const icon = why === "refused" ? CircleX : why === "expired" ? Hourglass : Moon;
-  return (
-    <OwnScreen label={title} fill>
-      <div className="web-outcome" role="alert">
-        <Icon icon={icon} size={22} className={`web-outcome-icon${why === "refused" ? " danger" : ""}`} />
-        <h1 className="t-drawer-title">{title}</h1>
-        <p className="web-text">{notPairedText(why, host)}</p>
-        {why === "asleep" && lastSeenAt ? <p className="web-kept-line web-computer-line"><StatusDot status="off" />Last seen at {sinceText(lastSeenAt)}</p> : null}
-      </div>
-      <div className="web-ways web-end">
-        <button type="button" className="btn primary web-wide" onClick={onAgain}>{askAgain(host)}</button>
-        {onOther && <button type="button" className="btn web-wide" onClick={onOther}>{PICK_ANOTHER}</button>}
-      </div>
-    </OwnScreen>
-  );
-}
-
-// ---- The QR link (GA-397), for a phone that wasn't signed in when it scanned it ----
-
-export type PairingView =
-  | { kind: "waiting"; until: number }
-  | { kind: "paired" }
-  | { kind: "refused"; message: string };
-
-/** The link's pairing: the computer that showed it asks now; Waiting for PC with how long the link works, and Cancel; then
- *  P3. HT-148: the phone's name isn't asked here. */
-export function PairWait({ host, view, onCancel, onOpen }: { host: string; view: PairingView; onCancel: () => void; onOpen: () => void }) {
-  const now = useNow();
-  if (view.kind === "paired") return <Paired host={host} onOpen={onOpen} />;
-  return (
-    <OwnScreen label={addOnTitle(host)} fill>
-      <h1 className="t-drawer-title">{addOnTitle(host)}</h1>
-      <p className="web-text">{host} asks now: click Add there.</p>
-      {view.kind === "refused" && <Problem text={view.message} />}
-      {view.kind === "waiting" && <p className="web-waiting" role="status">Waiting for {host} · {leftText(view.until, now)}</p>}
-      <button type="button" className="btn web-wide web-end" onClick={onCancel}>Cancel</button>
+    <OwnScreen label="No computer yet">
+      <Note text={note} />
+      <p className="web-none" role="status"><Icon icon={Monitor} size={22} /><span>{NO_COMPUTER}</span></p>
     </OwnScreen>
   );
 }
@@ -475,18 +347,17 @@ export function AsleepBand({ host, since, onSwitch }: { host: string; since: num
 
 // ---- P3 The computer chip; C10 Switch computer ----
 
-const clockOf = (ms: number) => clock(ms);
-
 /** A host's line in the switcher. */
 export function hostLine(h: Host, selected: boolean): string {
   switch (h.state) {
     case "connected":
     case "this": return selected ? `Connected · you work on ${h.name} now` : "Connected";
     case "connecting": return "Connecting…";
-    case "offline": return h.offlineSince ? `Offline since ${clockOf(h.offlineSince)}` : "Offline";
+    case "offline": return h.offlineSince ? `Offline since ${sinceText(h.offlineSince)}` : "Offline";
     case "remote_off": return `Remote use is off on ${h.name}`;
     case "old_version": return `Update Hersir on ${h.name}`;
     case "removed": return `This device was removed from ${h.name}`;
+    case "signed_out": return SIGNED_OUT_LINE;
   }
 }
 
@@ -515,23 +386,24 @@ export function HostChip({ host, onOpen }: { host: Host; onOpen: () => void }) {
 }
 
 /** C10's line under a computer's name in Switch computer: its state, after its dot (`status`; none while it connects, which
- *  shows a spinner). On: success; asleep (offline), remote use off or an old Hersir: the hollow ring; removed: danger. */
+ *  shows a spinner). On: success; asleep (offline, since it was last seen), remote use off, an old Hersir or signed out
+ *  (HT-178): the hollow ring; removed: danger. */
 export function computerState(h: Host): { status: Status | null; text: string } {
   switch (h.state) {
     case "connected":
     case "this": return { status: "success", text: "On" };
     case "connecting": return { status: null, text: "Connecting…" };
-    case "offline": return { status: "off", text: h.offlineSince ? `Asleep since ${clockOf(h.offlineSince)}` : "Asleep" };
+    case "offline": return { status: "off", text: h.offlineSince ? `Asleep since ${sinceText(h.offlineSince)}` : "Asleep" };
     case "remote_off": return { status: "off", text: `Remote use is off on ${h.name}` };
     case "old_version": return { status: "off", text: `Update Hersir on ${h.name}` };
     case "removed": return { status: "danger", text: `This device was removed from ${h.name}` };
+    // HT-178: a clear state in the list, not an error after picking it
+    case "signed_out": return { status: "off", text: SIGNED_OUT_LINE };
   }
 }
 
 /** The title of Switch computer, and of the list in Devices (design/pwa-2, *Words that change*). */
 export const COMPUTERS_TITLE = "Computers";
-/** Switch computer's last row: pair one more computer with this phone (S3). */
-export const ADD_COMPUTER = "Add a computer";
 
 /** HT-137: the switcher's title and headings with Teams (HT-134's TW01). */
 export const SWITCHER_TITLE = "Switch to";
@@ -546,11 +418,11 @@ export type SwitcherWorkspaces = {
 /** Switch computer's focus when it opens: the computer the chat works on, else the first. */
 const CURRENT_FIRST = [".computer-row[aria-current='true']", ".computer-row"];
 
-/** C10, Switch computer: a sheet from the bottom with Computers, a row per computer of the account that this phone paired
- *  with (its name, its state as a dot and a few words, a check on the one the chat works on; a tap switches the chat to
- *  it), and Add a computer. */
-export function SwitchComputer({ hosts, selected, onPick, onPair, onClose, workspaces = null }: {
-  hosts: Host[]; selected: string | null; onPick: (id: string) => void; onPair: () => void; onClose: () => void;
+/** C10, Switch computer: a sheet from the bottom with Computers, a row per computer of the account (its name, its state as
+ *  a dot and a few words, a check on the one the chat works on; a tap switches the chat to it). HT-178: only a switcher:
+ *  every computer of the account is there by itself, so nothing is added here. */
+export function SwitchComputer({ hosts, selected, onPick, onClose, workspaces = null }: {
+  hosts: Host[]; selected: string | null; onPick: (id: string) => void; onClose: () => void;
   /** HT-137: with Teams, the switcher's workspaces (HT-134's TW01), and Make a workspace. A workspace open, no computer is. */
   workspaces?: SwitcherWorkspaces | null;
 }) {
@@ -578,7 +450,6 @@ export function SwitchComputer({ hosts, selected, onPick, onPair, onClose, works
           );
         })}
       </ul>
-      <button type="button" className="computer-add" onClick={() => { onClose(); onPair(); }}><Icon icon={Plus} />{ADD_COMPUTER}</button>
       {workspaces && (
         <>
           <h3 className="switch-head">{WORKSPACES_HEAD}</h3>

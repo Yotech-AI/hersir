@@ -205,7 +205,7 @@ describe("OK and Approve all", () => {
   it("keeps a call's Approve and Discard, after Approve all and before the cards' OK", () => {
     const tree = call({ actions: [action("p1")], cards: [card(40)], threadId: "c1", onError: () => {} });
     const names = elements(tree).map((e) => e.props.name).filter(Boolean);
-    expect(names).toEqual(["all", "approve:p1", "discard:p1", "ok:t40"]);
+    expect(names).toEqual(["all", "discard:p1", "approve:p1", "ok:t40"]);
   });
 });
 

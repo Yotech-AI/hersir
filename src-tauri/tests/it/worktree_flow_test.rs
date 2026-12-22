@@ -489,11 +489,16 @@ async fn remove_anyway_stashes_the_uncommitted_changes_then_removes_the_worktree
     assert_eq!(std::fs::read_to_string(repo.join("draft.md")).unwrap(), "unsaved\n");
 }
 
+// HT-168: Remove anyway is only for a branch whose commits are all on a remote; before that, its commit keeps the worktree
+// with nothing stashed (it used to put the change in the stash and remove the worktree anyway).
 #[tokio::test]
 async fn remove_anyway_keeps_a_branch_with_commits_main_doesnt_have() {
     let tmp = real_tempdir();
     let st = gizai_lib::test_state(tmp.path());
     let repo = git_repo(tmp.path());
+    let bare = tmp.path().join("origin.git");
+    git(tmp.path(), &["init", "-q", "--bare", bare.to_str().unwrap()]);
+    git(&repo, &["remote", "add", "origin", bare.to_str().unwrap()]);
     let a = gizai_lib::test_task(&st, repo.to_str().unwrap(), "backend");
     gizai_lib::runs::run_once(&st, &a, None, Some(FAKE.into())).await.unwrap();
     finish(&st, &a, "done");
@@ -503,6 +508,15 @@ async fn remove_anyway_keeps_a_branch_with_commits_main_doesnt_have() {
     commit_all(&wt, "the card's own work");
     std::fs::write(wt.join("notes.md"), "unsaved\n").unwrap();
 
+    // not pushed: it stays, says why, and nothing goes into the stash
+    let r = gizai_lib::worktrees::remove_anyway(&st, &a).unwrap();
+    assert!(!r.removed, "{r:?}");
+    assert_eq!(r.note, format!("kept its worktree: branch {branch} has 1 commit that is on neither main nor a remote"));
+    assert!(wt.join("notes.md").is_file() && wt.join("feature.rs").is_file());
+    assert_eq!(stashes(&repo), "", "nothing went into the stash");
+
+    // pushed: Remove anyway stashes the change and removes the worktree, and the branch stays with its commit
+    git(&wt, &["push", "-q", "origin", &branch]);
     let r = gizai_lib::worktrees::remove_anyway(&st, &a).unwrap();
     assert!(r.removed, "{r:?}");
     assert_eq!(r.note, format!("put its 1 uncommitted change in git's stash as \"{id} leftover, removed in Settings\", removed its worktree \

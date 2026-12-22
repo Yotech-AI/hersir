@@ -71,7 +71,7 @@ that researches a feature before it's built.
 - **The Editor and Terminal, built in.** Open a project or a card's worktree, see its git status and edit it, with your own shell in a panel under the code or on its own page. [Read more](docs/features/editor-and-terminal.md)
 - **Memory.** The Chief and you keep notes for later; agents read each repository's AGENTS.md. [Read more](docs/features/memory.md)
 - **Your own CLI setup.** What an agent may run, its MCP servers, hooks and skills are your CLI's own settings: Hersir keeps no tool rules, server list or logins of its own. [Read more](docs/features/tools.md)
-- **What waits for you.** Questions, approvals, commands to run and cards to review wait for you at the end of the chat. [Read more](docs/features/chief.md#what-waits-for-you)
+- **What waits for you.** Questions, approvals, commands to run and cards to review wait for you in the corner of the chat. [Read more](docs/features/chief.md#what-waits-for-you)
 
 ## Install
 
@@ -146,7 +146,7 @@ Please send us the file of the start that crashed, and say roughly when it happe
 - [Linux, macOS and Windows](docs/PLATFORMS.md): what differs on each system.
 - [Releasing](docs/RELEASING.md): how a release is made, and how Hersir updates itself.
 - [Paid features](docs/PAID-FEATURES.md): the plan for paid hosted services; the app stays free.
-- [Hersir on your other computers](docs/remote.md): the connection to Hersir Cloud's relay, pairing, the encrypted session, what a device may do on its host (the allowlist), the host's events, files between a host and a device (up to 100 MB, kept 24 hours in `remote-uploads`), the host's directory, and two Hersirs on one computer for testing.
+- [Hersir on your other computers](docs/remote.md): the connection to Hersir Cloud's relay, your account's devices, the encrypted session, what a device may do on its host (the allowlist), the host's events, files between a host and a device (up to 100 MB, kept 24 hours in `remote-uploads`), the host's directory, and two Hersirs on one computer for testing.
 
 ## Development
 
