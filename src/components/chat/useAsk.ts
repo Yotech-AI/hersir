@@ -17,6 +17,8 @@ import type { ChatAsk, ChatItem } from "../../types";
 export type AskPlaces = {
   onAnswer?: (itemId: string, text: string) => Promise<void>;
   place?: (itemId: string) => { at: number; current: boolean } | undefined;
+  /** The ask the sheet above the text box holds: in the chat it is one line. */
+  docked?: (itemId: string) => boolean;
 };
 export const AskContext = createContext<AskPlaces>({});
 
@@ -25,7 +27,7 @@ export const AskContext = createContext<AskPlaces>({});
 export const sendAnswer = (id: string, text: string) => mainChat().then((c) => sendChat(c.id, text, null, [], id)).then(() => undefined);
 
 /** What a block knows of its ask before chatItem answers: what the message, the call or the entry of Waiting for you said. */
-export type AskSeed = Partial<Pick<ChatAsk, "title" | "taskIds" | "tasks" | "answers" | "recommended" | "waiting" | "answeredAt" | "dismissedAt" | "closed">>
+export type AskSeed = Partial<Pick<ChatAsk, "title" | "taskIds" | "tasks" | "answers" | "recommended" | "waiting" | "answeredAt" | "dismissedAt" | "closed" | "questions">>
   & { kind: ChatAsk["kind"] };
 
 type Read = Partial<ChatItem>;
@@ -52,13 +54,14 @@ export function useAsk({ id, seed, text, at, current }: { id: string; seed: AskS
   const answers = a.answers ?? [];
   const body = text ?? a.bodyMd ?? "";
 
-  /** Sends ready answer `n`. */
-  const send = (n: number) => {
-    const answer = answers[n];
-    if (answer === undefined || !waits || pending.busy) return;
+  /** Sends `text` as the answer; `key` is what spins until it is in (Chief questions: the picks, as answerText words them). */
+  const answer = (key: string, text: string) => {
+    if (!waits || pending.busy) return;
     setErr(null);
-    pending.act(`row:${n}`, () => (ctx.onAnswer ?? sendAnswer)(id, answer).then(() => true), fail);
+    pending.act(key, () => (ctx.onAnswer ?? sendAnswer)(id, text).then(() => true), fail);
   };
+  /** Sends ready answer `n`. */
+  const send = (n: number) => { if (answers[n] !== undefined) answer(`row:${n}`, answers[n]); };
   /** Type your own answer: the next message answers it, with the cursor in the text box. */
   const own = () => {
     go({ page: "chat", item: id });
@@ -68,5 +71,5 @@ export function useAsk({ id, seed, text, at, current }: { id: string; seed: AskS
   /** The attribute up and down above the text box find the block by. */
   const attr = placed ? { [blockAttr]: placed.at } : {};
 
-  return { a, state, waits, err, pending, answers, body, send, own, dismiss, placed, attr };
+  return { a, state, waits, err, pending, answers, body, answer, send, own, dismiss, placed, attr };
 }

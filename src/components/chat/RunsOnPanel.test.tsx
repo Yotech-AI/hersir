@@ -299,14 +299,14 @@ describe("the trigger's styles: 'Chief ·' never gives way, the model's name doe
     expect(rule(".runs-on-trigger-changes").get("flex")).toBe("none");
     const btn = rule(".composer-pills .btn.runs-on-trigger-btn");
     expect(btn.get("min-width")).toBe("0");
-    expect(btn.get("height")).toBe("24px");
+    expect(btn.get("height")).toBe("28px");
   });
 
-  it("opens the panel from the row under the box, on its right edge, no wider than it and no taller than the window leaves", () => {
+  it("opens the panel from the box's bottom row, on its right edge, no wider than it and no taller than the window leaves", () => {
     const pop = rule(".pop.runs-on-panel");
     expect(pop.get("max-height")).toMatch(/100vh/);
     expect(pop.get("overflow")).toBe("auto");
-    const inRow = rule(".composer-foot .pop.runs-on-panel");
+    const inRow = rule(".composer-actions .pop.runs-on-panel");
     expect(inRow.get("right")).toBe("0");
     expect(inRow.get("width")).toBe("min(660px, 100%)");
   });

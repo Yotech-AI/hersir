@@ -70,7 +70,7 @@ impl Board {
     /// `by` asks about `cards` in `thread`: the item's id.
     fn ask_in(&self, by: &str, thread: &str, kind: &str, title: &str, cards: &[&str], body: &str) -> String {
         chat::add_item(&self.st.db, by, thread, &chat::NewItem { title: title.into(), kind: kind.into(), task_ids: cards.iter().map(|c| c.to_string()).collect(),
-            body_md: body.into(), answers: vec![], run_id: None, recommended: None }).unwrap().item.id
+            body_md: body.into(), answers: vec![], run_id: None, recommended: None, questions: vec![] }).unwrap().item.id
     }
     /// The Chief asks about `cards` in the main chat.
     fn ask(&self, kind: &str, title: &str, cards: &[&str], body: &str) -> String {

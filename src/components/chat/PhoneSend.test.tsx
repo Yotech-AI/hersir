@@ -170,11 +170,12 @@ describe("the answer on a phone (HT-149, C3)", () => {
     expect(html).toContain("Two cards wait for you.");
   });
 
-  it("on the desktop the same answer keeps a tool card for each step", () => {
+  it("on the desktop the same answer's steps are T3 Code's one line instead (StepsFold), closed once it is answered", () => {
     layout.phone = false;
     const html = strip(renderToStaticMarkup(<MessageGroup g={group} agentRole="lead" />));
     expect(html).not.toContain("steps-line");
-    expect(html.match(/class="tool-card[ "]/g)?.length).toBe(3);
+    expect(html).toContain('<div class="steps-fold"><button type="button" class="steps-head" aria-expanded="false">3 steps');
+    expect(html).not.toMatch(/class="tool-card[ "]/);
   });
 
   it("while it works the status line has the live dot and the step with its time; the desktop keeps Hersir's mark", () => {

@@ -31,7 +31,7 @@ The Chief's answers run on your own Claude Code setup, as when you type \`claude
 - Claude Code's own memory off: the Chief keeps its notes in [memory](memory.md);
 - the secrets in Hersir's own environment out of it.
 
-So the Chief may now use what your Claude Code allows, like web search or a tool of one of your MCP servers. A tool your rules don't allow asks you first: the question waits under [Waiting for you](#what-waits-for-you), like "The Chief asks to run a command" with the command, or "The Chief asks to use WebFetch" with the page. A Coordinator's question waits there too, with its project: "HT's Coordinator asks to run a command".
+So the Chief may now use what your Claude Code allows, like web search or a tool of one of your MCP servers. A tool your rules don't allow asks you first. The answer waits on it, so the question slides up in the sheet above the text box, before the Chief's own questions ([What waits for you](#what-waits-for-you)), like "The Chief asks to run a command" with the command, or "The Chief asks to use WebFetch" with the page. A Coordinator's question goes there too, with its project: "HT's Coordinator asks to run a command".
 
 - **Allow** runs it this once.
 - **Always allow** runs it, and Claude Code keeps the rule it suggested, so it asks no more for that.
@@ -56,7 +56,7 @@ describe("chief.md: Your own Claude Code setup (HT-17)", () => {
   });
 
   it("What waits for you names the three answers, and the outside tools paragraph the tools your setup gives", () => {
-    expect(chief).toContain("And what its Claude Code, or a Coordinator's, asks before a tool runs, with Deny, Always allow and Allow ([Your own Claude Code setup](#your-own-claude-code-setup)).");
+    expect(chief).toContain("What its Claude Code, or a Coordinator's, asks before a tool runs isn't listed here: the answer waits on it, so it is the sheet above the text box, before any question, with Deny, Always allow and Allow, and the pill doesn't count it ([Your own Claude Code setup](#your-own-claude-code-setup)).");
     expect(chief).toContain("A chat answer has the tools your own Claude Code setup gives it ([Your own Claude Code setup](#your-own-claude-code-setup)), as Claude Code lists them when it starts.");
     expect(chief).toContain("Read, Glob, Grep and TodoWrite never mark an answer. A tool that asks you first marks it when the Chief calls it, also when you then deny it.");
     expect(chief).not.toContain("A chat answer has Read, Glob and Grep, web search and fetching pages while Web is on");

@@ -6,9 +6,9 @@
 // - the one line a block folds to: "You answered: …", "You dismissed it", "Closed by HT Coordinator: …";
 // - the asker's pick: `recommended` counts from 1.
 import { describe, expect, it } from "vitest";
-import { askedCall, askState, asksWho, CHIEF_ASKS, foldLine, isPick, lastAnswerAsks, messageAsker, TYPE_OWN, waitingAsker } from "./asks";
+import { answerText, askedCall, askState, asksWho, CHIEF_ASKS, foldLine, isPick, lastAnswerAsks, messageAsker, oneClick, pickedIn, questionsOf, TYPE_OWN, waitingAsker } from "./asks";
 import { groupMessages } from "./chat";
-import type { ChatAsk, ChatMessage } from "../types";
+import type { AskQuestion, ChatAsk, ChatMessage } from "../types";
 
 const T0 = new Date(2026, 11, 15, 10, 0).getTime();
 const META = { kind: "coordinator", project: "HT", thread: "ht-thread" };
@@ -160,5 +160,49 @@ describe("the asker's pick and the last row", () => {
 
   it("the last row says Type your own answer", () => {
     expect(TYPE_OWN).toBe("Type your own answer");
+  });
+});
+
+// Chief questions (tickets/chief-questions.md): an ask with a line under its answers, previews, several picks or several
+// questions has `questions`; a plain one is one question of its answers. What your picks send is what the Chief hears.
+describe("an ask's questions, and what your picks send", () => {
+  const q = (question: string, labels: string[], o: Partial<AskQuestion> = {}): AskQuestion =>
+    ({ question, answers: labels.map((label) => ({ label })), recommended: null, multiple: false, ...o });
+
+  it("a plain ask is one question of its answers and its pick; one with questions is them", () => {
+    expect(questionsOf({ answers: ["Yes", "No"], recommended: 2 })).toEqual([{ question: "", answers: [{ label: "Yes" }, { label: "No" }], recommended: 2, multiple: false }]);
+    expect(questionsOf({ answers: [] })).toEqual([{ question: "", answers: [], recommended: null, multiple: false }]);
+    const qs = [q("Which?", ["A", "B"]), q("Where?", ["C", "D"])];
+    expect(questionsOf({ answers: ["A", "B"], questions: qs })).toBe(qs);
+    expect(questionsOf({ answers: ["A"], questions: [] })).toEqual([q("", ["A"])]);
+  });
+
+  it("one question: the labels picked, joined by commas, in the answers' order", () => {
+    expect(answerText([q("", ["Postgres", "SQLite", "MySQL"], { multiple: true })], [[2, 0]])).toBe("Postgres, MySQL");
+    expect(answerText([q("", ["Postgres"])], [[0]])).toBe("Postgres");
+  });
+
+  it("several questions: a line each, the question and then its answer", () => {
+    const qs = [q("Which database?", ["Postgres", "SQLite"]), q("Jobs that run first", ["Import", "Export", "Mail"], { multiple: true })];
+    expect(answerText(qs, [[0], [1, 2]])).toBe("Which database? Postgres\nJobs that run first: Export, Mail");
+  });
+
+  it("which answers your answer picked, when it is read again", () => {
+    const one = q("", ["Postgres", "SQLite"]), many = q("", ["Postgres", "SQLite", "MySQL"], { multiple: true });
+    expect(pickedIn("Postgres", one, 0)).toBe(true);
+    expect(pickedIn("Postgres", one, 1)).toBe(false);
+    expect(pickedIn("Postgres, MySQL", many, 2)).toBe(true);
+    expect(pickedIn("Postgres, MySQL", many, 1)).toBe(false);
+    expect(pickedIn(null, one, 0)).toBe(false);
+  });
+});
+
+describe("Chief questions: whether one click on a ready answer answers the ask", () => {
+  const q = (multiple: boolean) => ({ question: "", answers: [{ label: "A" }, { label: "B" }], multiple });
+  it("a plain ask, or one question with lines under its answers: yes; several picks or several questions: no", () => {
+    expect(oneClick({})).toBe(true);
+    expect(oneClick({ questions: [q(false)] })).toBe(true);
+    expect(oneClick({ questions: [q(true)] })).toBe(false);
+    expect(oneClick({ questions: [q(false), q(false)] })).toBe(false);
   });
 });

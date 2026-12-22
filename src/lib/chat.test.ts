@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyDraft, chatRunsOn, dayLabel, groupMessages, highlight, hitAuthor, RECENT_MAX, snippet, startsDay, timeOfDay, toolCard, toolName, withSnapshot,
-  type DraftChange, type LiveDraft } from "./chat";
+import { applyDraft, chatRunsOn, dayLabel, editedOf, editedText, groupMessages, highlight, hitAuthor, RECENT_MAX, replyQuote, snippet, startsDay, timeOfDay, toolCard,
+  toolKind, toolName, turnIn, turnsOf, withSnapshot, type DraftChange, type Group, type LiveDraft } from "./chat";
 import type { ChatMessage } from "../types";
 
 const base: ChatMessage = { id: "m", threadId: "t", role: "tool", authorId: "a", authorName: "Team Lead", bodyMd: null, runId: "r", toolName: null, tool: null, createdAt: 1_000_000 };
@@ -41,6 +41,27 @@ describe("toolCard", () => {
   it("words Claude Code's own tools and passes unknown ones through", () => {
     expect(toolCard(tool("Read", { input: { file_path: "/srv/kade/README.md" }, result: "x", isError: false }))).toMatchObject({ verb: "Read a file", label: "README.md" });
     expect(toolCard(tool("mcp__other__thing", { input: {}, result: "x", isError: false })).verb).toBe("mcp__other__thing");
+  });
+});
+
+describe("toolKind: the icon a tool's row gets (T3 Code's work log)", () => {
+  it("reading, searching, writing, agents, asking, the web and git each have theirs; anything else the wrench", () => {
+    const kinds = Object.fromEntries([
+      "Read", "mcp__hersir__get_task", "mcp__hersir__list_projects", "mcp__hersir__check_board", "mcp__gizai__read_doc", "mcp__hersir__memory_read",
+      "Grep", "Glob", "mcp__hersir__memory_search",
+      "mcp__hersir__create_task", "mcp__hersir__update_task", "mcp__hersir__move_task", "mcp__hersir__write_doc", "mcp__hersir__memory_append",
+      "mcp__hersir__start_agent_run", "mcp__hersir__hand_to_coordinator",
+      "mcp__hersir__ask_you", "WebFetch", "WebSearch", "mcp__hersir__merge_pull_request", "mcp__linear__list_issues", "Bash",
+    ].map((n) => [n, toolKind(n)]));
+    expect(kinds).toEqual({
+      Read: "read", mcp__hersir__get_task: "read", mcp__hersir__list_projects: "read", mcp__hersir__check_board: "read", mcp__gizai__read_doc: "read",
+      mcp__hersir__memory_read: "read",
+      Grep: "search", Glob: "search", mcp__hersir__memory_search: "search",
+      mcp__hersir__create_task: "edit", mcp__hersir__update_task: "edit", mcp__hersir__move_task: "edit", mcp__hersir__write_doc: "edit",
+      mcp__hersir__memory_append: "edit",
+      mcp__hersir__start_agent_run: "agent", mcp__hersir__hand_to_coordinator: "agent",
+      mcp__hersir__ask_you: "ask", WebFetch: "web", WebSearch: "web", mcp__hersir__merge_pull_request: "git", mcp__linear__list_issues: "other", Bash: "terminal",
+    });
   });
 });
 
@@ -251,5 +272,69 @@ describe("who wrote a message that Earlier chats found", () => {
     expect(hitAuthor({ role: "user", authorName: "Jeffrey" })).toBe("You");
     expect(hitAuthor({ role: "agent", authorName: "Kees" })).toBe("Kees");
     expect(hitAuthor({ role: "agent", authorName: null })).toBe("Chief");
+  });
+});
+
+// T3 Code's turn map (TurnMap.tsx): a turn per group of your messages, with your words and the start of the answer after it
+describe("the chat's turns", () => {
+  let n = 0;
+  const m = (role: string, bodyMd: string, more: Partial<ChatMessage> = {}): ChatMessage => ({ id: `t${++n}`, threadId: "c1", role, bodyMd, createdAt: n, ...more });
+  const g = (side: Group["side"], ...items: ChatMessage[]): Group => ({ side, key: items[0]!.id, at: items[0]!.createdAt, items });
+  const groups: Group[] = [
+    g("system", m("system", "Hersir moved this chat.")),
+    g("user", m("user", "What's **left** on [Kade](hersir:project/KADE)?"), m("user", "Before Friday.")),
+    g("agent", m("agent", "I'll look."), m("tool", "Called list_tasks", { toolName: "mcp__hersir__list_tasks" }), m("agent", "## Four cards\n\n- `KADE-1` export")),
+    g("user", m("user", "Split it")),
+    g("system", m("system", "Stopped.")),
+    g("user", m("user", "Go on")),
+    g("agent", m("agent", "Done.")),
+  ];
+
+  it("is one per group of yours, with its place, its words and the start of the answer after it, as plain lines", () => {
+    expect(turnsOf(groups)).toEqual([
+      { at: 1, key: groups[1]!.key, you: "What's left on Kade? Before Friday.", answer: "I'll look. Four cards KADE-1 export" },
+      { at: 3, key: groups[3]!.key, you: "Split it", answer: "" },
+      { at: 5, key: groups[5]!.key, you: "Go on", answer: "Done." },
+    ]);
+  });
+
+  it("cuts long words to a line", () => {
+    const [t] = turnsOf([g("user", m("user", "word ".repeat(60))), g("agent", m("agent", "answer ".repeat(60)))]);
+    expect(t!.you.length).toBeLessThanOrEqual(81);
+    expect(t!.you.endsWith("…")).toBe(true);
+    expect(t!.answer.length).toBeLessThanOrEqual(161);
+  });
+
+  it("the turn in view: the last that starts at or above the group in view, else the first", () => {
+    const turns = turnsOf(groups);
+    expect([0, 1, 2, 3, 4, 5, 6].map((first) => turnIn(turns, first))).toEqual([0, 0, 0, 1, 1, 2, 2]);
+  });
+});
+
+// Jeffrey's Reply and Edit (T3 Code's hover buttons): Reply quotes the start of an answer in the box; an edited message goes
+// again at the end of the chat, its first line saying what it replaces, for the Chief, and the chat shows that as "Edited"
+describe("Reply and Edit", () => {
+  it("Reply: the answer's start as a plain one-line quote, then a blank line", () => {
+    expect(replyQuote("## Four cards\n\n- **KADE-1** export")).toBe("> Four cards KADE-1 export\n\n");
+    expect(replyQuote("word ".repeat(80)).length).toBeLessThanOrEqual(206);
+  });
+
+  it("Edit: the new text after a line that names the message it replaces, which reads back as that message and the text", () => {
+    const sent = editedText("Split off a smaller first step", "Split off a smaller first step, and move it to next week");
+    expect(sent).toBe('[Edited: replaces my earlier message "Split off a smaller first step"]\n\nSplit off a smaller first step, and move it to next week');
+    expect(editedOf(sent)).toEqual({ was: "Split off a smaller first step", text: "Split off a smaller first step, and move it to next week" });
+  });
+
+  it("Edit of an edited message names its text, not its line; quotes and brackets in it don't break the line", () => {
+    const once = editedText("Keep 60", "Keep 90");
+    expect(editedOf(editedText(once, "Keep 120"))!.was).toBe("Keep 90");
+    expect(editedOf(editedText('Say "hi" [now]', "x"))!.was).toBe("Say 'hi' [now'");
+  });
+
+  it("a message that only looks like one isn't edited, and the turn map shows an edited message's own text", () => {
+    expect(editedOf("[Edited: replaces my earlier message \"x\"] no blank line")).toBeNull();
+    expect(editedOf("Edited: replaces my earlier message")).toBeNull();
+    const you: ChatMessage = { id: "e1", threadId: "c1", role: "user", bodyMd: editedText("Keep 60", "Keep 90"), createdAt: 1 };
+    expect(turnsOf([{ side: "user", key: "e1", at: 1, items: [you] }])[0]!.you).toBe("Keep 90");
   });
 });

@@ -487,12 +487,12 @@ a.member:hover { border-color: var(--line-2); }
 .board-wrap { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .board-wrap .board { flex: 1; }
 /* HT-31 (Figma frame 23): the chat's text box under the board and the list, centred, at most 760 wide. The board's columns
-   end above it. HT-78: the box is the Chief chat's (.composer-tall, its row at the foot, the @ hint under it), with the
-   chat's spacing: a banner 10px above the box, the hint 6px under it. */
+   end above it. HT-78: the box is the Chief chat's (.composer-tall, its row at the foot with +, the pills and Send), with
+   the chat's spacing: a banner 10px above the box. */
 .board-ask { flex: none; display: flex; justify-content: center; padding: 8px 12px 12px; }
 .board-ask-col { width: min(760px, 100%); }
-/* while the box's code loads: the empty box's height (112 at 16px) and the hint's row (34), so the board doesn't move */
-.board-ask-wait { height: calc(3em + 64px); margin-bottom: 34px; font-size: var(--fs-chat, var(--fs)); cursor: default; }
+/* while the box's code loads: the empty box's height (108 at 16px), so the board doesn't move */
+.board-ask-wait { height: calc(3em + 60px); font-size: var(--fs-chat, var(--fs)); cursor: default; }
 .toolbar .search-input { width: 220px; height: calc(28px + var(--ui-box, 0px)); }
 /* HT-42 (Figma hersir-slim, frame 23 Board): the Tasks page's controls are in its top bar; the island toolbar of GA-293 is
    gone. Left to right: the page's name (14, semibold), the project select (28 high, a 1px line-2, radius 8, a chevron),
@@ -1264,6 +1264,7 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   .web-app.phone .tool-card .tc-row { min-height: var(--size-touch); }
   .web-app.phone .tool-card a.tc-label { display: flex; align-items: center; align-self: stretch; }
   .web-app.phone .tool-card .tc-more { width: var(--size-touch); height: var(--size-touch); }
+  .web-app.phone .steps-head { min-height: var(--size-touch); }
   /* HT-29: the rows of the cards-made block: touch height, and what a card builds on left out */
   .web-app.phone .made-row { min-height: var(--size-touch); }
   .web-app.phone .made-after { display: none; }
@@ -1281,6 +1282,7 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   .web-app.phone .phone-page { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .web-app.phone .phone-island > .chat-main, .web-app.phone .phone-page > .chat-main { flex: 1; border-radius: 0; background: none; }
   .web-app.phone .chat-col { max-width: none; padding: 14px; }
+  .web-app.phone .turn-map { display: none; }
   /* HT-10: Earlier chats above the first message and Back to the chat over an earlier one, each 44 high to tap */
   .web-app.phone .chat-older { margin-bottom: 4px; }
   .web-app.phone .chat-older a, .web-app.phone .chat-read-only a { display: inline-flex; align-items: center; min-height: var(--size-touch); }
@@ -1298,18 +1300,19 @@ fieldset.host-locked { min-width: 0; margin: 0; padding: 0; border: 0; }
   .web-app.phone .chat-composer .chat-col { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; }
   .web-app.phone .composer-editor .cm-editor { max-height: 30vh; }
   .web-app.phone .composer-editor .cm-content { min-height: 0; }
-  /* the Chief's waiting calls: a raised box with Waiting for your OK, the sentence, the call on side, then Approve and
-     Discard full width, stacked, so a thumb can't hit the wrong one; a held card's OK the same; Approve all over them */
+  /* the Chief's waiting calls: a raised box with the shield, Waiting for your OK and the sentence, the call on side, then
+     Approve over Discard, full width, so a thumb can't hit the wrong one; a held card's OK the same; Approve all under the
+     sentence, full width */
   .web-app.phone .pending-actions { max-width: none; gap: 10px; padding: 12px 14px; border-color: var(--line); background: var(--raised); font-size: 12.5px; }
   .web-app.phone .chat-col > .pending-actions { margin: 0 0 14px; }
-  .web-app.phone .pending-actions .pa-head { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .web-app.phone .pending-actions .pa-head { flex-wrap: wrap; gap: 10px; }
   .web-app.phone .pending-actions .pa-why { min-width: 0; line-height: 18px; }
-  .web-app.phone .pending-actions .pa-head > .btn { align-self: stretch; justify-content: center; }
+  .web-app.phone .pending-actions .pa-head > .btn { flex: 1 0 100%; justify-content: center; }
   .web-app.phone .pending-actions .pa-card { gap: 10px; padding: 0; border: 0; border-radius: 0; background: none; }
   .web-app.phone .pending-actions .pa-card + .pa-card { padding-top: 12px; border-top: 1px solid var(--line); }
   .web-app.phone .pending-actions .pa-text, .web-app.phone .pending-actions .pa-diff { border: 0; border-radius: var(--radius); background: var(--side);
     font-size: 12.5px; line-height: 20px; }
-  .web-app.phone .pending-actions .pa-actions { flex-direction: column; align-items: stretch; gap: 10px; }
+  .web-app.phone .pending-actions .pa-actions { flex-direction: column-reverse; align-items: stretch; gap: 10px; }
   .web-app.phone .pending-actions .pa-actions .btn { justify-content: center; }
   .web-app.phone .pending-actions .pa-held .pa-line { flex-wrap: wrap; row-gap: 10px; }
   .web-app.phone .pending-actions .pa-held .pa-line > .btn { flex: 1 0 100%; justify-content: center; }

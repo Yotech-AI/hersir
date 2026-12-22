@@ -22,6 +22,7 @@ mod chat_last_said_test;
 mod chat_pages_test;
 mod chat_runs_on_test;
 mod chat_test;
+mod chief_questions_core_test;
 mod chief_test;
 mod cli_tools_test;
 mod clients_test;

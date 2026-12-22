@@ -74,7 +74,12 @@ const task = (id: string, identifier: string, projectId: string, stateId: string
 const TASKS = [task("k1", "KADE-1", "p-kade", "s-doing"), task("k2", "KADE-2", "p-kade", "s-todo"), task("g1", "GFW-1", "p-gfw", "s-todo")];
 
 const a = vi.hoisted(() => ({ filters: [] as unknown[], moves: [] as unknown[][], moveAnswer: null as null | (() => Promise<void>), went: [] as unknown[], board: null as null | Record<string, unknown>,
-  live: [] as { runId: string; taskId: string; agentId: string }[] }));
+  live: [] as { runId: string; taskId: string; agentId: string }[], hosts: null as unknown }));
+// HT-177: the window's workspace, set per test (null: no Remote)
+vi.mock("../../lib/hosts", async () => {
+  const real = await vi.importActual<typeof import("../../lib/hosts")>("../../lib/hosts");
+  return { ...real, useWorkspace: () => (a.hosts ? real.workspaceOf(a.hosts as Parameters<typeof real.workspaceOf>[0]) : real.useWorkspace()) };
+});
 vi.mock("../../api", async (orig) => {
   const real = await orig<Record<string, unknown>>();
   const out: Record<string, unknown> = {};
@@ -201,7 +206,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   for (const [k, inst] of insts) { unmount(inst); insts.delete(k); }
   h.effects.length = 0;
-  Object.assign(a, { filters: [], moves: [], moveAnswer: null, went: [], board: null, live: [] });
+  Object.assign(a, { filters: [], moves: [], moveAnswer: null, went: [], board: null, live: [], hosts: null });
   store.clear();
   vi.resetModules();
   M = await import("./ChatBoard");
@@ -237,6 +242,17 @@ describe("the chat's project's board", () => {
     expect(legend()).toBeUndefined();
     expect(props().tasks.map((t) => t.identifier)).toEqual(["KADE-1", "KADE-2", "GFW-1"]);
     expect(props().marked.size).toBe(0);
+  });
+  it("on another computer's workspace the board gets that computer's name for its cards; on this computer's own none (HT-177)", async () => {
+    const host = (id: string, name: string, state: string) => ({ id, name, state, offlineSince: null, inbox: 0, message: null, projects: [] });
+    const on = (selected: string) => ({ hosts: [host("laptop", "laptop", "this"), host("linux", "linux pc", "connected")], selected, switching: false, epoch: 1, went: null, error: null });
+    S.setChatCards("c1", "about", ["KADE-1"]);
+    a.hosts = on("linux");
+    await show();
+    expect(a.board!.computer).toBe("linux pc");
+    a.hosts = on("laptop");
+    render();
+    expect(a.board!.computer).toBeUndefined();
   });
   it("its tab is named after the project, or Board for the team's", () => {
     expect([M.boardName(PROJECTS[0] as never), M.boardName(null), M.boardName(undefined)]).toEqual(["Kade portal", "Board", "Board"]);

@@ -78,6 +78,33 @@ export function fileLines(md: string): FileLine[] {
   return out;
 }
 
+/** A path an answer writes as inline code: the code as written, the path (./ dropped) and the line, if it names one. */
+export type CodePath = { code: string; path: string; line: number | null };
+
+/** The whole of a code span that is a path, then :line (and :column). */
+const CODE_PATH = /^((?:~?\/)?(?:[\w.@+-]+\/)*[\w.@+-]+)(?::(\d{1,7})(?::\d{1,5})?)?$/;
+
+/** T3 Code's file links: the inline code spans of a text (Markdown) that are a file's path, alone or with :line, in order,
+ *  each once. Code blocks are left out. Whether the file is there is AnswerRow's to ask. */
+export function codePaths(md: string): CodePath[] {
+  let fence = "";
+  const text = md.split("\n").filter((l) => {
+    const f = /^ {0,3}(`{3,}|~{3,})/.exec(l)?.[1];
+    if (fence) { if (f && f[0] === fence[0] && f.length >= fence.length) fence = ""; return false; }
+    if (f) fence = f;
+    return !f;
+  }).join("\n");
+  const out: CodePath[] = [];
+  for (const [, code] of text.matchAll(/(?<!`)`([^`\n]+)`(?!`)/g)) {
+    const m = CODE_PATH.exec(code!);
+    if (!m || out.some((c) => c.code === code)) continue;
+    const path = m[1]!.replace(/^(?:\.\/)+/, "");
+    const line = m[2] ? Number(m[2]) : null;
+    if (looksLikeFile(path) && !path.split("/").includes("..") && line !== 0) out.push({ code: code!, path, line });
+  }
+  return out;
+}
+
 export const isAbsolute = (path: string) => path.startsWith("/") || path.startsWith("~/");
 
 /** An absolute path (/ or ~/) in one of the Editor's folders of kind project or root (by its path with ~ or its id), the
@@ -105,7 +132,7 @@ export function foldersToLook(folders: readonly EditorFolder[], projectId: strin
 }
 
 /** The button's words after "Open in Editor": the file's name and the line (tauri.conf.json:4). */
-export const fileLabel = (path: string, line: number) => `${path.slice(path.lastIndexOf("/") + 1)}:${line}`;
+export const fileLabel = (path: string, line: number | null) => `${path.slice(path.lastIndexOf("/") + 1)}${line ? `:${line}` : ""}`;
 
 // ---------- the chat's project ----------
 

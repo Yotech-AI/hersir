@@ -58,7 +58,9 @@ vi.mock("react", async (orig) => {
     if (s.sub !== subscribe) { s.cleanup?.(); s.sub = subscribe; s.cleanup = subscribe(() => { h.dirty = true; }); }
     return snapshot();
   }) as typeof R.useSyncExternalStore;
-  const hooks = { useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect: useEffect, useSyncExternalStore };
+  // no provider here: a context gives its default (ChatMessage's MessageActions: none, so no Reply or Edit)
+  const useContext = ((ctx: { _currentValue?: unknown }) => (h.cur ? ctx._currentValue : R.useContext(ctx as never))) as typeof R.useContext;
+  const hooks = { useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect: useEffect, useSyncExternalStore, useContext };
   return { ...R, default: { ...R, ...hooks }, ...hooks };
 });
 vi.mock("react-dom", async (orig) => ({ ...(await orig<object>()), createPortal: (children: ReactNode) => children }));
@@ -98,7 +100,7 @@ vi.mock("../../lib/chatSide", async (orig) => ({
 vi.mock("../../lib/windowFocus", async (orig) => ({ ...(await orig<object>()), whenShown: (fn: () => void) => ({ run: fn, stop: () => {} }) }));
 // the Chief's text as it is (react-markdown needs no DOM, but its parts aren't what these tests are about), no row of buttons
 vi.mock("../MarkdownView", () => ({ MarkdownView: ({ md }: { md: string }) => <div className="md">{md}</div>, LinkedText: ({ text }: { text: string }) => <>{text}</> }));
-vi.mock("./AnswerRow", () => ({ AnswerRow: () => null }));
+vi.mock("./AnswerRow", () => ({ AnswerRow: () => null, FileLinksIn: ({ children }: { children: React.ReactNode }) => children }));
 // Diffstat's count, as lib/changes.ts has it (that module loads CodeMirror's merge view, which needs a DOM)
 vi.mock("../../lib/changes", () => ({ count: (n: number) => n.toLocaleString("en-GB") }));
 

@@ -23,6 +23,7 @@ const { messageDevice, offlineTop, projectTop, railTip, runsOnText, sentFromTip 
 const { ComputerLabel, ProjectHostTop } = await import("./ComputerLabel");
 const { MessageGroup, UserBubble } = await import("./chat/ChatMessage");
 const { Board } = await import("./Board");
+const { editedText, replyQuote } = await import("../lib/chat");
 
 const at = (hh: number, mm: number) => { const d = new Date(); d.setHours(hh, mm, 0, 0); return d.getTime(); };
 const laptop: Host = { id: "laptop", name: "laptop", state: "this", offlineSince: null, inbox: 0, message: null, projects: [] };
@@ -85,6 +86,26 @@ describe("the label over a message of yours (the Chief's and a Coordinator's cha
     on([laptop, linux()], "laptop");
     expect(renderToStaticMarkup(<UserBubble text="Mine" />)).toBe('<div class="bubble">Mine</div>');
     expect(renderToStaticMarkup(<UserBubble text="Mine" meta={{ device: { id: "laptop", name: "laptop" } }} />)).toBe('<div class="bubble">Mine</div>');
+  });
+
+  it("a Reply and an Edit from another device have the label in the new message row, over Edited; this computer's own have none", () => {
+    on([laptop, linux()], "laptop");
+    const meta = { device: { id: "linux", name: "linux pc" } };
+    const edit = editedText("Split it", "Split it in two");
+    const EDITED = '<div class="msg-from" title="In place of: Split it">Edited</div><div class="bubble">Split it in two</div>';
+    const reply = `${replyQuote("Four cards are open.")}Which ones?`;
+    const edited = group([yours("m1", edit, meta)]);
+    // the label, "Edited", the bubble, then the row with Copy and the time; not the line the Chief reads
+    expect(edited).toContain(`<div class="chat-msg user">${DEVICE("linux pc")}${EDITED}<div class="answer-foot">`);
+    expect(edited).not.toContain("[Edited:");
+    const replied = group([yours("m2", reply, meta)]);
+    expect(replied).toContain(`<div class="chat-msg user">${DEVICE("linux pc")}<div class="bubble">`);
+    expect(replied).toContain("Which ones?");
+    expect(replied).toMatch(/<\/div><div class="answer-foot"><button type="button" class="answer-copy" aria-label="Copy"/);
+    const own = group([yours("m3", edit), yours("m4", reply), yours("m5", edit, { device: { id: "laptop", name: "laptop" } })]);
+    expect(own).not.toContain("msg-device");
+    expect(own.split(EDITED).length - 1).toBe(2);
+    expect(own.split('class="answer-foot"').length - 1).toBe(3);
   });
 
   it("without Remote (no hosts) no message has a label, also with a device in its meta", () => {

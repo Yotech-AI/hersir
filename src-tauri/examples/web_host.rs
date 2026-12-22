@@ -39,7 +39,7 @@
 //! it had never been on it (a test's own computer, so the next test's list of computers doesn't have it), and
 //! `/account?email=<address>` makes another account (no computer on it), which signs in with `/signin`'s password and code. HT-10: `/earlier?word=<w>` makes an earlier chat ("Earlier chat
 //! <w>", after the chat you write in is kept) and `/item?word=<w>[&thread=<id>]` has the Chief ask "Question <w>" in a chat
-//! (the one you write in by default), an item that waits for you.
+//! (the one you write in by default), an item that waits for you; `/settle` dismisses every item that waits.
 //!
 //! HT-137, Teams on app.hersir.dev (values percent-decoded): `POST /teams/workspace?name=<n>[&status=none|active|past_due|
 //! lapsed][&seats=<n>][&owner=<email>]` (the account owns it, or that email's account; active, 5 seats by default;
@@ -381,6 +381,15 @@ mod harness {
                 };
                 let added = gizai_core::chat::add_item(&pc.db, &chief.actor_id, &thread, &new).map_err(|e| e.to_string())?;
                 Ok(json!({ "id": added.item.id, "thread": thread }))
+            }
+            // Every item that waits is dismissed: the specs share one chat, and a question a spec before this one left
+            // open is in the sheet above a computer's text box, whose hint is then "Type your own answer".
+            "/settle" => {
+                let waiting = gizai_core::chat::waiting_items(&pc.db).map_err(|e| e.to_string())?;
+                for item in &waiting {
+                    gizai_core::chat::dismiss_item(&pc.db, &pc.you_id, &item.id).map_err(|e| e.to_string())?;
+                }
+                Ok(json!({ "dismissed": waiting.len() }))
             }
             "/remove" => {
                 let id = query.get("device").ok_or("?device=<id> is needed")?;

@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { chromium, expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 import { CLOUD, CONTROL, SIGN_IN_PWA } from "../../playwright.config";
-import { Computer, project } from "./computer";
+import { Computer, noQuestions, project } from "./computer";
 
 const DESKTOP = { width: 1280, height: 800 };
 test.use({ viewport: DESKTOP });
@@ -76,8 +76,9 @@ async function guard(page: Page) {
   });
 }
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, request }) => {
   problems.length = 0;
+  await noQuestions(request);
   await guard(page);
 });
 test.afterEach(async ({ request }) => {

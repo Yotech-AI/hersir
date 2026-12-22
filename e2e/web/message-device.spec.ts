@@ -14,7 +14,7 @@
 import { randomBytes } from "node:crypto";
 import { expect, test, type APIRequestContext, type Browser, type Locator, type Page, type WebSocketRoute } from "@playwright/test";
 import { CLOUD, CONTROL, SIGN_IN_PWA } from "../../playwright.config";
-import { Computer, project } from "./computer";
+import { Computer, noQuestions, project } from "./computer";
 
 const DESKTOP = { width: 1280, height: 800 };
 const ANSWER = "Here is the overview.";
@@ -36,7 +36,7 @@ const problems: string[] = [];
 function guard(page: Page) {
   page.on("pageerror", (e) => { if (!/^ResizeObserver loop/.test(e.message)) problems.push(`uncaught: ${e.message}`); });
 }
-test.beforeEach(({ page }) => { problems.length = 0; guard(page); });
+test.beforeEach(async ({ page, request }) => { problems.length = 0; guard(page); await noQuestions(request); });
 test.afterEach(() => { expect(problems, "no uncaught error").toEqual([]); });
 
 /** Your message with `text` in the chat (sent or queued), and the label over it. */

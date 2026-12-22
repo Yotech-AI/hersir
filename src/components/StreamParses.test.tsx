@@ -457,6 +457,29 @@ describe("a streamed answer in a chat of 200 messages (GA-176)", () => {
     expect(byClass(card(), "tc-detail")).toHaveLength(0);
   });
 
+  it("folds the answer's steps into one line once it is written; a click opens them again (T3 Code's work log)", async () => {
+    const messages = conversation();
+    const block = message(200, "agent", "Let me look that up.", { runId: "r100" });
+    const tool = message(201, "tool", "", { runId: "r100", toolName: "mcp__gizai__list_tasks", tool: { id: "t1", input: { project: "GA" } } });
+    h.chat = { ...h.chat, messages: [...messages, block, tool], working: true, tool: "mcp__gizai__list_tasks" };
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    const head = () => byClass(container, "steps-head")[0];
+    expect(head().getAttribute("aria-expanded")).toBe("true");
+    expect(byClass(container, "tool-card")).toHaveLength(1);
+
+    const done = { ...tool, tool: { ...tool.tool, result: { tasks: 3 } } };
+    const written = message(202, "agent", "Three tasks are open.", { runId: "r100" });
+    await chat({ messages: [...messages, block, done, written], working: false, tool: null, draft: "" });
+    expect(head().textContent).toBe("1 step");
+    expect(head().getAttribute("aria-expanded")).toBe("false");
+    expect(byClass(container, "tool-card")).toHaveLength(0);
+
+    await click(head());
+    expect(head().getAttribute("aria-expanded")).toBe("true");
+    expect(byClass(container, "tool-card")).toHaveLength(1);
+    expect(cls(byClass(container, "tool-card")[0])).toContain("ok");
+  });
+
   it("shows the calls waiting for your OK under the answer that tried them, through the stream; Approve and Discard call the api", async () => {
     const messages = conversation();
     // GA-190: under an answer in sight (Answer 190, of run r95); Answer 20 is far up, out of the page.

@@ -43,24 +43,20 @@ describe("the composer", () => {
   const html = render();
 
   // GA-83 moved + from before the text box to the row under it; HT-40 put it back before the text, first in the box's one row
-  // (Figma frame 01); HT-53 put the text across the box and + first in the row at its foot, under the text, with the tips in
-  // the quiet row under the box.
+  // (Figma frame 01); HT-53 put the text across the box and + first in the row at its foot, under the text.
   it("has a + button first in the row at the box's foot, under the text, that opens a menu", () => {
     const plus = html.indexOf('aria-label="Add files or link an item"');
     expect(plus).toBeGreaterThan(-1);
     expect(html.indexOf('<div class="composer-input composer-actions"')).toBeLessThan(plus);
     expect(html.indexOf("composer-editor")).toBeLessThan(plus);
-    expect(html.indexOf('class="composer-foot"')).toBeGreaterThan(plus);
-    expect(html.indexOf('class="composer-hint"')).toBeGreaterThan(plus);
     expect(html).toMatch(/<div class="composer-input composer-actions"><div class="pop-wrap"><span aria-haspopup="menu" aria-expanded="false"><button type="button" class="btn ghost icon-only composer-plus"/);
   });
   it("is a Markdown editor without a toolbar", () => {
     expect(html).toContain('class="md-editor composer-editor"');
     expect(html).not.toContain("md-toolbar");
   });
-  it("says only what @ does under the box: the Enter and Shift Enter tips are gone (HT-65)", () => {
-    const hint = html.slice(html.indexOf('class="composer-hint"'));
-    expect(hint).toMatch(/^class="composer-hint"><span><span class="kbd">@<\/span> links a task, project, client or agent<\/span><\/div>/);
+  it("has no tips under the box: no @ hint, no Enter or Shift Enter (HT-65; the placeholder names @)", () => {
+    expect(html).not.toContain("composer-hint");
     expect(html).not.toContain('<span class="kbd">Enter</span>');
     expect(html).not.toContain('<span class="kbd">Shift</span>');
   });

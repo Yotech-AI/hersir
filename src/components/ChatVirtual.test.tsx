@@ -7,6 +7,7 @@
 // timers; settle() lets the page settle as a browser does. useChat is a store the test changes; the api is a fake.
 // HT-82 QA: the asks under the chat's last answer are left out of Waiting for you, the pill counts them and goes to their
 // blocks in the chat; an ask's address keeps the chat's last message in view when Waiting for you under it fills the view.
+// Jeffrey's boss (2026-12-21): on a computer Waiting for you floats in the chat's corner, so only on a phone is it under it.
 import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage, Host, LiveRun, Member, Run, SeqEvent, Task, Team, Waiting } from "../types";
@@ -175,6 +176,12 @@ class FakeNode {
     if (!m) throw new Error(`the stand-in DOM can't select ${sel}`);
     return this.all().slice(1).find((n) => n.nodeType === 1 && (!m[1] || cls(n).includes(m[1])) && n.getAttribute(m[2]!) === m[3]) ?? null;
   }
+  /** As Element.querySelectorAll, for one .class: a phone's chat asks for its message groups (HT-157). */
+  querySelectorAll(sel: string): FakeNode[] {
+    const m = /^\.([\w-]+)$/.exec(sel);
+    if (!m) throw new Error(`the stand-in DOM can't select all ${sel}`);
+    return this.all().slice(1).filter((n) => n.nodeType === 1 && cls(n).includes(m[1]!));
+  }
   focus() { doc.activeElement = this; }
   blur() {}
   getBoundingClientRect() {
@@ -254,6 +261,8 @@ const h = vi.hoisted(() => ({
   editors: new Map<string, Record<string, unknown>>(),
   /** HT-82 QA: what a read answers, by its fetch's source and deps; undefined: `runs`. */
   reads: null as null | ((fetch: string, deps: unknown[]) => unknown),
+  /** The phone's layout (Waiting for you at the end of the chat) instead of a computer's (in its corner). */
+  phone: false,
 }));
 
 vi.mock("react-markdown", async (orig) => {
@@ -284,6 +293,7 @@ vi.mock("./chat/useChat", async (orig) => {
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (...a: unknown[]) => { h.calls.push(["openUrl", a]); return Promise.resolve(); } }));
 vi.mock("./MarkdownEditor", () => ({ MarkdownEditor: (p: Record<string, unknown>) => { h.editors.set(String(p.ariaLabel), p); return null; } }));
 vi.mock("../lib/useDropZone", () => ({ useDropZone: () => false }));
+vi.mock("./phone/usePhone", () => ({ PHONE_QUERY: "(max-width: 599px)", usePhoneLayout: () => h.phone, useVisualViewport: () => {} }));
 vi.mock("../lib/useLiveRuns", () => ({ useLiveRuns: () => h.live }));
 // onWrites: GA-298's chat project (components/chat/useChatProject.ts) listens for written projects
 vi.mock("../lib/useData", () => ({ useData: (fetch: () => unknown, deps: unknown[] = []) => ({ data: h.reads?.(String(fetch), deps) ?? h.runs, error: null,
@@ -314,6 +324,7 @@ async function chat(over: Record<string, unknown>) {
 const parsed = (t: string) => h.parses.get(t) ?? 0;
 
 beforeEach(() => {
+  h.phone = false;
   h.parses.clear();
   h.calls.length = 0;
   for (const k of Object.keys(h.api)) delete h.api[k];
@@ -775,7 +786,8 @@ const dayOf = (r: FakeNode) => byClass(r, "chat-day").reduce((n, d) => n + boxHe
 const said = (r: FakeNode) => byClass(r, "chat-group")[0]!.textContent;
 const saidAt = (r: FakeNode) => rect(byClass(r, "chat-group")[0]!).top;
 /** The number of the message a row shows (its first message), from the message text (the row also says when). */
-const numberIn = (n: FakeNode) => { const m = /(?:Answer|Question) (\d+)\b/.exec((byClass(n, "chat-msg")[0] ?? n).textContent); return m ? Number(m[1]) : null; };
+// your message's bubble, not its row: the time under it (T3 Code's row) would run on from its last digits
+const numberIn = (n: FakeNode) => { const m = /(?:Answer|Question) (\d+)\b/.exec((byClass(n, "bubble")[0] ?? byClass(n, "chat-msg")[0] ?? n).textContent); return m ? Number(m[1]) : null; };
 function realChat() {
   h.real = true;
   pages.forgetKept();
@@ -1724,38 +1736,68 @@ describe("the asks under the chat's last answer (HT-82)", () => {
   const rowOf = (id: string) => rows().find((r) => r.all().some((n) => n.nodeName === "SECTION" && n.getAttribute("aria-label") === id));
   const pillButton = (label: string) => byClass(container, "waiting-pill")[0]!.all().find((n) => n.nodeName === "BUTTON" && n.getAttribute("aria-label") === label)!;
 
-  it("Waiting for you leaves out the last answer's ask; the pill still counts it, and its up and down go to its block in the chat", async () => {
+  it("Waiting for you leaves out the last answer's ask; the pill still counts it, and its up and down go to its block in the chat; the sheet's ask isn't in the pill", async () => {
     h.chat = { ...h.chat, messages: asking() };
     waits([asked("m4", "Which format?", 1), hold(2), asked("m10", "Which database?", 9)]);
     await mount(<ChatThread threadId="c1" agent={lead} />);
-    // the older ask stays under Waiting for you, as now; the last answer's is only in the chat
-    expect(labels(askBlocks(section()!))).toEqual(["Which format?"]);
+    // the older ask is in the sheet above the text box (Claude's), and one line in the chat; the last answer's is only in the chat
+    expect(labels(askBlocks(section()!))).toEqual([]);
+    expect(labels(byClass(container, "ask-sheet"))).toEqual(["Which format?"]);
+    expect(cls(askBlocks(rowOf("Which format?")!)[0]!)).toContain("docked");
     expect(section()!.all().some((n) => n.getAttribute("aria-label") === "BILL-1 is on hold")).toBe(true);
     expect(labels(askBlocks(rowOf("Which database?")!))).toEqual(["Which database?"]);
-    expect(byClass(container, "wf-count")[0]!.textContent).toBe("3 waiting for you");
-    // its block in the chat has its place among what waits: the third
+    // the pill counts what waits besides the sheet's ask
+    expect(byClass(container, "wf-count")[0]!.textContent).toBe("2 waiting for you");
+    // its block in the chat has its place among what waits: the second
     const inChat = askBlocks(rowOf("Which database?")!)[0]!;
-    expect(inChat.getAttribute("data-waiting")).toBe("2");
-    // the block of the older ask in the chat has none: its place is its block under Waiting for you
+    expect(inChat.getAttribute("data-waiting")).toBe("1");
+    // the line of the older ask in the chat has none
     expect(askBlocks(rowOf("Which format?")!)[0]!.getAttribute("data-waiting")).toBeNull();
     await click(pillButton("Next"));
-    await click(pillButton("Next"));
-    expect(byClass(container, "wf-step")[0]!.textContent).toBe("3 of 3");
+    expect(byClass(container, "wf-step")[0]!.textContent).toBe("2 of 2");
     const now = askBlocks(rowOf("Which database?")!)[0]!;
     expect(now.getAttribute("aria-current")).toBe("true");
     expect(cls(now)).toContain("current");
     expect(inView(scroller()!)).toContain(rowOf("Which database?"));
   });
 
-  it("with nothing else waiting, no section at all; the pill counts the ask in the chat", async () => {
+  it("with nothing else waiting, no section at all, and no pill: the ask is in the sheet", async () => {
     h.chat = { ...h.chat, messages: asking() };
     waits([asked("m10", "Which database?", 9)]);
     await mount(<ChatThread threadId="c1" agent={lead} />);
     expect(section()).toBeUndefined();
-    expect(byClass(container, "wf-count")[0]!.textContent).toBe("1 waiting for you");
+    expect(byClass(container, "waiting-pill")).toEqual([]);
+    expect(labels(byClass(container, "ask-sheet"))).toEqual(["Which database?"]);
   });
 
-  it("its address (#/chat?item=<id>) shows the chat's last message in view when Waiting for you under it fills the view", async () => {
+  it("the text box takes your own answer to the sheet's ask (T3 Code's): its words say so, Send says Send answer, and Enter answers it", async () => {
+    h.api.sendChat = () => Promise.resolve("c1");
+    h.chat = { ...h.chat, messages: asking() };
+    waits([asked("m10", "Which database?", 9)]);
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    expect(h.editors.has("Message the Chief")).toBe(false);
+    const box = h.editors.get("Type your own answer")!;
+    expect(box.placeholder).toBe("Type your own answer, or pick one above");
+    // the text you type shows Send, by its words
+    await act(async () => { (box.onChange as (md: string) => void)("MySQL, we already run it"); });
+    await settle();
+    const send = byClass(container, "composer-send")[0]!;
+    expect([send.getAttribute("aria-label"), send.textContent]).toEqual(["Send answer", "Send answer"]);
+    await act(async () => { (h.editors.get("Type your own answer")!.onEnter as (md: string) => void)("MySQL, we already run it"); });
+    await settle();
+    expect(h.calls.filter(([k]) => k === "sendChat").map(([, a]) => a)).toEqual([["c1", "MySQL, we already run it", null, [], "m10"]]);
+  });
+
+  it("with no ask in the sheet the text box is the Chief's again", async () => {
+    h.chat = { ...h.chat, messages: asking() };
+    waits([hold(2)]);
+    await mount(<ChatThread threadId="c1" agent={lead} />);
+    expect(byClass(container, "ask-sheet")).toEqual([]);
+    expect(h.editors.get("Message the Chief")!.placeholder).toBe("Ask the Chief. @ names a project");
+  });
+
+  it("its address (#/chat?item=<id>) shows the chat's last message in view when Waiting for you under it fills the view (a phone's)", async () => {
+    h.phone = true;
     h.chat = { ...h.chat, messages: asking() };
     // the hold's why is 60 lines: 1,200px, more than the 800px view
     waits([hold(60), asked("m10", "Which database?", 9)]);
@@ -1770,6 +1812,16 @@ describe("the asks under the chat's last answer (HT-82)", () => {
     // what loads under it later doesn't push it out
     await chat({ messages: asking() });
     expect(inView(s)).toContain(rowOf("Which database?"));
+  });
+
+  it("on a computer Waiting for you is in the corner, not under it: the address opens the chat at its end, the message in view", async () => {
+    h.chat = { ...h.chat, messages: asking() };
+    waits([hold(60), asked("m10", "Which database?", 9)]);
+    await mount(<ChatThread threadId="c1" agent={lead} item="m10" />);
+    const s = scroller()!;
+    expect(s.scrollTop).toBe(end(s));
+    expect(inView(s)).toContain(rowOf("Which database?"));
+    expect(byClass(container, "waiting-corner")).toHaveLength(1);
   });
 
   it("its address still opens the chat at its end when the message is in view there", async () => {

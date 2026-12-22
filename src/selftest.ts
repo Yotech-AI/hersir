@@ -5,7 +5,7 @@ import { emit } from "@tauri-apps/api/event";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { Terminal } from "@xterm/xterm";
-import { appInfo, archiveTask, chatClis, chatMessages, checkPullRequest, checkTeamExport, editorFolders, editorRead, getTask, getTeam as teamById, listChatThreads, listComments, listDocs, listLabels, listProjects, listTasks, listTeams, mainChat, memoryNotes, memorySize, previewTeamTemplate, readClipboardText, runsOnDefaults, selftestPanic, selftestPaste, setAgentStatus, terminalClose, terminalInput, terminalList, terminalOpen, tourStill, updateTask } from "./api";
+import { appInfo, archiveTask, chatClis, chatMessages, checkPullRequest, checkTeamExport, editorFolders, editorRead, getTask, getTeam as teamById, listChatThreads, listComments, listDocs, listLabels, listProjects, listTasks, listTeams, mainChat, memoryNotes, memorySize, previewTeamTemplate, readClipboardText, runsOnDefaults, selftestPanic, selftestPaste, setAgentStatus, terminalClose, terminalInput, terminalList, terminalOpen, tourStill, updateTask, waitingItems } from "./api";
 import { isMac } from "./lib/keys";
 import { periodDays } from "./lib/usage";
 import { getAppearance, resetAppearance, setAppearance } from "./lib/appearance";
@@ -788,57 +788,47 @@ const round = (n: number | undefined) => (n === undefined ? undefined : Math.rou
 const tallBoxHeight = () => document.querySelector(".chat-composer .composer-box.composer-tall")?.getBoundingClientRect().height ?? NaN;
 
 /** GA-83, HT-53 (like Claude's), HT-65 (like T3 Code), in a chat that has answered once, in the 1280x720 window: the composer
- * is one rounded box (radius 20), 760 wide and, while empty, 100 to 125 high: two lines of room for the text, from its line
- * height (112 at the chat's 16px). The text spans the box, its first line (the placeholder) near the box's top left, and
- * under it, at the box's foot, one row: + (36 square) 9 px in from its left edge and a round Send (36) 9 px in from its
- * right edge, both 9 px up from its bottom, and nothing else. Under the box, 6 px below it, a quiet 28 px row: the @ hint
- * on the left, whole, with no Enter or Shift Enter tips and no Runs on, and (HT-97) the pills on the right (pillsUnderBox):
+ * is one rounded box (radius 16), 760 wide and, while empty, 100 to 125 high: two lines of room for the text, from its line
+ * height (108 at the chat's 16px). The text spans the box, its first line (the placeholder) near the box's top left, and
+ * under it, at the box's foot, one row: + (32 square) 9 px in from its left edge and a round Send (32) 9 px in from its
+ * right edge, both 9 px up from its bottom, and between them only the pills (pillsInRow), as in Claude and T3 Code.
  * HT-123: one trigger there, "Chief · C Opus 5.5" ("Chief ·" whole, the CLI's letter, the model, a caret; the effort in its
- * title), and no pill. A
- * press on the hint, the box's edge or the room between + and Send puts the cursor in the text. The empty box has the same
- * height when the chat first showed and a second later (`opened`, measured by chatProbe), now, and back from the board, at
- * once and a second later. */
+ * title), and no pill. Nothing under the box: no @ hint, no Enter or Shift Enter tips, no Runs on. A press on the box's
+ * edge or the room between + and Send puts the cursor in the text. The empty box has the same height when the chat first
+ * showed and a second later (`opened`, measured by chatProbe), now, and back from the board, at once and a second later. */
 async function composerLayoutProbe(opened: { first: number; later: number }) {
   const pillEl = await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? trigger() : null), 8000);
   const boxEl = document.querySelector(".composer-box") as HTMLElement | null;
-  const footEl = document.querySelector(".composer-foot") as HTMLElement | null;
-  if (!pillEl || !boxEl || !footEl) return { ok: false, error: "no idle composer with the trigger under its box" };
+  if (!pillEl || !boxEl) return { ok: false, error: "no idle composer with the trigger in its box" };
   const rowEl = boxEl.querySelector(".composer-actions");
-  const pills = pillsUnderBox(boxEl, footEl);
-  const oneBox = document.querySelectorAll(".composer-box").length === 1 && document.querySelectorAll(".composer-foot").length === 1
-    && boxEl.classList.contains("composer-tall")
-    && boxEl.nextElementSibling === footEl && footEl.parentElement?.lastElementChild === footEl
-    && !boxEl.querySelector(".composer-foot, .composer-hint") && !!footEl.querySelector(".composer-hint") && footEl.contains(pillEl)
-    // HT-123: one trigger, the Chief's, in the pills' place (HT-97: under the box, none in its row), and no pill
+  const pills = pillsInRow(boxEl);
+  const oneBox = document.querySelectorAll(".composer-box").length === 1 && boxEl.classList.contains("composer-tall")
+    && boxEl.parentElement?.lastElementChild === boxEl && !document.querySelector(".composer-foot, .composer-hint") && boxEl.contains(pillEl)
+    // HT-123: one trigger, the Chief's, in the pills' place, and no pill
     && document.querySelectorAll('.runs-on-trigger[data-who="chief"]').length === 1 && document.querySelectorAll(".runs-on-pill").length === 0
-    && pills.pills.join() === "chief" && !rowEl?.querySelector(".runs-on-trigger, .runs-on-pill")
-    // in the row under the box, only the trigger is a button
-    && [...footEl.querySelectorAll("button")].every((b) => b.classList.contains("runs-on-trigger-btn"))
-    && !footEl.querySelector("select") && !document.querySelector('select[aria-label="Runs on"]');
+    && pills.pills.join() === "chief" && !boxEl.querySelector("select") && !document.querySelector('select[aria-label="Runs on"]');
   const radius = parseFloat(getComputedStyle(boxEl).borderTopLeftRadius);
   const boxR = rectOf(boxEl)!;
   const row = rectOf(rowEl)!;
   const editor = rectOf(boxEl.querySelector(".composer-editor"))!;
   const line = rectOf(boxEl.querySelector(".cm-line"))!;
-  const foot = rectOf(footEl)!;
   const plus = rectOf(boxEl.querySelector(".composer-plus"))!;
   const sendEl = boxEl.querySelector('button[aria-label="Send"]') as HTMLElement;
   const send = rectOf(sendEl)!;
-  const hint = rectOf(footEl.querySelector(".composer-hint"))!;
   const pillR = rectOf(pillEl)!;
   const mid = (r: DOMRect) => r.top + r.height / 2;
   const size = Math.abs(boxR.width - 760) <= 1 && boxR.height >= 100 && boxR.height <= 125;
-  const buttons = plus.width === 36 && plus.height === 36 && send.width === 36 && send.height === 36 && getComputedStyle(sendEl).borderTopLeftRadius === "50%";
+  const buttons = plus.width === 32 && plus.height === 32 && send.width === 32 && send.height === 32 && getComputedStyle(sendEl).borderTopLeftRadius === "50%";
   // the text across the box above the row; its first line at the top left (the box's border and padding, and the text's 6)
   const textAbove = editor.left - boxR.left <= 10 && boxR.right - editor.right <= 10 && editor.bottom <= row.top + 0.5 && rowEl?.parentElement === boxEl
     && line.top - boxR.top <= 16 && line.left - boxR.left <= 16;
   // + and Send in one row at the box's foot, + at the left and Send at the right
   const atFoot = Math.abs(plus.left - boxR.left - 9) <= 1 && Math.abs(boxR.right - send.right - 9) <= 1 && Math.abs(boxR.bottom - send.bottom - 9) <= 1
     && Math.abs(mid(plus) - mid(send)) <= 1 && line.bottom <= plus.top;
-  // HT-65, HT-97: the pill under the box, last on the right of the row under it, 10 px in from its right edge, on its middle
-  const pillUnder = pills.ok && pillR.top >= boxR.bottom && Math.abs(foot.right - pillR.right - 10) <= 1 && Math.abs(mid(pillR) - mid(foot)) <= 1;
-  // and in the box's row nothing between + and Send
-  const nothingBetween = !!rowEl && [...rowEl.querySelectorAll("button")].every((b) => b === sendEl || b.classList.contains("composer-plus"));
+  // the trigger just left of Send, on its middle
+  const pillBeside = pills.ok && pillR.right <= send.left && send.left - pillR.right <= 12 && Math.abs(mid(pillR) - mid(send)) <= 1;
+  // and in the box's row only +, the trigger and Send are buttons
+  const nothingElse = !!rowEl && [...rowEl.querySelectorAll("button")].every((b) => b === sendEl || b.classList.contains("composer-plus") || b.classList.contains("runs-on-trigger-btn"));
   const pillWords = { who: textOf(pillEl.querySelector(".runs-on-trigger-who")), letter: textOf(pillEl.querySelector(".sb-cli")),
     line: textOf(pillEl.querySelector(".runs-on-trigger-text")), title: pillEl.title };
   // HT-123: "Chief ·" whole, not cut, inside the trigger
@@ -847,26 +837,19 @@ async function composerLayoutProbe(opened: { first: number; later: number }) {
   const chiefWhole = !!whoEl && !!whoR && whoR.width > 0 && whoR.right <= pillR.right + 0.5 && whoEl.scrollWidth <= whoEl.clientWidth + 1;
   const pillSays = pillWords.who === "Chief ·" && chiefWhole && pillWords.letter === "C" && pillWords.line.length > 0 && !!pillEl.querySelector(".lucide-chevron-down")
     && pillWords.title.startsWith("What the Chief answers on: ") && pillWords.title.endsWith(". A change applies from the next message");
-  const under = Math.abs(foot.top - boxR.bottom - 6) <= 1 && Math.abs(foot.height - 28) <= 0.5;
-  const tips = [...footEl.querySelectorAll(".composer-hint > span")].map((s) => ({ text: textOf(s), r: rectOf(s)! }));
-  // the hint whole, not cut, in this 760 wide box beside the two pills
-  const tipEl = footEl.querySelector<HTMLElement>(".composer-hint > span");
-  const whole = !!tipEl && tipEl.scrollWidth <= tipEl.clientWidth + 1 && tipEl.getBoundingClientRect().width > 0;
-  const onlyAt = tips.length === 1 && tips[0]!.text === "@ links a task, project, client or agent" && tips[0]!.r.right <= hint.right + 0.5 && whole
-    && !/Enter|Shift/.test(textOf(footEl));
+  const noTips = !/Enter|Shift|links a task/.test(textOf(boxEl.parentElement));
   // two lines of room for the empty text: its content without its padding, in its line height
   const content = boxEl.querySelector(".cm-content") as HTMLElement;
   const cs = getComputedStyle(content);
   const lines = (rectOf(content)!.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight);
   const twoLines = lines > 1.8 && lines < 2.2;
-  // A press on the @ hint, on the box's own edge, then on the room between + and Send, focuses the text and keeps the press
-  // from doing anything else.
+  // A press on the box's own edge, then on the room between + and Send, focuses the text and keeps the press from doing
+  // anything else.
   const pressFocuses = (el: Element) => {
     (document.activeElement as HTMLElement | null)?.blur();
     const quiet = !el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
     return quiet && content.contains(document.activeElement);
   };
-  const tipFocuses = pressFocuses(footEl.querySelector(".composer-hint > span")!);
   const edgeFocuses = pressFocuses(boxEl);
   const rowFocuses = !!rowEl && pressFocuses(rowEl);
   // Back from the board: the empty box opens at the same height, and a second later it still is. (HT-78: the board's own text
@@ -880,44 +863,38 @@ async function composerLayoutProbe(opened: { first: number; later: number }) {
   back.later = tallBoxHeight();
   const heights = [opened.first, opened.later, boxR.height, back.first, back.later];
   const sameHeight = left && heights.every((h) => Math.abs(h - boxR.height) <= 0.5);
-  const ok = oneBox && radius === 20 && size && buttons && textAbove && atFoot && nothingBetween && under && onlyAt && pillUnder && pillSays
-    && twoLines && tipFocuses && edgeFocuses && rowFocuses && sameHeight;
-  return { ok, one_box: oneBox, radius, size, buttons, text_above: textAbove, row_at_foot: atFoot, nothing_between: nothingBetween, row_under_box: under,
-    only_at_hint: onlyAt, hint_whole: whole, hint_texts: tips.map((t) => t.text), empty_lines: round(lines), pill_under: pillUnder, pills, pill_says: pillSays,
-    pill: pillWords, chief_whole: chiefWhole,
-    tip_focuses: tipFocuses, edge_focuses: edgeFocuses, row_focuses: rowFocuses, same_height: sameHeight, heights: heights.map(round),
+  const ok = oneBox && radius === 16 && size && buttons && textAbove && atFoot && nothingElse && noTips && pillBeside && pillSays
+    && twoLines && edgeFocuses && rowFocuses && sameHeight;
+  return { ok, one_box: oneBox, radius, size, buttons, text_above: textAbove, row_at_foot: atFoot, nothing_else: nothingElse, no_tips: noTips,
+    empty_lines: round(lines), pill_beside: pillBeside, pills, pill_says: pillSays, pill: pillWords, chief_whole: chiefWhole,
+    edge_focuses: edgeFocuses, row_focuses: rowFocuses, same_height: sameHeight, heights: heights.map(round),
     px: { box: [round(boxR.left), round(boxR.right), round(boxR.width), round(boxR.height)], editor: [round(editor.left), round(editor.right), round(editor.height)],
       first_line: [round(line.top - boxR.top), round(line.left - boxR.left)], row: [round(row.top - boxR.top), round(boxR.bottom - row.bottom)],
-      plus: [round(plus.left), round(plus.width), round(plus.height)], send: [round(send.right), round(send.width), round(send.height)],
-      foot: [round(foot.top - boxR.bottom), round(foot.height)], hint_w: round(hint.width),
-      pill: [round(pillR.left), round(pillR.right), round(pillR.width), round(pillR.height), round(foot.right - pillR.right)] } };
+      plus: [round(plus.left), round(plus.width), round(plus.height)], send: [round(send.left), round(send.right), round(send.width), round(send.height)],
+      pill: [round(pillR.left), round(pillR.right), round(pillR.width), round(pillR.height)] } };
 }
 
-/** HT-97: the pills of a text box (`box` its .composer-box, `foot` the row under it) are under it, none in the box's own row
- * (+, Stop and Send only): in .composer-pills, on the right of that row, 10 px in from its right edge, with the @ hint
- * on their left, 10 px in from its left edge. Each pill is 24 px high, within the 28 px row, with 12 px words in the
- * hint's colour (quiet, while the pointer isn't on it and it isn't open). `pills` lists each pill's data-who in order.
- * HT-123: the Chief chat's one trigger (.runs-on-trigger) is its pill. */
-function pillsUnderBox(box: Element | null, foot: Element | null) {
-  const group = foot?.querySelector(".composer-pills") ?? null;
+/** The pills of a text box (`box` its .composer-box) sit in its bottom row, as in Claude and T3 Code: in .composer-pills,
+ * after + and before Stop and Send, on Send's middle. Each pill is 28 px high with 13 px words. Nothing is under the box.
+ * `pills` lists each pill's data-who in order. HT-123: the Chief chat's one trigger (.runs-on-trigger) is its pill. */
+function pillsInRow(box: Element | null) {
+  const row = box?.querySelector(":scope > .composer-actions") ?? null;
+  const group = row?.querySelector(":scope > .composer-pills") ?? null;
   const pills = [...(group?.querySelectorAll<HTMLElement>(".runs-on-pill, .runs-on-trigger") ?? [])];
-  const hint = foot?.querySelector(".composer-hint") ?? null;
-  const footR = rectOf(foot), groupR = rectOf(group), hintR = rectOf(hint);
-  const hintColor = hint ? getComputedStyle(hint).color : null;
+  const plusR = rectOf(row?.querySelector(".composer-plus")), sendR = rectOf(row?.querySelector('button[aria-label="Send"]')), groupR = rectOf(group);
+  const mid = (r: DOMRect) => r.top + r.height / 2;
   const sizes = pills.map((p) => {
     const btn = p.querySelector<HTMLElement>(".runs-on-pill-btn, .runs-on-trigger-btn");
     const r = rectOf(btn);
     const cs = btn ? getComputedStyle(btn) : null;
-    const within = !!r && !!footR && r.top >= footR.top - 0.5 && r.bottom <= footR.bottom + 0.5;
-    return { height: round(r?.height), font: cs?.fontSize ?? null, quiet: !!cs && cs.color === hintColor, within };
+    return { height: round(r?.height), font: cs?.fontSize ?? null, on_middle: !!r && !!sendR && Math.abs(mid(r) - mid(sendR)) <= 1 };
   });
-  const small = sizes.length > 0 && sizes.every((s) => s.height === 24 && s.font === "12px" && s.quiet && s.within);
-  const noneInBox = !!box && !box.querySelector(".runs-on-pill, .runs-on-trigger, .composer-pills");
-  const right = !!footR && !!groupR && Math.abs(footR.right - groupR.right - 10) <= 1;
-  const hintLeft = !!footR && !!groupR && !!hintR && Math.abs(hintR.left - footR.left - 10) <= 1 && hintR.right <= groupR.left + 0.5;
-  const ok = noneInBox && small && right && hintLeft;
-  return { ok, pills: pills.map((p) => p.dataset.who ?? ""), none_in_box: noneInBox, small, right, hint_left: hintLeft, sizes,
-    px: { foot: [round(footR?.left), round(footR?.right)], group: [round(groupR?.left), round(groupR?.right)], hint: [round(hintR?.left), round(hintR?.right)] } };
+  const sized = sizes.length > 0 && sizes.every((s) => s.height === 28 && s.font === "13px" && s.on_middle);
+  const between = !!plusR && !!sendR && !!groupR && groupR.left >= plusR.right - 0.5 && groupR.right <= sendR.left + 0.5;
+  const nothingUnder = !document.querySelector(".composer-foot, .composer-hint");
+  const ok = sized && between && nothingUnder;
+  return { ok, pills: pills.map((p) => p.dataset.who ?? ""), sized, between, nothing_under: nothingUnder, sizes,
+    px: { plus: round(plusR?.right), group: [round(groupR?.left), round(groupR?.right)], send: round(sendR?.left) } };
 }
 
 const enter = (el: HTMLElement) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
@@ -1083,8 +1060,8 @@ async function chatPickerAndFilesProbe() {
     drop_state: dropState, chips, drop_state_gone: dropGone, refused, removed, dropped_again: again, sent_file: textOf(sentFile), chips_cleared: chipsCleared,
     saved_files: saved?.files?.map((f) => f.name), reopened_chip: reopenedChip?.textContent, reopened_file: reopenedFile, chip_beside: beside, chip_opens: opened };
 }
-/** HT-123: the Chief chat's one trigger under the text box on the right (HT-97's place), "Chief · C Opus 5.5", and its panel. */
-const trigger = () => document.querySelector('.composer-foot .composer-pills .runs-on-trigger[data-who="chief"] .runs-on-trigger-btn') as HTMLButtonElement | null;
+/** HT-123: the Chief chat's one trigger in the text box's bottom row, before Send, "Chief · C Opus 5.5", and its panel. */
+const trigger = () => document.querySelector('.composer-actions .composer-pills .runs-on-trigger[data-who="chief"] .runs-on-trigger-btn') as HTMLButtonElement | null;
 const triggerPanel = () => document.querySelector('.runs-on-trigger[data-who="chief"] .runs-on-panel') as HTMLElement | null;
 /** A row of the open panel, by its name: "Chief", "Coordinators", "HT Coordinator", a project's name. */
 const panelRow = (name: string) => triggerPanel()?.querySelector<HTMLTableRowElement>(`tr.rop-row[data-who="${CSS.escape(name)}"]`) ?? null;
@@ -1092,8 +1069,8 @@ const panelRow = (name: string) => triggerPanel()?.querySelector<HTMLTableRowEle
 const switchOf = (row: Element | null) => [...(row?.querySelectorAll<HTMLButtonElement>(".rop-row-clis button") ?? [])];
 const userSaid = (text: string) => [...document.querySelectorAll(".chat-msg.user:not(.queued)")].some((e) => (e.textContent ?? "").includes(text));
 
-/** GA-50, HT-65, HT-123, in a chat that has answered once: the one trigger under the text box opens a panel upward over the
- * chat, from the row under the box: its right edge on the row's, no wider than the row and inside the window (HT-97). It has a
+/** GA-50, HT-65, HT-123, in a chat that has answered once: the one trigger in the text box opens a panel upward over the
+ * chat, from the box's bottom row: its right edge on the row's, no wider than the row and inside the window. It has a
  * row per line, the Chief's first, then the Coordinators' (the demo data's projects have Coordinators), then one per
  * Coordinator in this chat ("HT Coordinator"). The Chief's row has, all in sight, its CLI switch (each coding CLI's letter
  * and its name in the title; Codex there, a choice or greyed saying why), the model's select (the account's models, one
@@ -1101,18 +1078,18 @@ const userSaid = (text: string) => [...document.querySelectorAll(".chat-msg.user
  * and Tab on the last goes to the first, Shift+Tab on the first to the last; Esc closes it and gives the trigger the focus,
  * and so does a click outside. Claude Code 2 on the Chief's row, then Medium, save at once: the Chief's line in Settings →
  * Defaults is Claude Code 2 with Medium, the main chat has no Runs on of its own, the panel stays open, and the trigger's
- * title says Claude Code 2 and Medium. Then, while a slow answer is written, the row under the box keeps the @ hint (and the
- * trigger), Stop shows before Send, and the text box says the Chief reads a message at its next step (HT-63); Enter sends a
+ * title says Claude Code 2 and Medium. Then, while a slow answer is written, the box's row keeps the trigger, Stop shows
+ * before Send, and the text box says the Chief reads a message at its next step (HT-63); Enter sends a
  * message into that answer: it shows in the chat at once, not queued, and as this fake doesn't read it, it is answered next by
  * itself, once; that answer runs on Claude Code 2 ("Now on Claude Code 2."). */
 async function pillAndQueueProbe() {
   // The first answer's text shows before its turn has ended: wait for the turn to end.
   const btn = await waitFor(() => (!document.querySelector(".composer-box .stop-btn") ? trigger() : null), 8000);
-  if (!btn) return { ok: false, error: "no trigger under the text box" };
+  if (!btn) return { ok: false, error: "no trigger in the text box" };
   btn.click();
   const popEl = await waitFor(triggerPanel, 3000);
   if (!popEl) return { ok: false, error: "a click on the trigger opened no panel" };
-  const popR = rectOf(popEl)!, rowR = rectOf(btn.closest(".composer-foot"))!;
+  const popR = rectOf(popEl)!, rowR = rectOf(btn.closest(".composer-actions"))!;
   const upward = popR.bottom <= rectOf(btn)!.top + 0.5 && btn.getAttribute("aria-expanded") === "true" && popR.top >= 0
     && Math.abs(popR.right - rowR.right) <= 1 && popR.left >= rowR.left - 0.5 && popR.right <= window.innerWidth;
   // the rows: the Chief's, the Coordinators', then each Coordinator's (read once the panel is open)
@@ -1202,10 +1179,9 @@ async function pillAndQueueProbe() {
     const line = textOf(document.querySelector(".chat-working"));
     return line && !line.startsWith("Starting") ? true : null;
   }, 4000));
-  // HT-65: while it answers, the row under the box keeps the @ hint; Stop shows before Send (once typed). HT-63: the text
-  // box says the Chief reads a message at its next step
-  const hintWhile = textsOf(".composer-foot .composer-hint > span");
-  const onlyAtWhile = hintWhile.length === 1 && hintWhile[0] === "@ links a task, project, client or agent";
+  // while it answers, the box's row keeps the trigger; Stop shows before Send (once typed). HT-63: the text box says the
+  // Chief reads a message at its next step
+  const triggerWhile = !!trigger();
   const placeholderWhile = textOf(document.querySelector(".composer-box .cm-placeholder"));
   const readsNext = placeholderWhile === "Message the Chief. It reads it at its next step";
   const box2 = composer();
@@ -1239,12 +1215,12 @@ async function pillAndQueueProbe() {
   const note = [...document.querySelectorAll(".chat-note")].some((e) => (e.textContent ?? "").includes("Now on Claude Code 2."));
   const ok = upward && rowsOk && focusOnChief && railOk && listed && !!chosenModel && reasoningOk && allInSight && tabbable && tabWraps && shiftTabWraps
     && escCloses && outsideCloses && !!cc2 && onCc2 && saved && chatCleared && closed && pillSays
-    && answering && started && onlyAtWhile && readsNext && stopFirst && noQueueButton && shownAtOnce && whileAnswering && notQueued && answeredAfter && done
+    && answering && started && triggerWhile && readsNext && stopFirst && noQueueButton && shownAtOnce && whileAnswering && notQueued && answeredAfter && done
     && shownOnce && note;
   return { ok, upward, rows, rows_ok: rowsOk, focus_on_chief: focusOnChief, rail, rail_ok: railOk, listed, models, chosen_model: chosenModel, efforts,
     reasoning_ok: reasoningOk, all_in_sight: allInSight, controls: controls.length, tabbable, tab_wraps: tabWraps, shift_tab_wraps: shiftTabWraps,
     esc_closes: escCloses, outside_closes: outsideCloses, cc2: cc2?.id, on_cc2: onCc2, saved, chat_cleared: chatCleared,
-    still_open: stillOpen, closed, pill_says: pillSays, pill: textOf(trigger()), pill_title: trigger()?.title, answering, started, only_at_while: onlyAtWhile, hint_while: hintWhile, placeholder_while: placeholderWhile,
+    still_open: stillOpen, closed, pill_says: pillSays, pill: textOf(trigger()), pill_title: trigger()?.title, answering, started, trigger_while: triggerWhile, placeholder_while: placeholderWhile,
     reads_next: readsNext, stop_before_send: stopFirst, no_queue_button: noQueueButton, shown_at_once: shownAtOnce, while_answering: whileAnswering,
     not_queued: notQueued, answered_after: answeredAfter, answer_done: done, shown_once: shownOnce, switch_note: note };
 }
@@ -1438,11 +1414,11 @@ export async function usageProbe() {
  * focused) over the 35 other chats, the newest first. A word from the Chief's message in the oldest chat finds that chat alone
  * (the same word in Chat 33's tool call and note doesn't), with the word marked; "0%" finds only "50% done"; a word nowhere
  * says so. The hit opens to read: "An earlier chat. Read only.", its messages, the crumb back to Earlier chats, no text box;
- * Back to the chat goes to #/chat. #/inbox, gone with HT-13, opens the chat. HT-82: the question is its block in the chat, where
- * it was asked (its title, "Question · The Chief asks", its text, Type your own answer and ×); as the block under the chat's
- * last answer, Waiting for you at the end of the chat leaves it out (only GFW-2's Ready for review, HT-83) and the pill still
- * counts it. Its Type your own answer opens the chat at it, the text box saying that the next message answers it, the
- * message in view; so does its address (#/chat?item=<id>) opened from another page, as its notification opens it. */
+ * Back to the chat goes to #/chat. #/inbox, gone with HT-13, opens the chat. The question waits in the sheet above the text box
+ * (Claude's: its title, "Question · The Chief asks", its text and ×), one line in the chat; Waiting for you at the end of the
+ * chat leaves it out (only GFW-2's Ready for review, HT-83) and so does the pill. The sheet has no row to type in: the text
+ * box takes your own answer (T3 Code's). Its address (#/chat?item=<id>) opens the chat at it, the text box saying that the next
+ * message answers it, the message in view; also opened from another page, as its notification opens it. */
 export async function chatArchiveProbe() {
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const says = (text: string) => [...document.querySelectorAll(".chat-msg")].some((m) => textOf(m).includes(text));
@@ -1462,9 +1438,11 @@ export async function chatArchiveProbe() {
   const main = await mainChat();
   const link = await waitFor(() => q<HTMLAnchorElement>(".chat-older a"), 4000);
   const first = q(".chat-row");
-  const order = textsOf(".chat-row .chat-msg");
+  // your message, then the question as one line: its text is in the sheet above the text box (waiting, below)
+  // (the bubble only: the row under it has the time)
+  const order = textsOf(".chat-row .chat-msg .bubble, .chat-row .chat-msg .ask-block");
   const one = { title: main.title, crumbs: crumbs(), no_list: noList(), box: !!q(".composer-box"), read_only: !!q(".chat-read-only"), days: textsOf(".chat-day"),
-    day_first: !!first && first.firstElementChild?.className === "chat-day", asked_last: order.length === 2 && order[0] === "Hello from chat 1" && order[1]!.includes("Postgres or SQLite for the portal?"),
+    day_first: !!first && first.firstElementChild?.className === "chat-day", asked_last: order.length === 2 && order[0] === "Hello from chat 1" && order[1]! === "Which database? · Waiting for your answer below", order,
     answering: !!q(".answering"), link: link ? `${textOf(link)} ${link.getAttribute("href")}` : null,
     link_above: !!link && !!first && link.getBoundingClientRect().bottom <= first.getBoundingClientRect().top };
   const days = one.days.length >= 1 && one.days.length <= 2 && one.days.every((d) => d === "Today" || d === "Yesterday");
@@ -1517,21 +1495,23 @@ export async function chatArchiveProbe() {
   q<HTMLAnchorElement>(".chat-read-only a")?.click();
   const back = !!(await waitFor(() => (location.hash === "#/chat" && says("Hello from chat 1") && q(".composer-box") && !q(".chat-read-only") ? true : null), 5000));
 
-  // 4. #/inbox (HT-13) opens the chat: from Projects, so the chat is drawn anew. HT-82: the question is its block in the chat,
-  // which Waiting for you leaves out as the block under the chat's last answer; the pill still counts it.
+  // 4. #/inbox (HT-13) opens the chat: from Projects, so the chat is drawn anew. The question is in the sheet above the text
+  // box, one line in the chat; Waiting for you and the pill leave it out.
   await goTo("#/projects", ".page-island .topbar");
   location.hash = "#/inbox";
   const inboxGone = !!(await waitFor(() => (location.hash === "#/inbox" && q(".chat-main") && says("Hello from chat 1") && q(".composer-box") ? true : null), 5000));
-  const askBlock = () => asked()?.querySelector<HTMLElement>(".ask-block") ?? null;
+  const sheet = () => q<HTMLElement>(".ask-sheet");
   const blocks = () => [...document.querySelectorAll<HTMLElement>(".waiting-for-you .waiting-block, .waiting-for-you .ask-block")];
   // HT-83: the demo data's GFW-2, in Review, waits for your review too
-  await waitFor(() => (askBlock() && blocks().length > 0 && q(".waiting-pill .wf-count") ? true : null), 5000);
-  const block = askBlock();
-  const own = block ? [...block.querySelectorAll<HTMLButtonElement>(".ask-row")].find((b) => textOf(b) === "Type your own answer") ?? null : null;
+  await waitFor(() => { openWaitingCorner(); return sheet() && blocks().length > 0 && q(".waiting-pill .wf-count") ? true : null; }, 5000);
+  const block = sheet();
   const waiting = { head: textOf(block?.querySelector(".ask-title")), who: textOf(block?.querySelector(".ask-who")), text: textOf(block?.querySelector(".ask-text")),
-    own: !!own, dismiss: !!block?.querySelector('button[aria-label^="Dismiss"]'), blocks: blocks().map((b) => b.getAttribute("aria-label")),
+    docked: !!asked()?.querySelector(".ask-block.docked"), no_own_row: !!block && !block.querySelector(".ask-own, input"),
+    box: q(".chat-composer .composer-tall .cm-content")?.getAttribute("aria-label") ?? null,
+    dismiss: !!block?.querySelector('button[aria-label^="Dismiss"]'), blocks: blocks().map((b) => b.getAttribute("aria-label")),
     count: textOf(q(".waiting-pill .wf-count")), title: textOf(q(".waiting-for-you .wf-title")), inbox_gone: inboxGone };
-  own?.click();
+  // its address, as its notification opens it
+  location.hash = `#/chat?item=${(await waitingItems()).find((i) => i.title === "Which database?")?.id ?? ""}`;
   const atIt = !!(await waitFor(() => (/^#\/chat\?item=./.test(location.hash) && asked() && q(".answering") ? true : null), 5000));
   await sleep(300);
   // where the question is in the chat's scroll: [its top, its bottom, the view's height, scrollTop, scrollHeight]
@@ -1548,8 +1528,9 @@ export async function chatArchiveProbe() {
   const again = !!(await waitFor(() => (location.hash === address && asked() && q(".answering") ? true : null), 5000));
   await sleep(500);
   const notified = { in_view: inView(asked()), answering: textOf(q(".answering .answering-what")), at: where() };
-  const itemOk = inboxGone && waiting.title === "Waiting for you" && same(waiting.blocks, ["Ready for review"]) && waiting.count === "2 waiting for you"
-    && waiting.head === "Which database?" && waiting.who === "Question · The Chief asks" && waiting.text === "Postgres or SQLite for the portal?" && waiting.own
+  const itemOk = inboxGone && waiting.title === "Waiting for you" && same(waiting.blocks, ["Ready for review"]) && waiting.count === "1 waiting for you"
+    && waiting.head === "Which database?" && waiting.who === "Question · The Chief asks" && waiting.text === "Postgres or SQLite for the portal?"
+    && waiting.docked && waiting.no_own_row && waiting.box === "Type your own answer"
     && waiting.dismiss && atIt && item.in_view && item.answering === "Which database?" && !item.read_only && item.says_main
     && again && notified.in_view && notified.answering === "Which database?";
 
@@ -1561,12 +1542,16 @@ export async function chatArchiveProbe() {
 }
 
 /** HT-62, against prep_chats' data, where the Chief's question "Which database?" waits in the main chat (Chat 1), and (HT-83)
- * the demo data's GFW-2, in Review, waits for your review: the pill counts 2. HT-82: the question is the block under the
- * chat's last answer, which Waiting for you leaves out, so the block to hide is GFW-2's Ready for review. Phase a:
- * Hide for later in its block's head takes the block away from the end of the chat; the pill still says "2 waiting for you"
+ * the demo data's GFW-2, in Review, waits for your review. The question waits in the sheet above the text box, which the pill
+ * doesn't count: it says "1 waiting for you", so the block to hide is GFW-2's Ready for review. Phase a:
+ * Hide for later in its block's head takes the block out of Waiting for you (on a computer in the chat's corner); the pill still says "1 waiting for you"
  * and has Show 1 hidden, and localStorage (hersir.waiting.hidden) keeps it. Phase b, a restart on the same WebKit storage:
  * the block is still hidden, with the same pill; Show 1 hidden brings it back, marked current and in view, the button goes
  * and nothing is kept any more. */
+/** Jeffrey's boss: on a computer Waiting for you floats in the chat's corner, folded when the window leaves it no room beside
+ *  the chat (the cage's 1280 does): open it, as its button does. */
+function openWaitingCorner() { q<HTMLButtonElement>(".waiting-corner.folded .wf-fold")?.click(); }
+
 export async function waitingHideProbe(phase: "a" | "b") {
   const block = () => [...document.querySelectorAll<HTMLElement>(".waiting-for-you .waiting-block")].find((b) => b.getAttribute("aria-label") === "Ready for review") ?? null;
   const pill = () => ({ count: textOf(q(".waiting-pill .wf-count")), show: textOf(q(".waiting-pill .wf-show")),
@@ -1581,9 +1566,9 @@ export async function waitingHideProbe(phase: "a" | "b") {
     return { ok: false, phase, error: "the chat with the question Which database? and the pill did not show", hash: location.hash, page: textOf(q(".main")).slice(0, 300) };
   }
   if (phase === "a") {
-    const b = await waitFor(block, 5000);
+    const b = await waitFor(() => { openWaitingCorner(); return block(); }, 5000);
     const hide = b ? [...b.querySelectorAll<HTMLButtonElement>(".wf-head button")].find((x) => x.getAttribute("aria-label") === "Hide for later") ?? null : null;
-    // HT-82: Ready for review has no × (the question's block, with Hide for later before ×, is in the chat, not here)
+    // HT-82: Ready for review has no × (the question, with Hide for later before ×, is in the sheet, not here)
     const button = { found: !!hide, text: textOf(hide), title: hide?.getAttribute("title") ?? null, icon: !!hide?.querySelector("svg"),
       last: !!hide && !hide.nextElementSibling };
     const before = pill();
@@ -1593,7 +1578,7 @@ export async function waitingHideProbe(phase: "a" | "b") {
     const after = { ...pill(), block: !!block(), kept: kept() };
     const keptOk = !!after.kept && after.kept.includes('"since"');
     const ok = button.found && button.text === "Hide for later" && button.title === "Hide for later" && button.icon && button.last
-      && before.count === "2 waiting for you" && before.show === "" && gone && after.count === "2 waiting for you" && !after.block && keptOk;
+      && before.count === "1 waiting for you" && before.show === "" && gone && after.count === "1 waiting for you" && !after.block && keptOk;
     return { ok, phase, button, before, gone, after, kept_ok: keptOk };
   }
   // b: after a restart
@@ -1604,8 +1589,8 @@ export async function waitingHideProbe(phase: "a" | "b") {
   const back = await waitFor(block, 4000);
   await sleep(1000); // the scroll is smooth
   const after = { ...pill(), block: !!back, current: !!back?.classList.contains("current"), in_view: inView(back), kept: kept() };
-  const ok = still && before.count === "2 waiting for you" && !before.block && !!before.kept
-    && after.block && after.current && after.in_view && after.show === "" && after.count === "2 waiting for you" && after.kept === null;
+  const ok = still && before.count === "1 waiting for you" && !before.block && !!before.kept
+    && after.block && after.current && after.in_view && after.show === "" && after.count === "1 waiting for you" && after.kept === null;
   return { ok, phase, still, before, after };
 }
 
@@ -2296,9 +2281,11 @@ export async function appearanceProbe(phase: "set" | "kept") {
       out.doc = { text: box(q(".main .cm-editor") ?? q(".main .prose")).fs, wide: sideways([".main", ".content", ".split", ".split > *"]) };
     }
     if (chat) {
-      await goTo("#/chat", ".chat-msg.agent .prose");
+      // what the Chief says: an answer's text, or the text of its question that waits, in the sheet above the text box
+      const said = ".chat-main .chat-msg.agent .prose, .chat-main .ask-sheet .ask-text .prose";
+      await goTo("#/chat", said);
       const col = q(".chat-scroll .chat-col") ?? q(".chat-col");
-      out.chat = { user: box(q(".chat-msg.user .bubble")).fs, agent: box(q(".chat-msg.agent .prose")).fs, composer: box(q(".composer-editor .cm-editor")).fs,
+      out.chat = { user: box(q(".chat-msg.user .bubble")).fs, agent: box(q(said)).fs, composer: box(q(".composer-editor .cm-editor")).fs,
         col_max: col ? parseFloat(getComputedStyle(col).maxWidth) : null, col_w: box(col).w, time: box(q(".answer-time")).fs,
         cut: cutOff(ROWS), wide: sideways([".side", ".main", ".chat-scroll", ".chat-col", ".chat-day", ".composer-box", ".chat-msg"]) };
     }
@@ -7856,8 +7843,12 @@ export async function coordinatorsProbe() {
   heads()[heads().length - 1]?.click();
   const tabName = () => textOf(q('.coordinator-tab[aria-selected="true"] .name'));
   const conv = () => q(".coord-chat");
-  const opened = !!(await waitFor(() => (tabName() === "KADE Coordinator" && textOf(conv()).includes("Check the KADE board")
-    && textOf(conv()).includes("KADE has three open cards.") && (conv()?.querySelectorAll(".tool-card").length ?? 0) >= 2 ? true : null), 8000));
+  // a written answer's calls are folded into one line (T3 Code's work log): a click opens each fold
+  const opened = !!(await waitFor(() => {
+    conv()?.querySelector<HTMLElement>('.steps-head[aria-expanded="false"]')?.click();
+    return tabName() === "KADE Coordinator" && textOf(conv()).includes("Check the KADE board")
+      && textOf(conv()).includes("KADE has three open cards.") && (conv()?.querySelectorAll(".tool-card").length ?? 0) >= 2 ? true : null;
+  }, 8000));
   out.tab = { opened, name: tabName(), tool_rows: conv()?.querySelectorAll(".tool-card").length ?? 0, text: textOf(conv()).slice(0, 300) };
 
   // 5. a message there that hangs: Stop and its own working line show in its conversation, the main chat has no working line;
@@ -7911,9 +7902,9 @@ export async function coordinatorsProbe() {
 }
 
 /** HT-71: a Coordinator's conversation in `scope` (the side panel's tab, or a project's Coordinator tab) has the Chief chat's
- * text box: + (Add files or link an item) and Send in the box's bottom row, the placeholder "Write to <name>" and no scroll
- * bar in the box, and under it the @ hint on the left and (HT-97) its pill (`data-who` its name) on the right, small
- * (pillsUnderBox). A click on the pill opens its popover upward from that row, its right edge on the row's and no wider
+ * text box: + (Add files or link an item), its pill (`data-who` its name) and Send in the box's bottom row (pillsInRow),
+ * the placeholder "Write to <name>", no scroll bar in the box and nothing under it. A click on the pill opens its
+ * popover upward from that row, its right edge on the row's and no wider
  * than the row, so the narrow side panel doesn't cut it off; Esc closes it. Only its conversation scrolls: one scroll bar,
  * in `scope` and around it. */
 async function coordinatorBoxProbe(scope: string, name: string) {
@@ -7921,12 +7912,10 @@ async function coordinatorBoxProbe(scope: string, name: string) {
   const composer = root?.querySelector(".coord-composer") ?? null;
   const box = composer?.querySelector(".composer-box.composer-tall") ?? null;
   const row = box?.querySelector(".composer-actions") ?? null;
-  const foot = composer?.querySelector(".composer-foot") ?? null;
   const plus = row?.querySelector<HTMLButtonElement>(".composer-plus") ?? null;
   const send = row?.querySelector<HTMLButtonElement>(".composer-send") ?? null;
-  const pill = foot?.querySelector(`.composer-pills .runs-on-pill[data-who="${name}"]`) ?? null;
+  const pill = row?.querySelector(`.composer-pills .runs-on-pill[data-who="${name}"]`) ?? null;
   const pillBtn = pill?.querySelector<HTMLButtonElement>(".runs-on-pill-btn") ?? null;
-  const hints = [...(composer?.querySelectorAll(".composer-foot .composer-hint > span") ?? [])].map((h) => textOf(h));
   const placeholder = textOf(box?.querySelector(".cm-placeholder") ?? null);
   const editorScroll = box?.querySelector<HTMLElement>(".cm-scroller") ?? null;
   const boxBar = editorScroll ? editorScroll.offsetWidth - editorScroll.clientWidth : null;
@@ -7940,19 +7929,19 @@ async function coordinatorBoxProbe(scope: string, name: string) {
   for (let e = root?.parentElement ?? null; e; e = e.parentElement) if (scrolls(e)) around.push(e);
   const scrollers = [...inside, ...around].map((e) => (typeof e.className === "string" ? e.className : e.tagName));
   const r = (e: Element | null) => (e ? e.getBoundingClientRect() : null);
-  const pillR = r(pill), sendR = r(send), plusR = r(plus), boxR = r(box), hintR = r(composer?.querySelector(".composer-hint") ?? null);
-  const under = pillsUnderBox(box, foot);
-  const placed = !!pillR && !!sendR && !!plusR && !!boxR && !!hintR && under.ok && under.pills.join() === name && pillR.top >= boxR.bottom
-    && plusR.right < sendR.left && sendR.bottom <= boxR.bottom && hintR.top >= boxR.bottom - 0.5;
-  // its popover: upward from the row under the box, within the row (and so within the side panel), closed again with Esc
+  const pillR = r(pill), sendR = r(send), plusR = r(plus), boxR = r(box);
+  const inRow = pillsInRow(box);
+  const placed = !!pillR && !!sendR && !!plusR && !!boxR && inRow.ok && inRow.pills.join() === name && pillR.bottom <= boxR.bottom
+    && plusR.right < pillR.left && pillR.right <= sendR.left && sendR.bottom <= boxR.bottom && box?.parentElement?.lastElementChild === box;
+  // its popover: upward from the box's bottom row, within the row (and so within the side panel), closed again with Esc
   let popover: Record<string, unknown> = { opened: false };
-  if (pillBtn && foot) {
+  if (pillBtn && row) {
     pillBtn.click();
     const pop = await waitFor(() => pill?.querySelector<HTMLElement>(".runs-on-pop") ?? null, 3000);
-    const popR = r(pop), footR = r(foot), panel = r(root);
-    popover = { opened: !!pop, pop: popR && [round(popR.left), round(popR.right), round(popR.bottom)], foot: footR && [round(footR.left), round(footR.right), round(footR.top)],
-      upward: !!popR && !!footR && popR.bottom <= footR.top + 0.5,
-      in_row: !!popR && !!footR && Math.abs(popR.right - footR.right) <= 1 && popR.left >= footR.left - 0.5,
+    const popR = r(pop), rowR = r(row), panel = r(root);
+    popover = { opened: !!pop, pop: popR && [round(popR.left), round(popR.right), round(popR.bottom)], row: rowR && [round(rowR.left), round(rowR.right), round(rowR.top)],
+      upward: !!popR && !!rowR && popR.bottom <= rowR.top + 0.5,
+      in_row: !!popR && !!rowR && Math.abs(popR.right - rowR.right) <= 1 && popR.left >= rowR.left - 0.5,
       in_scope: !!popR && !!panel && popR.left >= panel.left - 0.5 && popR.right <= panel.right + 0.5 && popR.top >= panel.top - 0.5 };
     pop?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     popover.closed = !!(await waitFor(() => (!pill?.querySelector(".runs-on-pop") ? true : null), 2000));
@@ -7960,10 +7949,10 @@ async function coordinatorBoxProbe(scope: string, name: string) {
   const popOk = popover.opened === true && popover.upward === true && popover.in_row === true && popover.in_scope === true && popover.closed === true;
   const out = {
     plus: plus?.getAttribute("aria-label") ?? null, send: send?.getAttribute("aria-label") ?? null, pill: textOf(pillBtn),
-    pill_title: pillBtn?.title ?? null, hints, placeholder, box_bar: boxBar, scrollers, placed, under, popover,
+    pill_title: pillBtn?.title ?? null, placeholder, box_bar: boxBar, scrollers, placed, in_row: inRow, popover,
   };
   const ok = out.plus === "Add files or link an item" && out.send === "Send" && !!pillBtn && out.pill_title === `What ${name} answers on. A change applies from the next message`
-    && hints.length === 1 && hints[0] === "@ links a task, project, client or agent" && placeholder === `Write to ${name}` && boxBar === 0
+    && placeholder === `Write to ${name}` && boxBar === 0
     && inside.length === 1 && inside[0]!.classList.contains("coord-scroll") && around.length === 0 && placed && popOk;
   return { ok, ...out };
 }
@@ -8172,7 +8161,7 @@ export async function boardSummaryProbe() {
 }
 
 /** HT-84: the cards to review, against prep_review_block's SHOP-1 (#88, mergeable) and SHOP-2 (#91, conflicts) in Review,
- *  their pull requests from its fake gh: one block at the end of the main chat, "Ready for review" with "2 cards", a row
+ *  their pull requests from its fake gh: one block under Waiting for you (on a computer in the chat's corner, opened), "Ready for review" with "2 cards", a row
  *  per card with its title, #number and GitHub's icon, the identifier and "branch → base", QA passed, the lines and files;
  *  SHOP-2's "Conflicts" in the failed colour and its Merge off with why, SHOP-1's Merge on; the pill counts 2 and steps to
  *  the block once ("1 of 1"). In dark and in light the block follows the theme, and a still of each goes to GZ_SHOTS
@@ -8184,7 +8173,7 @@ export async function reviewBlockProbe() {
   const rowOf = (id: string) => rowEls().find((r) => textOf(r.querySelector(".pr-sub .id")) === id) ?? null;
   const fail = (step: string) => ({ ok: false, failed_at: step, ...out, page: textOf(q(".chat-main")).slice(0, 600) });
   // the rows are read from gh: wait until SHOP-2's conflicts show
-  if (!(await waitFor(() => (rowEls().length === 2 && rowOf("SHOP-2")?.querySelector(".pr-conflicts") ? true : null), 20000))) {
+  if (!(await waitFor(() => { openWaitingCorner(); return rowEls().length === 2 && rowOf("SHOP-2")?.querySelector(".pr-conflicts") ? true : null; }, 20000))) {
     out.rows_seen = rowEls().map((r) => textOf(r));
     return fail("the main chat shows no block of 2 cards to review with SHOP-2's conflicts");
   }

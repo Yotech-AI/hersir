@@ -17,7 +17,7 @@ import { memo, useLayoutEffect, useRef, useState } from "react";
 import { ExternalLink, GitPullRequest } from "lucide-react";
 import { answerPermission, getTask, itemId, pullRequestsFor } from "../../api";
 import { href } from "../../router";
-import { foldLine, TYPE_OWN } from "../../lib/asks";
+import { foldLine, oneClick, TYPE_OWN } from "../../lib/asks";
 import { andMore, CARDS_SHOWN } from "../../lib/chatOpen";
 import { useWorkspace } from "../../lib/hosts";
 import { answersSideBySide, cardState, permissionWhat, permissionWhere, pullHost, pullState, SHOW_ALL, SHOW_LESS, type BlockState } from "../../lib/phoneBlocks";
@@ -52,6 +52,8 @@ export function PhoneAsk({ id, who, seed, text, at, current, head }: {
 }) {
   const { a, state, waits, err, pending, answers, body, send, own, placed, attr } = useAsk({ id, seed, text, at, current });
   const question = body.trim() ? body : a.title?.trim() ?? "";
+  // Chief questions: several picks or several questions get no buttons, as a tap would send one label: you type the answer
+  const ready = oneClick(a) ? answers : [];
   return (
     <section className={`phone-block pb-ask${placed?.current ? " current" : ""}${waits ? "" : " answered"}`} aria-label={a.title?.trim() || who}
       aria-current={placed?.current || undefined} {...attr}>
@@ -59,9 +61,9 @@ export function PhoneAsk({ id, who, seed, text, at, current, head }: {
       {question && <div className="pb-text"><MarkdownView md={question} /></div>}
       {waits ? (
         <>
-          {answers.length > 0 && (
-            <div className={`pb-buttons${answersSideBySide(answers.length) ? " pair" : ""}`} role="group" aria-label="Answers">
-              {answers.map((ans, n) => {
+          {ready.length > 0 && (
+            <div className={`pb-buttons${answersSideBySide(ready.length) ? " pair" : ""}`} role="group" aria-label="Answers">
+              {ready.map((ans, n) => {
                 const busy = pending.busy === `row:${n}`;
                 return (
                   <button key={n} type="button" className="btn pb-btn" disabled={pending.busy !== null && !busy} aria-busy={busy || undefined}

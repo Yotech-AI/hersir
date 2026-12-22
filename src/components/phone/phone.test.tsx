@@ -152,6 +152,7 @@ describe("44px touch targets, only in the web app under 600px", () => {
     expect(rules).toMatch(/\.web-app\.phone \.btn\.icon-only \{ width: var\(--size-touch\); min-width: var\(--size-touch\);/);
     expect(rules).toMatch(/\.web-app\.phone \.pop \.opt \{ min-height: var\(--size-touch\); \}/);
     expect(rules).toMatch(/\.web-app\.phone \.tool-card \.tc-row \{ min-height: var\(--size-touch\); \}/);
+    expect(rules).toMatch(/\.web-app\.phone \.steps-head \{ min-height: var\(--size-touch\); \}/);
     expect(rules).toMatch(/\.web-app\.phone \.archive-row \{[^}]*min-height: var\(--size-touch\);/);
     // the top bar is size-touch high under the phone's own status bar
     expect(rules).toMatch(/\.web-app\.phone \.phone-top \{[^}]*height: calc\(var\(--size-touch\) \+ env\(safe-area-inset-top\)\);/);

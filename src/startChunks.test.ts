@@ -56,6 +56,9 @@ describe("the start (npm run build)", () => {
     expect(startModules.some((id) => isModule(id, "src/App.tsx"))).toBe(true);
     expect(startModules.filter((id) => isModule(id, "src/pages/TasksPage.tsx"))).toEqual([]);
     expect(startModules.filter((id) => isModule(id, "src/selftest.ts"))).toEqual([]);
+    // the chat side panel's Board tab draws the board once it shows (ChatSide → ChatBoard); its head is in the start (BoardTab)
+    expect(startModules.filter((id) => isModule(id, "src/components/Board.tsx") || isModule(id, "src/components/chat/ChatBoard.tsx"))).toEqual([]);
+    expect(startModules.some((id) => isModule(id, "src/components/chat/BoardTab.tsx"))).toBe(true);
   });
 
   it("puts the self-test in a file of its own, loaded only by import()", () => {

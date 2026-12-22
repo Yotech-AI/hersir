@@ -255,6 +255,19 @@ describe("the Chief asks, on a phone (C5)", () => {
     expect(dots(box)).toEqual([]);
   });
 
+  it("Chief questions: several picks or several questions get no one-tap buttons, which would send one label: you type it", async () => {
+    const qs = (multiple: boolean, n: number) => Array.from({ length: n }, (_, i) => ({ question: n > 1 ? `Q${i + 1}?` : "", multiple,
+      answers: [{ label: "Deploy now" }, { label: "Wait for QA" }] }));
+    for (const questions of [qs(true, 1), qs(false, 2)]) {
+      const box = await draw(ask(["Deploy now", "Wait for QA"], { questions }));
+      expect(find(box, (n) => n.getAttribute("aria-label") === "Answers")).toEqual([]);
+      expect(buttons(box).map((b) => b.textContent)).toEqual(["Type your own answer"]);
+    }
+    // a line under an answer alone still takes one tap
+    const box = await draw(ask(["Deploy now", "Wait for QA"], { questions: [{ question: "", answers: [{ label: "Deploy now", description: "Now" }, { label: "Wait for QA" }] }] }));
+    expect(find(box, (n) => n.getAttribute("aria-label") === "Answers")[0]!.childNodes.map((b) => b.textContent)).toEqual(["Deploy now", "Wait for QA"]);
+  });
+
   it("on the desktop it stays the desktop's block (ask-block), with its numbered rows", async () => {
     h.phone = false;
     const box = await draw(ask(["Deploy now", "Wait for QA"]));

@@ -5,8 +5,9 @@
 // line says "This answer used".
 // GA-312: also the cards that answer put on the waiting-for-OK hold (GA-101), while they are on it: each with its column and
 // OK, which takes the hold off as Clear hold on the card does. Approve all runs the calls, then takes the cards' holds off.
+// T3 Code's approval card: a gold shield by "Waiting for your OK" and why, each call on a flat row, Discard then Approve.
 import { useState } from "react";
-import { ArrowRight, Check, CircleAlert, X } from "lucide-react";
+import { ArrowRight, Check, CircleAlert, ShieldAlert, X } from "lucide-react";
 import { approvePendingAction, approvePendingActions, discardPendingAction, updateTask } from "../../api";
 import { foldDiff, NEW_COMMANDS, outsideLabel } from "../../lib/pending";
 import { usePending } from "../../lib/usePending";
@@ -104,8 +105,11 @@ export function PendingActions({ actions, cards = [], threadId, onError }: {
   return (
     <section className="pending-actions" aria-label="Waiting for your OK">
       <div className="pa-head">
-        <span className="badge needs">Waiting for your OK</span>
-        <span className="pa-why" title={outside || undefined}>{why(outside, actions.length, cards.length, forCommands)}</span>
+        <span className="pa-icon" aria-hidden><ShieldAlert className="icon" /></span>
+        <div className="pa-what">
+          <span className="pa-title">Waiting for your OK</span>
+          <span className="pa-why" title={outside || undefined}>{why(outside, actions.length, cards.length, forCommands)}</span>
+        </div>
         {waiting.length + cards.length > 1 && (
           <BusyButton className="btn sm primary" pending={pending} name="all" busyLabel="Approving…" icon={<Check className="icon" />}
             title={allTitle} onClick={() => pending.act("all", approveAll, fail)}>
@@ -119,10 +123,10 @@ export function PendingActions({ actions, cards = [], threadId, onError }: {
           <div className="pa-actions">
             {a.status === "running" ? <span className="faint">Approved: running…</span> : (
               <>
-                <BusyButton className="btn sm primary" pending={pending} name={`approve:${a.id}`} busyLabel="Approving…" icon={<Check className="icon" />}
-                  title="Runs exactly this call, once" onClick={() => pending.act(`approve:${a.id}`, () => approvePendingAction(a.id), fail)}>Approve</BusyButton>
                 <BusyButton className="btn sm" pending={pending} name={`discard:${a.id}`} busyLabel="Discarding…" icon={<X className="icon" />}
                   title="Runs nothing" onClick={() => pending.act(`discard:${a.id}`, () => discardPendingAction(a.id), fail)}>Discard</BusyButton>
+                <BusyButton className="btn sm primary" pending={pending} name={`approve:${a.id}`} busyLabel="Approving…" icon={<Check className="icon" />}
+                  title="Runs exactly this call, once" onClick={() => pending.act(`approve:${a.id}`, () => approvePendingAction(a.id), fail)}>Approve</BusyButton>
               </>
             )}
           </div>

@@ -511,7 +511,19 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .prose input[type=checkbox] { margin-right: 7px; accent-color: var(--accent); }
 .prose a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 .prose code { font-family: var(--font-mono); font-size: .88em; padding: 1px 5px; border-radius: var(--radius-s); background: var(--selected); }
-.prose pre { padding: 12px 14px; border-radius: var(--radius); background: var(--side); border: 1px solid var(--line); overflow-x: auto; }
+/* T3 Code's file links (MarkdownView's Code): a file the answer names, as a link with a file icon */
+.prose .file-link { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; vertical-align: bottom; }
+.prose .file-link code { padding: 0; background: none; color: inherit; }
+.prose .file-link:hover code, .prose .file-link:focus-visible code { text-decoration: underline; text-underline-offset: 2px; }
+/* a code block's long lines wrap onto the next line (its own breaks and spaces kept), so it never scrolls sideways; Copy at
+   its top right copies the code as written (MarkdownView's CodeBlock) */
+.prose pre { padding: 12px 14px; border-radius: var(--radius); background: var(--side); border: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+.prose .code-block { position: relative; margin: 1em 0; }
+.prose .code-block > pre { margin: 0; padding-right: 44px; }
+.code-copy { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--text-3); cursor: pointer; }
+.code-copy .icon { width: 15px; height: 15px; }
+.code-copy:hover { background: var(--hover); color: var(--text); }
+.code-copy:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .prose pre code { background: none; padding: 0; }
 .prose blockquote { margin: 10px 0; padding-left: 14px; border-left: 3px solid var(--line-2); color: var(--text-2); }
 .prose table { border-collapse: collapse; margin: 10px 0; font-size: calc(var(--fs-prose, var(--fs-md)) - 1.5px); }
@@ -602,7 +614,8 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 /* an earlier chat's messages take the keys, as it has no text box: the line above them shows it, not a ring around them all */
 .chat-scroll[tabindex]:focus-visible { outline: none; }
 .chat-read-only:has(+ .chat-scroll:focus-visible) { border-bottom-color: var(--focus); }
-.chat-group.user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+/* its row under the bubble (24) is most of the room to the answer, so the group keeps only 6 of the 18 under it */
+.chat-group.user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; margin-bottom: 6px; }
 /* Your message spans the column, so its bubble's 85% is of the column, not of the bubble itself (which wrapped its
    last words); the bubble is as wide as its text. */
 .chat-group.user > .chat-msg { align-self: stretch; }
@@ -624,17 +637,19 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 /* at the top of a project on another computer, after its name in the top bar */
 .topbar .computer-label.project-top { max-width: 40ch; margin-left: 4px; }
 .topbar .computer-label.project-top.offline { color: var(--text-2); }
-/* HT-82: what the Chief or a Coordinator asks, as one block wherever it shows (AskBlock.tsx): a 3px accent line on its left,
-   the accent's soft background and an icon. Its head (title; "Question · The Chief asks"; the cards; ×), its text with the
-   room an answer's text has, and its ready answers as numbered rows the block's full width, at least 40 high, then "Type
-   your own answer". Once it no longer waits, one quiet line ("You answered: …") that opens it again to read. */
-.ask-block { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 14px 14px; border-left: 3px solid var(--accent);
-  border-radius: 0 var(--radius-l) var(--radius-l) 0; background: var(--accent-soft); color: var(--text); scroll-margin: 24px; }
-.ask-block.current { box-shadow: inset 0 0 0 1px var(--accent); }
-.ask-block.read { border-left-color: var(--line-2); background: var(--sunk); }
+/* HT-82: what the Chief or a Coordinator asks, as one block wherever it shows (AskBlock.tsx). T3 Code's look: a card like the
+   text box (faint outline, 14px corners, --raised), its head (icon; title; "Question · The Chief asks"; the cards; ×), its text
+   with the room an answer's text has, and its ready answers as flat rows: a radio, the words, "Recommended" on the asker's
+   pick and the answer's key on the right (.ask-n, drawn last with `order`). The radio fills for the answer being sent and,
+   opened to read, for the one you gave. Then "Type your own answer" with a pen in the radio's place. Once it no longer
+   waits, one quiet line ("You answered: …") that opens it again to read. */
+.ask-block { display: flex; flex-direction: column; gap: 10px; padding: 12px 10px 8px 14px; border: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
+  border-radius: var(--radius-xl); background: var(--raised); color: var(--text); scroll-margin: 24px; }
+.ask-block.current { border-color: var(--accent); }
+.ask-block.read { background: none; }
 .ask-head { display: flex; align-items: flex-start; gap: 10px; }
 .ask-head > .btn { flex: none; }
-.ask-icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--accent); }
+.ask-icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--text-2); }
 .ask-icon .icon { width: 18px; height: 18px; }
 .ask-what { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
 .ask-title { font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
@@ -644,31 +659,78 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .ask-text .prose { max-width: none; color: var(--text); line-height: 1.625; }
 .ask-text .prose > :first-child { margin-top: 0; }
 .ask-text .prose > :last-child { margin-bottom: 0; }
-.ask-rows { display: flex; flex-direction: column; gap: 6px; }
-.ask-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 8px 12px 8px 8px; border: 1px solid var(--line-2);
-  border-radius: var(--radius-l); background: var(--bg); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.ask-row:hover:not(:disabled) { background: linear-gradient(var(--hover), var(--hover)), var(--bg); border-color: var(--accent); }
-.ask-row:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.ask-rows { display: flex; flex-direction: column; gap: 2px; }
+.ask-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 8px; border: 0; border-radius: var(--radius-l);
+  background: none; color: color-mix(in srgb, var(--text) 80%, transparent); font: inherit; text-align: left; cursor: pointer; transition: background .15s, color .15s; }
+.ask-row:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.ask-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .ask-row:disabled { cursor: default; color: var(--text-2); }
-.ask-row.sending { color: var(--text); }
-.ask-n { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--radius); background: var(--selected); color: var(--text-2);
-  font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ask-row.sending, .ask-row.picked { color: var(--text); }
+.ask-radio { flex: none; width: 16px; height: 16px; border: 1.5px solid color-mix(in srgb, var(--text) 45%, transparent); border-radius: 50%; }
+.ask-row:hover:not(:disabled) .ask-radio { border-color: var(--accent); }
+.ask-row.sending .ask-radio, .ask-row.picked .ask-radio { border-color: var(--accent); background: radial-gradient(circle, var(--on-accent) 0 2.5px, var(--accent) 3px); }
+.ask-n { display: grid; place-items: center; flex: none; order: 1; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--line-2);
+  border-radius: var(--radius-s); color: var(--text-3); font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
 .ask-words { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
 .ask-pick { flex: none; color: var(--text-2); font-weight: 500; }
-.ask-own { border-style: dashed; color: var(--text-2); }
-.ask-own .ask-n { background: none; }
+.ask-own { color: var(--text-2); }
+.ask-own .ask-n { order: 0; min-width: 16px; padding: 0; border: 0; color: var(--text-3); }
+/* Chief questions: a line under an answer, quieter; several picks tick square boxes; several questions one at a time, with
+   "Question 1 of 3" over the question, and Back, Next and Send at the foot */
+.ask-desc { display: block; color: var(--text-3); font-size: var(--fs-sm); line-height: 1.4; }
+.ask-row.picked .ask-desc, .ask-row:hover:not(:disabled) .ask-desc { color: var(--text-2); }
+.ask-radio.ask-box { display: grid; place-items: center; border-radius: 4px; }
+.ask-row.picked .ask-radio.ask-box, .ask-row.sending .ask-radio.ask-box { background: var(--accent); }
+.ask-radio.ask-box .icon { width: 12px; height: 12px; color: var(--on-accent); stroke-width: 3; }
+.ask-question { display: flex; flex-direction: column; gap: 2px; margin: 0; }
+.ask-step { color: var(--text-3); font-size: var(--fs-xs); }
+.ask-foot { display: flex; justify-content: flex-end; gap: 8px; }
+/* Chief questions: previews. The rows and, beside them, the preview of the answer pointed at, named over it; where both don't
+   fit (the corner, a phone) it goes under the rows. A long one scrolls inside its box. */
+.ask-choose { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+.ask-choose > .ask-rows { flex: 1 1 240px; min-width: 0; }
+.ask-preview { display: flex; flex-direction: column; gap: 6px; flex: 1 1 240px; min-width: 0; max-height: 320px; overflow: auto; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--sunk); }
+.ask-preview-of { color: var(--text-3); font-size: var(--fs-xs); }
+.ask-preview .prose { max-width: none; font-size: var(--fs-sm); }
+.ask-preview .prose > :first-child { margin-top: 0; }
+.ask-preview .prose > :last-child { margin-bottom: 0; }
+.ask-preview-none { color: var(--text-3); font-size: var(--fs-sm); }
 .ask-fold { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0; border: 0; background: none; color: var(--text-2); font: inherit;
   text-align: left; cursor: pointer; }
 .ask-fold:hover { color: var(--text); }
 .ask-fold:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-s); }
 .ask-fold-line { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ask-block.folded { padding: 4px 12px; border-left-color: var(--line-2); background: none; }
+.ask-block.folded { padding: 2px 0; border: 0; background: none; }
 .ask-block .wf-error { margin: 0; }
+/* The ask the sheet holds is one quiet line in the chat. */
+.ask-block.docked { flex-direction: row; align-items: center; gap: 8px; min-height: 32px; padding: 2px 0; border: 0; background: none; color: var(--text-2); }
+/* The sheet above the text box (Claude's): the main chat's waiting ask slides up over the chat's foot, at most half the
+   window high (then it scrolls); a chevron folds it to its head. Its own answer is a text field in the last row. HT-17: what
+   an answer asks before a tool runs comes first, as its block with Deny, Always allow and Allow (.waiting-sheet). */
+.chat-composer .ask-sheet, .chat-composer .waiting-sheet { max-height: 50vh; overflow-y: auto; margin-bottom: 8px; box-shadow: 0 -12px 32px -16px rgb(0 0 0 / 60%); animation: ask-sheet-up .2s ease-out; }
+[data-theme="light"] .chat-composer :is(.ask-sheet, .waiting-sheet) { box-shadow: 0 -4px 16px -8px rgb(0 0 0 / 12%); }
+/* a long question: only its text scrolls, so the head and the answers stay in sight */
+.chat-composer .ask-sheet > * { flex: none; }
+.chat-composer .ask-sheet > .ask-text { flex: 0 1 auto; min-height: 60px; overflow-y: auto; }
+@keyframes ask-sheet-up { from { opacity: 0; transform: translateY(12px); } }
+@media (prefers-reduced-motion: reduce) { .chat-composer :is(.ask-sheet, .waiting-sheet) { animation: none; } }
+.ask-more { flex: none; align-self: center; color: var(--text-3); font-size: 12px; white-space: nowrap; }
 /* HT-39: the Chief's answer has no avatar, name or indent: its text runs the column's full width, --text, 16 on 26 at the
    default size. Under it one quiet row, 28 high: Copy (28 x 28) and the time, 12 in --text-3. */
 .chat-body { display: flex; flex-direction: column; gap: 8px; }
 .chat-msg.agent .prose { max-width: none; color: var(--text); line-height: 1.625; }
-.answer-foot { display: flex; align-items: center; gap: 4px; height: 28px; }
+/* T3 Code's row under a message: hidden, its room kept so nothing moves, until the pointer is on the message or Tab is in
+   the row; always shown on a touch screen. Under your message Copy is on the right, by the bubble's edge. */
+.answer-foot { display: flex; align-items: center; gap: 4px; height: 28px; opacity: 0; transition: opacity .2s; }
+.chat-msg.user:hover > .answer-foot, .chat-group.agent:hover .answer-foot, .answer-foot:focus-within { opacity: 1; }
+.chat-msg.user > .answer-foot { flex-direction: row-reverse; height: 24px; }
+@media (hover: none) {
+  .answer-foot { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .answer-foot { transition: none; }
+}
 .answer-copy { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--text-3); cursor: pointer; }
 .answer-copy .icon { width: 15px; height: 15px; }
 .answer-copy:hover { background: var(--hover); color: var(--text); }
@@ -697,6 +759,9 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .coord-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
 .chat-note { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 auto 18px; max-width: 600px; font-size: var(--fs-sm); color: var(--text-3); text-align: center; }
 .chat-note.bad { color: var(--danger); }
+/* after Stop (T3 Code's Run interrupted): "Stopped" a step brighter than "by you" */
+.chat-note.stopped { color: var(--text-2); }
+.chat-note .note-by { color: var(--text-3); }
 /* Open in terminal under a Chief answer that asks you to run commands (GA-279): quiet buttons right under the message, their
    icons in line with its text, on a row that wraps; a long folder ends in … (its tooltip has it whole). Until the folders
    are known the row keeps a button's room, so the chat doesn't jump. */
@@ -708,22 +773,35 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .msg-term-wait { visibility: hidden; }
 .msg-term-why { padding: 2px 0 0 9px; color: var(--danger); font-size: var(--fs-xs); line-height: 1.45; overflow-wrap: anywhere; }
 
-.tool-card { max-width: calc(560px * var(--chat-scale, 1)); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); font-size: var(--fs-sm); }
-.tool-card .tc-row { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 4px 0 10px; }
-.tool-card .tc-state { display: grid; place-items: center; width: 14px; flex: none; color: var(--text-3); }
+/* A call as T3 Code's work log draws it: one quiet line with no box. An icon for its kind (reading, searching, writing, an
+   agent, the web…, lib/chat's toolKind), what it did in --text-2 and what it was about; the chevron for its input and
+   result shows on hover (always on a touch screen). A run of calls sits close together. Running: the pulse; refused: the
+   danger icon and why under it. */
+.tool-card { max-width: calc(560px * var(--chat-scale, 1)); font-size: var(--fs-sm); }
+.chat-body > .tool-card + .tool-card { margin-top: -6px; }
+.tool-card .tc-row { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 2px; border-radius: var(--radius); }
+.tool-card .tc-row:hover { background: var(--hover); }
+.tool-card .tc-state { display: grid; place-items: center; width: 16px; flex: none; color: var(--text-3); }
 .tool-card .tc-verb { color: var(--text-2); white-space: nowrap; }
-.tool-card .tc-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 500; text-decoration: none; }
+.tool-card .tc-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; }
 .tool-card a.tc-label:hover { color: var(--accent); text-decoration: underline; }
-.tool-card .tc-more { display: grid; place-items: center; width: 24px; height: 24px; margin-left: auto; border: 0; border-radius: var(--radius-s); background: transparent; color: var(--text-3); cursor: pointer; flex: none; }
+.tool-card .tc-more { display: grid; place-items: center; width: 22px; height: 22px; margin-left: auto; border: 0; border-radius: var(--radius-s); background: transparent; color: var(--text-3); cursor: pointer; flex: none; opacity: 0; }
+.tool-card .tc-row:hover .tc-more, .tool-card .tc-more:focus-visible, .tool-card .tc-more[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .tool-card .tc-more { opacity: 1; } }
 .tool-card .tc-more:hover { background: var(--hover); color: var(--text); }
 .tool-card .tc-more[aria-expanded="true"] .icon { transform: rotate(90deg); }
-.tool-card.error { border-color: var(--danger-soft); }
 .tool-card.error .tc-state { color: var(--danger); }
-/* GA-312: a call Hersir kept for your OK (it waits under the answer). */
-.tool-card.waiting { border-color: var(--needs); }
-.tool-card.waiting .tc-state { color: var(--needs); }
-.tool-card .tc-error { padding: 0 10px 8px 32px; color: var(--danger); overflow-wrap: anywhere; }
-.tool-card .tc-detail { padding: 8px 10px 4px; border-top: 1px solid var(--line); }
+
+/* T3 Code's work log: an answer's steps folded into one quiet line, "3 steps"; open, their rows under it */
+.steps-fold { display: flex; flex-direction: column; gap: 2px; max-width: calc(560px * var(--chat-scale, 1)); font-size: var(--fs-sm); }
+.steps-head { display: inline-flex; align-self: flex-start; align-items: center; gap: 4px; min-height: 26px; padding: 0 2px; border: 0; border-radius: var(--radius); background: transparent; color: var(--text-3); font: inherit; cursor: pointer; }
+.steps-head:hover { color: var(--text-2); }
+.steps-head[aria-expanded="true"] .icon { transform: rotate(90deg); }
+
+/* GA-312: a call Hersir kept for your OK (it waits under the answer): its clock and its line in --needs. */
+.tool-card.waiting .tc-state, .tool-card.waiting .tc-verb { color: var(--needs); }
+.tool-card .tc-error { padding: 0 8px 4px 26px; color: var(--danger); overflow-wrap: anywhere; }
+.tool-card .tc-detail { margin: 2px 0 6px 9px; padding: 4px 10px 0 15px; border-left: 1px solid var(--line-2); }
 .tool-card .tc-h { font-size: var(--fs-xs); color: var(--text-3); }
 .tool-card pre { margin: 4px 0 8px; max-height: 240px; overflow: auto; font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.5; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -897,13 +975,39 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .waiting-pill .wf-step::before { content: "·"; margin-right: 6px; }
 /* HT-62: Show 2 hidden, quiet, after up and down */
 .waiting-pill .wf-show { color: var(--text-2); }
+/* Jeffrey's boss (2026-12-21): on a computer what waits floats in the chat's bottom right corner, over the chat, just above
+   the text box's part of the page: the pill is its head, then a row per block and the block you are at, open. Its list
+   scrolls on its own. Folded, only the pill shows. As wide as the room beside the chat's column (--corner-w, 300 to 360). */
+.chat-composer { position: relative; }
+.waiting-corner { position: absolute; z-index: 4; right: 16px; bottom: calc(100% + 8px); display: flex; flex-direction: column;
+  width: min(var(--corner-w, 360px), calc(100% - 32px)); max-height: min(64vh, 620px, var(--corner-max, 100vh)); border: 1px solid var(--line-2); border-radius: var(--radius-xl);
+  background: var(--raised); box-shadow: 0 16px 40px -16px rgb(0 0 0 / 60%); }
+.waiting-corner.folded { width: auto; border-radius: var(--radius-pill); }
+.waiting-corner .waiting-pill { flex: none; align-self: stretch; width: auto; height: 40px; margin: 0; padding: 0 6px 0 14px; border: 0; background: none; }
+.waiting-corner .waiting-pill .wf-fold { margin-left: auto; }
+.waiting-corner .waiting-for-you { gap: 6px; min-height: 0; margin: 0; padding: 4px 8px 8px; border-top: 1px solid var(--line); overflow-y: auto; }
+.waiting-corner .wf-title { display: none; }
+.waiting-corner .waiting-block, .waiting-corner .ask-block { flex: none; background: var(--bg); }
+.wf-row { display: flex; align-items: center; gap: 10px; flex: none; width: 100%; padding: 7px 8px; border: 0; border-radius: var(--radius); background: none;
+  color: var(--text-3); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.wf-row:hover { background: var(--hover); color: var(--text-2); }
+.wf-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.wf-row .icon { flex: none; }
+.wf-row-text { display: flex; flex-direction: column; min-width: 0; }
+.wf-row-text > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wf-row-text b { color: var(--text); font-weight: 600; }
+.wf-row-line { font-size: var(--fs-xs); }
 
 /* The composer (HT-40, Figma frame 01): one box, 54 high for one line. In it one row: + (36 square, no line), the text, and
    Send (36 round, the accent), or Stop and Queue while the Chief answers. Files added sit above that row. A click in the box
    around the text puts the cursor in the text. The chat's box (the Chief's, a Coordinator's and, HT-78, the board's) is
    taller, with the text above the row (.composer-tall, HT-53, below). */
-.composer-box { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--line-2); border-radius: 20px; background: var(--raised); cursor: text; }
-.composer-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+/* T3 Code's card: 16px corners, a faint outline that brightens a little on focus (no accent ring), a 1px light edge on top
+   and a soft shadow under it in dark; a hairline shadow in light. */
+.composer-box { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid color-mix(in srgb, var(--text) 9%, transparent); border-radius: 16px;
+  background: var(--raised); box-shadow: inset 0 1px 0 rgb(255 255 255 / 3%), 0 14px 32px -18px rgb(0 0 0 / 75%); cursor: text; transition: border-color .15s; }
+[data-theme="light"] .composer-box { box-shadow: 0 1px 2px rgb(0 0 0 / 5%); }
+.composer-box:focus-within { border-color: color-mix(in srgb, var(--text) 18%, transparent); }
 .composer-box.disabled { cursor: default; }
 .composer-box.disabled > .files, .composer-box.disabled .composer-editor { opacity: .6; }
 .composer-input { display: flex; align-items: flex-end; gap: 6px; min-width: 0; }
@@ -911,17 +1015,20 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
    the row it is as high as + and Send for one line, so the text sits in the middle; as it grows they stay at its foot. */
 .md-editor.composer-editor { min-width: 0; border: 0; border-radius: 0; background: transparent; }
 .md-editor.composer-editor:focus-within { box-shadow: none; }
-.composer-input > .composer-editor { flex: 1; padding: 6px 0; }
+.composer-input > .composer-editor { flex: 1; padding: 4px 0; }
 .composer-editor .md-surface { min-height: 0; padding: 0; }
 .composer-editor .cm-editor { max-height: 200px; font-size: var(--fs-chat, var(--fs)); }
 .composer-editor .cm-scroller { overflow-y: auto; }
 .composer-editor .cm-content { min-height: 1.5em; line-height: 1.5; }
-.composer-input .btn.composer-plus { flex: none; width: 36px; height: 36px; border-radius: 11px; color: var(--text-2); }
-.composer-input .btn.composer-plus .icon { width: 19px; height: 19px; }
+.composer-input .btn.composer-plus { flex: none; width: 32px; height: 32px; border-radius: 10px; color: var(--text-2); }
+.composer-input .btn.composer-plus .icon { width: 18px; height: 18px; }
 .composer-input .btn.composer-plus.on { background: var(--hover); color: var(--text); }
-.composer-input .btn.composer-send { flex: none; width: 36px; height: 36px; border-radius: 50%; color: var(--on-accent); }
-.composer-input .btn.composer-send .icon { width: 18px; height: 18px; }
-.composer-input .stop-btn { flex: none; height: 36px; padding: 0 14px; border-radius: var(--radius-pill); }
+.composer-input .btn.composer-send { flex: none; width: 32px; height: 32px; border-radius: 50%; color: var(--on-accent); }
+.composer-input .btn.composer-send .icon { width: 16px; height: 16px; }
+/* T3 Code's Submit: while the box takes your answer to the sheet's ask, Send says so in words */
+.composer-input .btn.composer-send.says { width: auto; padding: 0 12px; border-radius: 16px; font-size: var(--fs-sm); }
+.composer-input .btn.composer-send:disabled { border-color: transparent; background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text-3); opacity: 1; }
+.composer-input .stop-btn { flex: none; height: 32px; padding: 0 12px; border-radius: var(--radius-pill); }
 .composer-box .stop-btn { border-color: var(--live); color: var(--live); background: transparent; }
 /* HT-53: the chat's own box, taller while empty like Claude's. Files added at the top, then the text across the box with two
    lines of room when empty (2 x 1.5em, so it follows the chat text size: the box is 112 high at 16px), the placeholder on
@@ -942,17 +1049,29 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
    ::-webkit-scrollbar rule for WebKitGTK and macOS's WebKit. */
 .composer-tall .composer-editor .cm-scroller, .coord-composer .composer-editor .cm-scroller { scrollbar-width: none; }
 .composer-tall .composer-editor .cm-scroller::-webkit-scrollbar, .coord-composer .composer-editor .cm-scroller::-webkit-scrollbar { display: none; }
-.composer-tall > .composer-actions { align-items: center; }
+/* The box's bottom row: + on the left, then on the right the pills (the projects' (HT-23), the Coordinators' (HT-59) and
+   the box's own (HT-65), or HT-123's one trigger), Stop and Send, as in Claude and T3 Code. The pills' popovers open
+   upward from this row, on its right edge. */
+.composer-tall > .composer-actions { position: relative; align-items: center; }
 .composer-tall > .composer-actions > .pop-wrap + * { margin-left: auto; }
-/* The quiet row under the box, 28px high and 6px under the box: the @ hint on the left and (HT-97) the pills on the right,
-   the projects' (HT-23), the Coordinators' (HT-59) and the box's own (HT-65). The pills' popovers open from this row.
-   HT-123: the Chief chat has one trigger there instead, whose panel opens from this row too. */
-.composer-foot { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 28px; min-width: 0; margin-top: 6px; padding: 0 10px; font-size: 12px; color: var(--text-3); }
 .composer-pills { display: flex; align-items: center; justify-content: flex-end; gap: 2px; flex: 0 1 auto; min-width: 0; }
 .composer-picks { display: flex; align-items: center; gap: 2px; flex: 0 1 auto; min-width: 0; }
 .chat-banner.warn { border-color: var(--warning); color: var(--warning); }
 /* Files dropped on the Chat page go to the message */
 .chat-main { position: relative; }
+/* T3 Code's turn map (TurnMap.tsx): a dash per turn in the margin left of the chat's column, the one in view brighter and
+   longer; at most 60% of the pane's height, so a long chat's dashes get closer together */
+.turn-map { position: absolute; z-index: 3; left: max(4px, calc(50% - (760px * var(--chat-scale, 1) + 48px) / 2 - 36px)); top: 50%;
+  transform: translateY(-50%); display: flex; flex-direction: column; max-height: 60%; }
+.turn-dash { position: relative; flex: 0 1 12px; min-height: 4px; width: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
+.turn-dash::before { content: ""; position: absolute; left: 4px; top: 50%; width: 10px; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--line-2); transition: width .12s, background .12s; }
+.turn-map:hover .turn-dash::before { width: 14px; }
+.turn-dash.on::before { width: 16px; background: var(--text-2); }
+.turn-dash:hover::before, .turn-dash:focus-visible::before { background: var(--text); }
+.turn-peek { position: absolute; left: 28px; top: 50%; transform: translateY(-50%); width: 320px; padding: 10px 12px; border: 1px solid var(--line-2);
+  border-radius: var(--radius); background: var(--raised); box-shadow: var(--shadow-pop); text-align: left; font-size: var(--fs-sm); color: var(--text-3); pointer-events: none; }
+.turn-peek b { display: block; margin-bottom: 4px; color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn-peek span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 /* HT-60: Jump to the latest: round, over the conversation's bottom edge, centred above the text box (the pill "N waiting for
    you" sits at the box's left, under it). The Chief chat's text box column is its place, in app.css. */
 .coord-composer { position: relative; }
@@ -1008,19 +1127,12 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .item-picker .opt .ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-picker .opt .faint { flex: 0 1 auto; max-width: 45%; }
 .item-picker .pop-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The tips fill the row's free width on one line: a tip that doesn't fit wraps onto a second line, which is cut off.
-   HT-97: the hint gives way to the pills first. It only takes the room they leave (flex 1, from 0), cut with an ellipsis;
-   with less than 80px left it wraps after the empty first item (::before) onto that second line, so it hides whole. */
-.composer-hint { display: flex; flex-wrap: wrap; align-items: center; flex: 1; min-width: 0; height: 20px; overflow: hidden; font-size: 12px; color: var(--text-3); }
-.composer-hint::before { content: ""; flex: none; width: 0; height: 20px; }
-.composer-hint > span { display: block; flex: 1 1 80px; min-width: 0; height: 20px; overflow: hidden; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
-.composer-hint .kbd { vertical-align: top; margin-top: 1px; line-height: 16px; }
-/* HT-65: the pill with the CLI's letter, the model and effort, a caret; a box only on hover or while open. HT-97: under
-   the box, as small as the @ hint: 12px words in the hint's colour, a smaller letter and caret, 24px high; on hover or
+/* HT-65: the pill with the CLI's letter, the model and effort, a caret; a box only on hover or while open. In the box's
+   bottom row, as T3 Code's: 13px words in the second text colour, a smaller letter and caret, 28px high; on hover or
    while open the hover box and the text colour. Its words give way before the name before it (a project's, or
    "Coordinators"); the button cuts off what still doesn't fit, so pills never overlap. */
 .runs-on-pill { position: static; display: inline-flex; flex: 0 1 auto; min-width: 0; }
-.composer-pills .btn.runs-on-pill-btn { gap: 4px; min-width: 0; height: 24px; padding: 0 6px; overflow: hidden; border-radius: var(--radius-pill); color: var(--text-3); font-size: 12px; font-weight: 400; }
+.composer-pills .btn.runs-on-pill-btn { gap: 4px; min-width: 0; height: 28px; padding: 0 8px; overflow: hidden; border-radius: var(--radius-l); color: var(--text-2); font-size: 13px; font-weight: 400; }
 .composer-pills .btn.runs-on-pill-btn:hover, .composer-pills .btn.runs-on-pill-btn.on { background: var(--hover); color: var(--text); }
 .runs-on-pill-btn .runs-on-pill-text { flex: 0 1000 auto; min-width: 1.6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runs-on-pill-btn > .icon { flex: none; color: var(--text-3); }
@@ -1033,11 +1145,11 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 /* HT-59: "Coordinators ·" before the Coordinators' line; the line's words give way first, then these (HT-97) */
 .runs-on-pill-btn > .runs-on-pill-who { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Its popover opens upward over the chat: the CLIs on a rail on the left, the models in the middle, Reasoning on the
-   right. HT-97: every pill's opens from the row under the box, on its right edge and at most as wide as the row, so
-   neither the window's right edge nor the narrow side panel cuts it off. */
+   right. Every pill's opens from the box's bottom row, on its right edge and at most as wide as the row, so neither
+   the window's right edge nor the narrow side panel cuts it off. */
 .pop.runs-on-pop { display: grid; grid-template-columns: 44px minmax(0, 1fr) minmax(0, 190px); width: min(540px, calc(100vw - 32px)); max-height: none;
   padding: 0; overflow: hidden; cursor: default; }
-.composer-foot .pop.runs-on-pop { right: 0; width: min(540px, 100%); }
+.composer-actions .pop.runs-on-pop { right: 0; width: min(540px, 100%); }
 /* HT-71: a Coordinator's pill: "Default · <the coordinators line>" above the rail, the models and Reasoning */
 .rop-default { grid-column: 1 / -1; padding: 6px; border-bottom: 1px solid var(--line); }
 .rop-rail { display: flex; flex-direction: column; gap: 4px; padding: 8px 6px; border-right: 1px solid var(--line); }
@@ -1069,23 +1181,23 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 /* HT-106: the model's text box, for a CLI that lists no models */
 .rop-search.rop-typed .input, .rop-search.rop-typed .input:focus { padding-left: 10px; border-color: var(--line-2); }
 .rop-error { grid-column: 1 / -1; padding: 8px 12px; border-top: 1px solid var(--line); color: var(--danger); font-size: var(--fs-xs); line-height: 1.45; }
-/* HT-123: the Chief chat's one trigger, "Chief · C Opus 5.5", as quiet as the pills were: 12px words in the hint's colour,
-   a smaller letter and caret, 24px high, a box only on hover or while open. "Chief ·" never gives way; the model's name
+/* HT-123: the Chief chat's one trigger, "Chief · C Opus 5.5", as quiet as the pills: 13px words in the second text
+   colour, a smaller letter and caret, 28px high, a box only on hover or while open. "Chief ·" never gives way; the model's name
    does, with an ellipsis. "· 1 change" in the accent colour while a project of this request has a pick of its own. */
 .runs-on-trigger { position: static; display: inline-flex; flex: 0 1 auto; min-width: 0; }
-.composer-pills .btn.runs-on-trigger-btn { gap: 4px; min-width: 0; height: 24px; padding: 0 6px; overflow: hidden; border-radius: var(--radius-pill);
-  color: var(--text-3); font-size: 12px; font-weight: 400; }
+.composer-pills .btn.runs-on-trigger-btn { gap: 4px; min-width: 0; height: 28px; padding: 0 8px; overflow: hidden; border-radius: var(--radius-l);
+  color: var(--text-2); font-size: 13px; font-weight: 400; }
 .composer-pills .btn.runs-on-trigger-btn:hover, .composer-pills .btn.runs-on-trigger-btn.on { background: var(--hover); color: var(--text); }
 .runs-on-trigger-who { flex: none; white-space: nowrap; }
 .runs-on-trigger-btn > .sb-cli { flex: none; width: 14px; height: 14px; font-size: 9px; color: inherit; }
 .runs-on-trigger-text { flex: 0 1 auto; min-width: 1.6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runs-on-trigger-changes { flex: none; color: var(--accent); white-space: nowrap; }
 .runs-on-trigger-btn > .icon { flex: none; width: 12px; height: 12px; color: var(--text-3); }
-/* Its panel opens upward over the chat from the row under the box, on its right edge, at most as wide as that row and
+/* Its panel opens upward over the chat from the box's bottom row, on its right edge, at most as wide as that row and
    as tall as the window leaves above it (it scrolls past that): a table with a row per line, Runs on (the CLIs' letters
    as one switch), Model and Reasoning, everything visible at once. */
 .pop.runs-on-panel { width: min(660px, calc(100vw - 32px)); max-height: min(640px, calc(100vh - 120px)); padding: 4px 8px 6px; overflow: auto; cursor: default; }
-.composer-foot .pop.runs-on-panel { right: 0; width: min(660px, 100%); }
+.composer-actions .pop.runs-on-panel { right: 0; width: min(660px, 100%); }
 .rop-table { width: 100%; border-collapse: collapse; }
 .rop-table th, .rop-table td { padding: 4px; text-align: left; vertical-align: middle; }
 .rop-table thead th { padding-top: 6px; padding-bottom: 2px; color: var(--text-3); font-size: var(--fs-xs); font-weight: 400; white-space: nowrap; }
@@ -1125,13 +1237,18 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .chat-queue .q-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .chat-note.has-actions { margin-bottom: 8px; }
 .chat-note-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 auto 18px; }
-/* GA-102: the Team Lead's calls that wait for your OK, under the answer that tried them (gold: they need you) */
-.pending-actions { display: flex; flex-direction: column; gap: 8px; max-width: calc(560px * var(--chat-scale, 1)); margin-top: 2px; padding: 10px; border: 1px solid var(--needs); border-radius: var(--radius-l); background: var(--needs-soft); font-size: var(--fs-sm); }
+/* GA-102: the Team Lead's calls that wait for your OK, under the answer that tried them. T3 Code's approval card: a quiet
+   card like the question's (faint outline, its corners, --raised), a shield in gold (they need you) by "Waiting for your
+   OK" and why, each call on a flat row under a hairline, Discard then Approve on the right. */
+.pending-actions { display: flex; flex-direction: column; gap: 10px; max-width: calc(560px * var(--chat-scale, 1)); margin-top: 2px; padding: 12px 12px 10px 14px; border: 1px solid color-mix(in srgb, var(--text) 9%, transparent); border-radius: var(--radius-xl); background: var(--raised); font-size: var(--fs-sm); }
 .chat-col > .pending-actions { margin: 0 0 18px; }
-.pending-actions .pa-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.pending-actions .pa-head .badge { flex: none; }
-.pending-actions .pa-why { flex: 1; min-width: 200px; color: var(--text-2); }
-.pending-actions .pa-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); }
+.pending-actions .pa-head { display: flex; align-items: flex-start; gap: 10px; }
+.pending-actions .pa-head > .btn { flex: none; }
+.pending-actions .pa-icon { display: grid; place-items: center; flex: none; width: 20px; height: 20px; color: var(--needs); }
+.pending-actions .pa-what { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.pending-actions .pa-title { color: var(--text); font-size: var(--fs); font-weight: 600; line-height: 20px; }
+.pending-actions .pa-why { color: var(--text-2); }
+.pending-actions .pa-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 0; border: 0; border-top: 1px solid var(--line); background: none; }
 .pending-actions .pa-line { display: flex; align-items: baseline; gap: 8px; color: var(--text); }
 .pending-actions .pa-line b { font-weight: 600; overflow-wrap: anywhere; }
 .pending-actions .pa-tool { margin-left: auto; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; }
@@ -1153,9 +1270,9 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .pending-actions .pa-dl.del .pa-sign { color: var(--diff-del); }
 .pending-actions .pa-fold { display: block; width: 100%; padding: 1px 8px 1px 18px; border: 0; background: var(--diff-fold); color: var(--text-3); font: inherit; text-align: left; cursor: pointer; }
 .pending-actions .pa-fold:hover { color: var(--text); }
-.pending-actions .pa-actions { display: flex; align-items: center; gap: 8px; }
+.pending-actions .pa-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 /* GA-312: a card the answer put on the waiting-for-OK hold: its chip, its column and OK on one line. */
-.pending-actions .pa-held { padding: 6px 8px 6px 12px; }
+.pending-actions .pa-held { padding: 8px 0 0; }
 .pending-actions .pa-held .pa-line { align-items: center; }
 .pending-actions .pa-card-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pending-actions .pa-column { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--fs-xs); }

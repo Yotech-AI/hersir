@@ -67,7 +67,7 @@ impl Board {
     /// The Chief asks about `cards` in the main chat: the item's id.
     fn ask(&self, kind: &str, title: &str, cards: &[&str], body: &str, answers: &[&str]) -> String {
         chat::add_item(&self.st.db, &self.lead, &self.main, &chat::NewItem { title: title.into(), kind: kind.into(), task_ids: cards.iter().map(|c| c.to_string()).collect(),
-            body_md: body.into(), answers: answers.iter().map(|a| a.to_string()).collect(), run_id: None, recommended: None }).unwrap().item.id
+            body_md: body.into(), answers: answers.iter().map(|a| a.to_string()).collect(), run_id: None, recommended: None, questions: vec![] }).unwrap().item.id
     }
     /// A call of the Chief's in the main chat that waits for Approve: its pending action's id.
     fn call(&self) -> String {
