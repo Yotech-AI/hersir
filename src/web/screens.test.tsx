@@ -10,7 +10,7 @@ import {
   COMPUTERS_TITLE, HostChip, LOOKING, Looking, NoComputer, NoConnection, SignIn, SignInAgain, SignedOut, SwitchComputer, againText, andList,
   computerState, hostLine, orList, signedOutText, sinceText,
 } from "./screens";
-import { AllProjects, HostTag, PROJECTS_HEAD, hostNote } from "./Projects";
+import { AllProjects, PROJECTS_HEAD, hostNote } from "./Projects";
 import { NO_COMPUTER, PAIRING_GONE } from "./pair";
 import { signOutText } from "./WebSettings";
 import type { Host, HostProject } from "../types";
@@ -182,12 +182,14 @@ describe("HT-178: signed in means connected", () => {
     const html = renderToStaticMarkup(createElement(AllProjects, { hosts, onPick: () => {} }));
     expect(PROJECTS_HEAD).toBe("Projects");
     expect(text(html)).toBe("Projects KADE Kade portal linux pc NOTE Notes linux pc SITE Site MacBook");
-    expect(html.match(/class="host-tag"/g)).toHaveLength(3);
+    // HT-179: the label is the desktop's own (ComputerLabel), its tooltip the whole name; the bordered pill is gone
+    expect(html.match(/<span class="computer-label" title="linux pc">linux pc<\/span>/g)).toHaveLength(2);
+    expect(html.match(/<span class="computer-label" title="MacBook">MacBook<\/span>/g)).toHaveLength(1);
+    expect(html).not.toContain("host-tag");
     expect(html).toContain('aria-label="linux pc&#x27;s projects"');
     expect(html).toContain('aria-label="MacBook&#x27;s projects"');
     // a project is a button that opens it on its computer
     expect(html.match(/<button type="button" class="menu-row menu-project" data-project="p-/g)).toHaveLength(3);
-    expect(renderToStaticMarkup(createElement(HostTag, { name: "linux pc" }))).toBe('<span class="host-tag" title="linux pc">linux pc</span>');
   });
 
   it("an offline computer's projects say it is offline and when it was last seen; signed out says so; none known and all on: nothing", () => {

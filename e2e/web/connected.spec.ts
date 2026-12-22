@@ -131,7 +131,7 @@ const projectsOf = (m: ReturnType<Page["getByRole"]>, name: string) => m.getByRo
 /** A computer's projects in the side menu are `titles` (key and name), each with the small label naming that computer. */
 async function hasProjects(m: ReturnType<Page["getByRole"]>, name: string, titles: string[], timeout = 20_000) {
   await expect(projectsOf(m, name).locator(".menu-row-title")).toHaveText(titles, { timeout });
-  await expect(projectsOf(m, name).locator(".host-tag")).toHaveText(titles.map(() => name));
+  await expect(projectsOf(m, name).locator(".computer-label")).toHaveText(titles.map(() => name));
 }
 
 /** A message to the Chief on PC, sent with Enter, and its answer. */
@@ -169,7 +169,7 @@ test.describe("HT-178: signed in means connected", () => {
     await hasProjects(m, "PC", ["KADE Kade portal"]);
     await hasProjects(m, "MacBook", ["SITE Site", "NOTE Notes"]);
     // in the account's order: online first, then by name
-    await expect(m.locator(".menu-project .host-tag")).toHaveText(["MacBook", "MacBook", "PC"]);
+    await expect(m.locator(".menu-project .computer-label")).toHaveText(["MacBook", "MacBook", "PC"]);
     await expect(m.locator(".menu-host-note")).toHaveCount(0);
 
     // a project opens its own computer: MacBook's Site switches the chat to MacBook, PC's Kade portal back to PC
