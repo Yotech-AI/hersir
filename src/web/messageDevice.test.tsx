@@ -17,6 +17,7 @@ vi.mock("../lib/hosts", async () => {
 const { setWebDevice, webDevice } = await import("../lib/webApp");
 const { MessageGroup, OutgoingMessage, UserBubble } = await import("../components/chat/ChatMessage");
 const { ChatQueue } = await import("../components/chat/ChatQueue");
+const { editedText, replyQuote } = await import("../lib/chat");
 
 const BROWSER = "0193a5b0-7c1e-7d2a-9f00-0000000000ab";
 const host = (id: string, name: string): Host => ({ id, name, state: "connected", offlineSince: null, inbox: 0, message: null, projects: [] });
@@ -69,7 +70,21 @@ describe("on app.hersir.dev, in this browser", () => {
     const items = [m("Here", from(BROWSER, "Chrome on Linux")), m("There"), m("Phone", from("phone-1", "iPhone"))];
     const html = renderToStaticMarkup(<MessageGroup g={{ side: "user", key: "g", at: 0, items }} />);
     expect(labels(html)).toEqual(["linux pc", "iPhone"]);
-    expect(html).toContain('<div class="chat-msg user"><div class="bubble">Here</div></div>');
+    // the new chat's row (Copy and the time) is under each bubble, and nothing is over this browser's own
+    expect(html).toContain('<div class="chat-msg user"><div class="bubble">Here</div><div class="answer-foot">');
+    expect(html.match(/class="answer-foot"/g)).toHaveLength(3);
+  });
+
+  it("a Reply and an Edit from another device have its label, over Edited; this browser's own have none", () => {
+    const edit = editedText("Split it", "Split it in two");
+    const reply = `${replyQuote("Four cards are open.")}Which ones?`;
+    for (const body of [edit, reply]) {
+      const other = renderToStaticMarkup(<UserBubble text={body} meta={from("phone-1", "iPhone")} />);
+      expect(labels(other)).toEqual(["iPhone"]);
+      const own = renderToStaticMarkup(<UserBubble text={body} meta={from(BROWSER, "Chrome on Linux")} />);
+      expect(labels(own)).toEqual([]);
+      expect(other).toBe(`<div class="msg-device"><span class="computer-label" title="Sent from iPhone">iPhone</span></div>${own}`);
+    }
   });
 
   it("a queued message has the same", () => {
