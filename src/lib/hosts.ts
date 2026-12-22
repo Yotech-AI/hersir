@@ -101,6 +101,8 @@ function take(list: Host[]) {
     const was = isReachable(before.state), is = isReachable(after.state);
     if (was && !is && !state.switching) next.went = { hostId: after.id, at: after.offlineSince ?? Date.now() };
     if (!was && is) { next.went = null; next.epoch = state.epoch + 1; }
+    // HT-178 (app.hersir.dev): signed out on the account, it doesn't come back by itself: its own page, never the band
+    if (after.state === "signed_out") next.went = null;
   }
   // the shown host is gone from the list (removed from the account): back to this computer
   if (state.selected && !after && list.length > 0) {

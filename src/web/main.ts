@@ -117,6 +117,9 @@ const CLOUD: { server: string; socket?: string } = (typeof __HERSIR_WEB_CLOUD__ 
 const REMOVED_FROM_CLOUD = "This device was removed from Hersir Cloud on the account page. Sign in to use it again.";
 /** GA-400: the computers that were off when notifications were turned off, told when they connect again. */
 const PUSH_OFF_LATER = "hersir-push-off-later";
+/** HT-178: the computer picked last in this browser, so a new tab or the browser started again opens it: nothing to pick
+ *  again. */
+const LAST_COMPUTER = "hersir-last-computer";
 /** HT-150 (C7): how often the phone asks the computer its chat shows, while it sleeps, whether it woke (and when the PWA
  *  shows again). */
 const WAKE_EVERY = 30_000;
@@ -275,6 +278,7 @@ function readDirectory(c: Client, hostId: string) {
 /** Signed out by hand, or this device is no longer on Hersir Cloud: it forgets its keys and its computers, then `next`. */
 async function forget(next: Screen) {
   localStorage.removeItem(PUSH_OFF_LATER);
+  localStorage.removeItem(LAST_COMPUTER);
   // HT-150: the chats kept on this phone, and the messages that waited there
   forgetOutbox();
   client?.close();
@@ -301,11 +305,21 @@ function refused(e: CloudError) {
 
 // ---- HT-178: the account's computers ----
 
-/** The first computer to show: the one the address names when the account has it, else the first in the account's order
- *  (online first). */
+/** The first computer to show: the one the address names when the account has it, else the one picked last in this
+ *  browser (HT-178) while it isn't signed out, else the first in the account's order (online first). */
 function startHost(d: WebDevice): string {
   const asked = new URLSearchParams(location.search).get(HOST_PARAM)?.toLowerCase();
-  return d.hosts.find((h) => h.hostId === asked)?.hostId ?? d.hosts[0]?.hostId ?? "";
+  const last = localStorage.getItem(LAST_COMPUTER);
+  return d.hosts.find((h) => h.hostId === asked)?.hostId ?? d.hosts.find((h) => h.hostId === last && !h.signedOut)?.hostId
+    ?? d.hosts[0]?.hostId ?? "";
+}
+
+/** HT-178: the window starts on the computer this page starts on: lib/hosts reads it from the address (?hersir.host). */
+function startOn(id: string) {
+  const q = new URLSearchParams(location.search);
+  if (!id || q.get(HOST_PARAM)) return;
+  q.set(HOST_PARAM, id);
+  history.replaceState(history.state, "", `${location.pathname}?${q}${location.hash}`);
 }
 
 let reading: Promise<void> | null = null;
@@ -358,7 +372,7 @@ async function readOnce() {
   // a computer that left: its listeners went with its session, and come again if it is back
   for (const id of [...listened]) if (!d.hosts.some((h) => h.hostId === id)) listened.delete(id);
   const before = selected;
-  if (!d.hosts.some((h) => h.hostId === selected)) selected = startHost(d);
+  if (!d.hosts.some((h) => h.hostId === selected)) { selected = startHost(d); startOn(selected); }
   connectAll(c, false);
   void emit("hosts-changed", hostList());
   // the shown computer left the account: the chat shows another one
@@ -435,6 +449,7 @@ function startClient(d: WebDevice): Client {
   const c = new Client(d);
   client = c;
   selected = startHost(d);
+  startOn(selected);
   const uploadAll = async (files: File[]): Promise<string[]> => {
     const paths: string[] = [];
     const failed: string[] = [];
@@ -458,6 +473,7 @@ function startClient(d: WebDevice): Client {
         const id = String(a.hostId ?? "").toLowerCase();
         if (!d.hosts.some((h) => h.hostId === id)) throw new Error(NOT_LISTED);
         selected = id;
+        localStorage.setItem(LAST_COMPUTER, id);
         c.connect(id).catch(() => {});
         return null;
       }

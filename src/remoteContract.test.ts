@@ -471,6 +471,20 @@ describe("the window's workspace (lib/hosts.ts)", () => {
     expect(sent()).toEqual(["list_tasks"]);
   });
 
+  it("HT-178: PC signed out on the account while its page is open: no band (it doesn't come back by itself), its own page", async () => {
+    await start([mac(), pc(), laptop()]);
+    await hosts.select("pc");
+    await hostsChanged([mac(), pc({ state: "signed_out", message: "PC is signed out. Sign in on that computer." }), laptop()]);
+    expect(ws().went).toBeNull();
+    // its session ended first (offline), then the account's list said signed out: the band goes
+    await hostsChanged([mac(), pc(), laptop()]);
+    await hostsChanged([mac(), pc({ state: "offline", offlineSince: NOW }), laptop()]);
+    expect(ws().went).toEqual({ hostId: "pc", at: NOW });
+    await hostsChanged([mac(), pc({ state: "signed_out", message: "PC is signed out. Sign in on that computer." }), laptop()]);
+    expect(ws().went).toBeNull();
+    await expect(api.listTasks({} as never)).rejects.toBe("PC is signed out. Sign in on that computer.");
+  });
+
   it("another host going offline doesn't put a band over this computer's page", async () => {
     await start([mac(), pc(), laptop()]);
     await hostsChanged([mac(), pc({ state: "offline", offlineSince: NOW }), laptop()]);
