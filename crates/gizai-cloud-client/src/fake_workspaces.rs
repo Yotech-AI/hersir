@@ -389,6 +389,30 @@ fn text_of(body: &Value, field: &str, max: usize) -> Result<String, Reply> {
     }
 }
 
+/// The first of a body's faults, as the server's validator says it: it checks every field, names the first wrong one and
+/// counts the others ("The email field is required. (and 1 more error)").
+fn checked(faults: Vec<Option<Reply>>) -> Result<(), Reply> {
+    let mut faults = faults.into_iter().flatten();
+    let Some(first) = faults.next() else { return Ok(()) };
+    let more = faults.count();
+    if more == 0 {
+        return Err(first);
+    }
+    let said: Value = serde_json::from_slice(&first.body).unwrap_or_default();
+    let message = said["message"].as_str().unwrap_or_default();
+    Err(invalid(&format!("{message} (and {more} more error{})", if more == 1 { "" } else { "s" })))
+}
+
+/// The fault of a call that names another computer than the one calling, or none.
+fn other_computer(body: &Value, device: &str) -> Option<Reply> {
+    (body.get("device_id").and_then(Value::as_str) != Some(device)).then(|| invalid("device_id must be this computer's own id."))
+}
+
+/// The fault of a body without a whole number as its `sharing_version`, or none.
+fn no_version(body: &Value) -> Option<Reply> {
+    body.get("sharing_version").and_then(Value::as_i64).is_none().then(|| invalid("The sharing version field is required."))
+}
+
 /// A number of the query from `min` to `max`, `default` without it; else `422 invalid`.
 fn number_of(query: &HashMap<String, String>, field: &str, default: i64, min: i64, max: i64) -> Result<i64, Reply> {
     let Some(raw) = query.get(field) else { return Ok(default) };
@@ -1623,12 +1647,14 @@ fn feed_json(f: &FeedState) -> Value {
 
 /// The body of `POST …/changes` as the server's validator wants it, or its `422 invalid`.
 fn changes_of<'a>(body: &'a Value, device: &str) -> Result<&'a Vec<Value>, Reply> {
-    text_of(body, "device_id", 64)?;
-    if body.get("sharing_version").and_then(Value::as_i64).is_none() {
-        return Err(invalid("The sharing version field is required."));
-    }
-    let Some(list) = body.get("changes") else { return Err(invalid("The changes field must be present.")) };
-    let Some(list) = list.as_array() else { return Err(invalid("The changes field must be an array.")) };
+    let changes = body.get("changes");
+    let no_list = match changes {
+        None => Some(invalid("The changes field must be present.")),
+        Some(l) if !l.is_array() => Some(invalid("The changes field must be an array.")),
+        Some(_) => None,
+    };
+    checked(vec![text_of(body, "device_id", 64).err(), other_computer(body, device), no_version(body), no_list])?;
+    let list = changes.and_then(Value::as_array).ok_or_else(|| invalid("The changes field must be an array."))?;
     if list.len() > MAX_CHANGES {
         return Err(invalid(&format!("The changes field must not have more than {MAX_CHANGES} items.")));
     }
@@ -1659,9 +1685,6 @@ fn changes_of<'a>(body: &'a Value, device: &str) -> Result<&'a Vec<Value>, Reply
         if c.get("agent").is_some_and(|v| !v.is_null() && v.as_str().is_none_or(|a| a.chars().count() > 100)) {
             return wrong("agent", "must not be greater than 100 characters.");
         }
-    }
-    if body.get("device_id").and_then(Value::as_str) != Some(device) {
-        return Err(invalid("device_id must be this computer's own id."));
     }
     Ok(list)
 }
@@ -1851,14 +1874,18 @@ fn in_workspace(s: &mut State, method: &str, ws_id: &str, rest: &[&str], account
         }
         ("POST", ["invites"]) => {
             need_manager(w)?;
-            let email = text_of(body, "email", 254)?.to_lowercase();
-            if !valid_email(&email) {
-                return Err(invalid("The email field must be a valid email address."));
-            }
-            let role = text_of(body, "role", 20)?;
-            if !is_role(&role) {
-                return Err(invalid("The selected role is invalid."));
-            }
+            let (email, role) = (text_of(body, "email", 254), text_of(body, "role", 20));
+            checked(vec![
+                match &email {
+                    Ok(e) => (!valid_email(e)).then(|| invalid("The email field must be a valid email address.")),
+                    Err(_) => text_of(body, "email", 254).err(),
+                },
+                match &role {
+                    Ok(r) => (!is_role(r)).then(|| invalid("The selected role is invalid.")),
+                    Err(_) => text_of(body, "role", 20).err(),
+                },
+            ])?;
+            let (email, role) = (email?.to_lowercase(), role?);
             if role == "owner" && me.role != "owner" {
                 return Err(role_refused(&w.name));
             }
@@ -1915,6 +1942,7 @@ fn in_workspace(s: &mut State, method: &str, ws_id: &str, rest: &[&str], account
                 let n = parse_day(&text).ok_or_else(|| invalid(&format!("The {k} field must match the format Y-m-d.")))?;
                 Ok((text, n))
             };
+            checked(vec![day("from").err(), day("to").err()])?;
             let ((from, first), (to, last)) = (day("from")?, day("to")?);
             if last < first {
                 return Err(invalid("The to field must be a date after or equal to from."));
@@ -1961,15 +1989,15 @@ fn in_workspace(s: &mut State, method: &str, ws_id: &str, rest: &[&str], account
         ("POST", ["projects"]) => {
             need_writer(w)?;
             need_version()?;
+            let rows = body.get("rows").and_then(Value::as_object).filter(|r| !r.is_empty());
+            let no_rows = || invalid("The rows field is required.");
+            checked(vec![text_of(body, "project_id", 64).err(), text_of(body, "key", 32).err(), no_version(body), rows.is_none().then(no_rows)])?;
             let project_id = text_of(body, "project_id", 64)?;
             if project_id.contains(',') {
                 return Err(invalid("The project id field format is invalid."));
             }
             let key = text_of(body, "key", 32)?;
-            if body.get("sharing_version").and_then(Value::as_i64).is_none() {
-                return Err(invalid("The sharing version field is required."));
-            }
-            let Some(rows) = body.get("rows").and_then(Value::as_object).filter(|r| !r.is_empty()) else { return Err(invalid("The rows field is required.")) };
+            let rows = rows.ok_or_else(no_rows)?;
             let (seq, made) = w.share(&schema, &sender, &project_id, &key, rows)?;
             if made {
                 w.changed(relay);
@@ -2039,11 +2067,8 @@ fn in_workspace(s: &mut State, method: &str, ws_id: &str, rest: &[&str], account
         }
         ("POST", ["claims"]) => {
             need_writer(w)?;
-            let task_id = text_of(body, "task_id", 200)?;
-            let run_id = run_of(body)?;
-            if text_of(body, "device_id", 64)? != device {
-                return Err(invalid("device_id must be this computer's own id."));
-            }
+            checked(vec![text_of(body, "task_id", 200).err(), run_of(body).err(), text_of(body, "device_id", 64).err(), other_computer(body, device)])?;
+            let (task_id, run_id) = (text_of(body, "task_id", 200)?, run_of(body)?);
             let (expires_at, taken) = w.take(&sender, web, &task_id, run_id, devices)?;
             if taken {
                 w.claims_changed(relay, &[task_id]);

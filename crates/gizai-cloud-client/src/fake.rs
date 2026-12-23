@@ -725,7 +725,7 @@ impl Reply {
 
 /// The 401 for no token or a bad one.
 fn signed_out() -> Reply {
-    Reply::error(401, "signed_out", "Sign in to Hersir Cloud again.")
+    Reply::error(401, "signed_out", "This computer is not signed in to Hersir Cloud. Sign in again from Hersir.")
 }
 
 fn removed() -> Reply {
