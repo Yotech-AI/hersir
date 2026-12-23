@@ -400,7 +400,7 @@ async fn a_run_claims_its_card_goes_on_offline_and_when_its_claim_lapsed_and_ano
     let seen = claims::card_claim(&t.b.st, &card).unwrap().unwrap();
     assert!(!seen.is_yours && seen.device_name == "Ana's PC", "{seen:?}");
     assert_eq!(t.claim(&card).unwrap()["device_name"], "Ana's PC");
-    assert!(t.events().contains(&("claim.lapsed".to_string(), card.clone())) || t.events().iter().filter(|(k, _)| k == "claim.taken").count() >= 2,
+    assert!(t.events().contains(&("claim.expired".to_string(), card.clone())) || t.events().iter().filter(|(k, _)| k == "claim.taken").count() >= 2,
             "{:?}", t.events());
 }
 
@@ -442,6 +442,6 @@ fn hersir_clouds_claim_is_renewed_by_its_computer_and_refused_to_another() {
     // a lapsed claim is anyone's: A takes it, the lapse is logged
     t.f.lapse_claim(&t.ws, &card);
     assert!(claims::take(&t.a.st, &card).unwrap().is_yours);
-    assert!(t.events().contains(&("claim.lapsed".to_string(), card.clone())), "{:?}", t.events());
+    assert!(t.events().contains(&("claim.expired".to_string(), card.clone())), "{:?}", t.events());
     assert_eq!(t.claim(&card).unwrap()["device_name"], "Ana's PC");
 }

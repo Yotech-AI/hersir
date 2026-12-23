@@ -14,7 +14,8 @@ import { CLOUD, CONTROL, FIXTURE_FILE } from "../../playwright.config";
 
 type SignInInfo = { clientId: string; email: string; password: string; code: string; recoveryCode: string };
 
-const WRONG_CODE = "That code didn't work. Codes change every 30 seconds: type the one it shows now.";
+/** Hersir Cloud's sentence for a wrong code and a missing one (HT-186). */
+const wrongCode = (ws: string) => `To do this in ${ws}, enter the current code from your authenticator app.`;
 
 const tag = () => randomBytes(3).toString("hex");
 
@@ -85,7 +86,8 @@ test.describe("the account page (not Teams)", () => {
 
   test("Plan and billing shows Hersir Personal in each state: No plan, Active, Cancelled, Payment failed, Ended", async ({ page, request }) => {
     const states: [string, RegExp][] = [
-      ["none", /No plan/],
+      // HT-186: once a workspace's seat of this account ended (the board's specs run first), it lapses as a Personal plan does
+      ["none", /No plan|Ended on \d{1,2} [A-Z][a-z]+ \d{4}/],
       ["active", /Active/],
       ["cancelled", /Cancelled · active until \d{1,2} [A-Z][a-z]+ \d{4}/],
       ["past_due", /Payment failed/],
@@ -146,7 +148,7 @@ test.describe("a workspace's pages (Teams)", () => {
     await expect(ask).toBeVisible();
     await ask.getByLabel("Your authenticator's code").fill("000000");
     await ask.getByRole("button", { name: "Change role" }).click();
-    await expect(ask.getByRole("alert")).toHaveText(WRONG_CODE);
+    await expect(ask.getByRole("alert")).toHaveText(wrongCode(name));
     await expect(row.locator(".role").first()).toHaveText(/Member/);
     expect((await control<{ kind: string }[]>(request, "GET", `/teams/audit?ws=${w.id}`)).some((e) => e.kind === "member.role_changed")).toBe(false);
 
@@ -166,10 +168,15 @@ test.describe("a workspace's pages (Teams)", () => {
     const w = await workspace(request, { name });
     for (const who of ["cem", "dee"]) await control(request, "POST", `/teams/invite?${q({ ws: w.id, email: `${who}-${tag()}@example.com`, role: "viewer" })}`);
 
+    // the night after, Hersir Cloud signs the log's end
+    await control(request, "POST", `/teams/sign-head?${q({ ws: w.id })}`);
+
     await page.goto(`/#/ws/${w.id}/audit`);
     await expect(page.locator("tr[data-seq]")).toHaveCount(3);
+    await expect(page.locator(".tm-audit")).not.toContainText("[object");
     const foot = page.locator(".tablefoot");
     await expect(foot).toContainText(/3 events, checked up to/);
+    await expect(foot).not.toContainText("signature can't be checked");
     await expect(page.locator(".tm-audit-failed")).toHaveCount(0);
 
     await control(request, "POST", `/teams/tamper?${q({ ws: w.id, seq: "2" })}`);
@@ -177,6 +184,80 @@ test.describe("a workspace's pages (Teams)", () => {
     await go(page, `#/ws/${w.id}/audit`);
     await expect(page.locator(".tm-audit-failed")).toContainText(`${name}'s audit log changed after this browser saw it on`);
     await expect(foot).toContainText("The check failed on");
+  });
+
+  test("a log cut after a year is checked from its checkpoint on, and the computer an event came from shows by its name", async ({ page, request }) => {
+    const name = `Year ${tag()}`;
+    const w = await workspace(request, { name });
+    for (const who of ["cem", "dee"]) await control(request, "POST", `/teams/invite?${q({ ws: w.id, email: `${who}-${tag()}@example.com`, role: "viewer" })}`);
+    // renamed by this browser: its device is in the event
+    const f = JSON.parse(readFileSync(FIXTURE_FILE, "utf8")) as { token: string; server: string };
+    const headers = { Authorization: `Bearer ${f.token}`, "Content-Type": "application/json" };
+    expect((await request.patch(`${f.server}/api/v1/workspaces/${w.id}`, { headers, data: { name: `${name} BV` } })).status()).toBe(200);
+    await control(request, "POST", `/teams/sign-head?${q({ ws: w.id })}`);
+    await control(request, "POST", `/teams/prune-audit?${q({ ws: w.id, seq: "2" })}`);
+
+    await page.goto(`/#/ws/${w.id}/audit`);
+    await expect(page.locator("tr[data-seq]")).toHaveCount(2);
+    await expect(page.locator(".tablefoot")).toContainText(/2 events, checked up to/);
+    await expect(page.locator(".tm-audit-failed")).toHaveCount(0);
+    const event = (await control<{ kind: string; device: { name: string } | null }[]>(request, "GET", `/teams/audit?ws=${w.id}`)).find((e) => e.kind === "workspace.renamed")!;
+    await expect(page.locator("tr[data-seq]", { hasText: "renamed the workspace" })).toContainText(` · ${event.device!.name}`);
+  });
+
+  test("Plan and seats in each state, and Stripe's way back to /w/<id>/plan and /account", async ({ page, request }) => {
+    const name = `Plans ${tag()}`;
+    const w = await workspace(request, { name, status: "none", seats: "0" });
+    // each time the page opens again: the fixture's device has no account, so it doesn't hear the plan change
+    // (`entitlement.changed` and `workspaces.changed`: src/web/teams/store.test.ts)
+    const show = async (status: string, seats = "0", search = "") => {
+      await control(request, "POST", `/teams/status?${q({ ws: w.id, status, seats })}`);
+      await page.goto(`/w/${w.id}/plan${search}`);
+    };
+    const body = page.locator(".ws-page");
+
+    // paid, before Stripe's webhook came: on within a minute; then it is on
+    await show("none", "0", "?checkout=success&session_id=cs_test_1");
+    await expect(page).toHaveURL(new RegExp(`/(\\?hersir\\.host=[^#]*)?#/ws/${w.id}/plan\\?back=checkout$`));
+    await expect(body).toContainText("Stripe has your payment. The plan is on within a minute.");
+    await expect(body.getByRole("button", { name: "Continue to payment" })).toBeVisible();
+    await show("active", "3", "?checkout=success&session_id=cs_test_1");
+    await expect(body).toContainText(`${name}'s plan is on. Thank you.`);
+    await expect(body).toContainText("3 seats, 1 used");
+
+    await show("past_due", "3");
+    await expect(body).toContainText("3 seats, 1 used");
+    await show("read_only");
+    await expect(body).toContainText(`${name}'s plan ended`);
+    await expect(body).toContainText("read-only for everyone for 60 days");
+    await expect(body.getByRole("button", { name: "Pick a plan" })).toBeVisible();
+    await show("lapsed");
+    await expect(body).toContainText("over 60 days ago");
+
+    // left Checkout: the same page, no thanks
+    await page.goto(`/w/${w.id}/plan?checkout=cancelled`);
+    await expect(page).toHaveURL(new RegExp(`/(\\?hersir\\.host=[^#]*)?#/ws/${w.id}/plan$`));
+    await expect(body).toContainText("over 60 days ago");
+    await page.goto("/account?checkout=success&session_id=cs_test_2");
+    await expect(page).toHaveURL(/\/(\?hersir\.host=[^#]*)?#\/account\/plan\?back=checkout$/);
+    await expect(page.locator(".tm-account")).toContainText("Hersir Personal is on. Thank you.");
+    await page.goto("/account?checkout=cancelled");
+    await expect(page).toHaveURL(/\/(\?hersir\.host=[^#]*)?#\/account\/plan$/);
+    await expect(page.getByText("Hersir Personal is on. Thank you.")).toHaveCount(0);
+  });
+
+  test("an invite without a free seat says so, and works after Try again once there is one", async ({ page, request }) => {
+    const { email } = await me(request);
+    const name = `Full ${tag()}`;
+    const w = await workspace(request, { name, owner: `boss-${tag()}@example.com`, status: "none", seats: "0" });
+    const invite = await control<{ link: string }>(request, "POST", `/teams/invite?${q({ ws: w.id, email, role: "member" })}`);
+    await page.goto(invite.link);
+    await page.getByRole("button", { name: "Join" }).click();
+    await expect(page.getByRole("heading", { name: "You can't join yet" })).toBeVisible();
+    await expect(page.getByText(`${name} has no free seat. Ask its owner to add one.`)).toBeVisible();
+    await control(request, "POST", `/teams/status?${q({ ws: w.id, status: "active", seats: "3" })}`);
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByRole("heading", { name: `You're in ${name}` })).toBeVisible();
   });
 
   test("an invite link /invite#t=… joins once, then opens the workspace; the token leaves the address", async ({ page, request }) => {
@@ -197,10 +278,10 @@ test.describe("a workspace's pages (Teams)", () => {
     const used = await control<{ id: string; state: string }[]>(request, "GET", `/teams/invites?ws=${w.id}`);
     expect(used.find((i) => i.id === invite.id)?.state).toBe("used");
 
-    // the link again: it opens the workspace, and nobody joins twice
+    // the link again: used, so it doesn't work (HT-186), and nobody joins twice
     await page.goto(invite.link);
     await page.getByRole("button", { name: "Join" }).click();
-    await expect(page.getByRole("heading", { name: `You're in ${name}` })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "This invite doesn't work" })).toBeVisible();
     const accepted = (await control<{ kind: string }[]>(request, "GET", `/teams/audit?ws=${w.id}`)).filter((e) => e.kind === "invite.accepted");
     expect(accepted).toHaveLength(1);
   });

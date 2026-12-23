@@ -8,6 +8,9 @@
 // - #/invite: an invite's page; its token came in /invite#t=<token> and left the address at once (main.ts).
 // - HT-138: #/ws/<id>/board (its first shared project's) and #/ws/<id>/board/<project id>: a shared project's board,
 //   read-only; #/ws/<id>/card/<KEY-n>: one of its cards. Only with TEAMS_ON.
+// - HT-186: Stripe sends the tab back to /account and /w/<id>/plan, with `?checkout=success&session_id=…` or
+//   `?checkout=cancelled` after Checkout and without after the portal (PROTOCOL.md, *Billing*, Return URLs): `stripeReturn`
+//   turns them into the pages above.
 import { useEffect, useState } from "react";
 
 export type AccountTab = "account" | "devices" | "plan";
@@ -38,6 +41,16 @@ export function webPlace(hash: string): WebPlace | null {
   }
   if (parts[0] === "invite") return { kind: "invite" };
   return null;
+}
+
+/** Where the tab goes when it comes back from Stripe, or null when `path` isn't one of its return addresses: Plan and
+ *  billing, or a workspace's Plan and seats (the chat, without Teams). `?back=checkout` only when Checkout was paid. */
+export function stripeReturn(path: string, search: string, teams: boolean): string | null {
+  const ws = /^\/w\/([^/]+)\/plan$/.exec(path)?.[1];
+  if (path !== "/account" && !ws) return null;
+  if (ws && !teams) return "#/chat";
+  const paid = new URLSearchParams(search).get("checkout") === "success";
+  return `${ws ? wsHref(decoded(ws), "plan") : accountHref("plan")}${paid ? "?back=checkout" : ""}`;
 }
 
 export const accountHref = (tab: AccountTab = "account") => (tab === "account" ? "#/account" : `#/account/${tab}`);

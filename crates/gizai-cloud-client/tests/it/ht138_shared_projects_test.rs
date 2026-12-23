@@ -68,7 +68,7 @@ fn every_role_lists_the_shared_projects_and_reads_their_rows_and_feed_a_stopped_
     assert_eq!(rows["rows"]["tasks"][0]["title"], "Sign-in page");
     let seq = rows["seq"].as_i64().unwrap();
     c.api.send_changes(&w.id, &ChangesIn { device_id: c.device_id.clone(), sharing_version: version(), changes: vec![ChangeOut {
-        id: "ch1".into(), tbl: "tasks".into(), row_id: "p1-t1".into(), op: "update".into(), cols: Some(json!({ "title": "Sign-in page, with Google" })), base_version: None,
+        id: "00000000-0000-4000-8000-000000000001".into(), tbl: "tasks".into(), row_id: "p1-t1".into(), op: "update".into(), cols: Some(json!({ "title": "Sign-in page, with Google" })), base_version: None,
     }] }).unwrap();
     let (s, feed) = get(c.fake.url(), &token, &format!("/workspaces/{}/changes?after={seq}&limit=500", w.id));
     assert_eq!(s, 200, "{feed}");

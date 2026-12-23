@@ -6,24 +6,28 @@
 // only the computer that shares a project writes (T3 a). Anything else (the phone's side menu reads your computer's
 // chats) still goes to the computer.
 //
-// The contract with HC-c (word for word):
-// - `GET /workspaces/{ws}/projects/{project_id}/rows` → `{ seq, rows: { <tbl>: [ … ] } }`, every role;
+// The contract is hersir-cloud's PROTOCOL.md, *Shared projects*:
+// - `GET /workspaces/{ws}/projects` → `[{ project_id, key, shared_by, created_at }]`, the projects the workspace shares;
+// - `GET /workspaces/{ws}/projects/{project_id}/rows` → `{ seq, rows: { <tbl>: [ … ] } }`, every role: each row with its
+//   `version`, and `seq` the workspace's place the rows are at;
 // - `GET /workspaces/{ws}/changes?after=<seq>&limit=500` → `{ changes: [{ seq, id, member_id, agent, tbl, row_id, op, cols }],
-//   last_seq }`; `410 too_old`: the rows are loaded again;
+//   last_seq }`; `410 too_old`: the rows are loaded again. A share and a stop are in it too, as `shared_projects`: no row of
+//   a project, but a reason to load again (HT-186);
 // - Reverb: `private-workspace.<ws>` with `ws.changed { seq }` (cloudChanged); while Reverb can't be reached, the app asks
 //   every 30 seconds (POLL_EVERY) and once at each reconnect (cloudReconnected).
-// Beside it, which projects a workspace shares: `GET /workspaces/{ws}/projects` → `[{ project_id, key, shared_by,
-// created_at }]`, read again with each change, as a share or a stop puts nothing in the feed. HC-c's contract doesn't name
-// this call yet. And the members' names: `GET /workspaces/{ws}/members` (phase 1).
+// And the members' names: `GET /workspaces/{ws}/members`.
+//
+// HT-186: a row's version isn't in the feed. It starts at what `GET …/rows` says and goes up by one with each change of that
+// row after it, as on Hersir Cloud (`Copy.versions`); an accepted change says the new one.
 //
 // What changed is told to the screens as the computer tells them: `rows-changed { table }` and `runs-changed`.
 //
 // HT-142 (HT-f): the board and the card are writable for members and up (HC-d; a viewer never writes): make a card (Add a
 // card, `addCard`), edit its title, description, acceptance criteria, priority and assignee (Assign to me too), move it,
 // and comment, each as a change of `POST /workspaces/{ws}/changes` `{ device_id, sharing_version, changes: [{ id, tbl,
-// row_id, op, cols, base_version }] }`; a description's or acceptance criteria's `base_version` is the feed's place this
-// tab has, so a text someone changed meanwhile is refused (`409 version`) rather than lost. Once sent, the feed is read, so
-// the change shows here as on every computer. A refusal shows Hersir Cloud's sentence, as it is. What only a computer has
+// row_id, op, cols, base_version }] }`; a description's or acceptance criteria's `base_version` is the card's version this
+// tab has, so a text someone changed meanwhile is refused (`version`) rather than lost, and the project's rows are read
+// again. Once sent, the feed is read, so the change shows here as on every computer. A refusal shows Hersir Cloud's sentence, as it is. What only a computer has
 // (labels, runs, files, archive, pull requests) stays refused with READ_ONLY.
 //
 // HT-171: whose each card is, as on the desktop: `GET /workspaces/{ws}/claims` (HT-170, every role) → `[{ task_id,
@@ -59,12 +63,12 @@ type Copy = {
   id: string;
   tables: R.Tables;
   members: R.WsMember[];
-  /** The projects Hersir Cloud lists as shared (null until first read). */
-  listed: { id: string; key: string }[] | null;
-  /** The projects whose rows are here. */
-  loaded: Set<string>;
-  /** The feed's place: every change up to it is in `tables`. */
+  /** The projects whose rows are here, each with the feed's place they were read at. */
+  loaded: Map<string, number>;
+  /** The feed's place: every change up to it is in `tables`. Without a shared project there is none yet. */
   seq: number;
+  /** Each row's version on Hersir Cloud (`<tbl> <row_id>`), and the feed's place it is of. */
+  versions: Map<string, { v: number; at: number }>;
   seen: R.Seen[];
   ready: boolean;
   /** Its first read is on its way. */
@@ -123,7 +127,7 @@ export const cloudScope = () => scope;
 function copyOf(ws: string): Copy {
   let c = copies.get(ws);
   if (!c) {
-    c = { id: ws, tables: new Map(), members: [], listed: null, loaded: new Set(), seq: 0, seen: [], ready: false, loading: false, error: null,
+    c = { id: ws, tables: new Map(), members: [], loaded: new Map(), seq: 0, versions: new Map(), seen: [], ready: false, loading: false, error: null,
       chain: Promise.resolve(), claims: new Map() };
     copies.set(ws, c);
   }
@@ -149,24 +153,46 @@ async function load(c: Copy) {
   const d = link?.device;
   if (!d) return;
   const [listed, members] = await Promise.all([listProjects(d, c.id), readMembers(d, c.id)]);
-  const tables: R.Tables = new Map();
-  let seq: number | null = null;
+  const next: Pick<Copy, "tables" | "versions" | "loaded"> = { tables: new Map(), versions: new Map(), loaded: new Map() };
   for (const p of listed) {
     const r = await rowsOf(d, c.id, p.id);
-    if (!r) continue;
-    R.addRows(tables, r.rows);
-    seq = seq === null ? r.seq : Math.min(seq, r.seq);
+    if (r) take(next, p.id, r);
   }
-  c.tables = tables;
+  Object.assign(c, next);
   c.members = members.map((m) => ({ memberId: m.memberId, name: m.name, role: m.role }));
-  c.listed = listed;
-  c.loaded = new Set(listed.map((p) => p.id));
-  c.seq = seq ?? c.seq;
+  c.seq = placeOf(c);
   c.ready = true;
   c.error = null;
-  await feed(c);
+  await feed(c, false);
   await readClaims(c);
   changed(c, ["projects", "tasks", "comments", "workflow_states", "labels", "runs", "actors"]);
+}
+
+/** A project's rows and their versions, as `GET …/rows` gave them. */
+function take(c: Pick<Copy, "tables" | "versions" | "loaded">, projectId: string, r: { seq: number; rows: Record<string, unknown> }) {
+  R.addRows(c.tables, r.rows);
+  for (const [tbl, list] of Object.entries(r.rows)) {
+    if (!Array.isArray(list)) continue;
+    for (const row of list as R.Row[]) if (typeof row?.version === "number") c.versions.set(`${tbl} ${R.keyOf(tbl, row)}`, { v: row.version, at: r.seq });
+  }
+  c.loaded.set(projectId, r.seq);
+}
+
+/** The feed's place right after a load: the earliest one its projects were read at. */
+const placeOf = (c: Copy) => (c.loaded.size ? Math.min(...c.loaded.values()) : 0);
+
+/** A change of the feed counts for its row's version, unless the version is of a later place already. */
+function countVersion(c: Copy, ch: R.FeedChange) {
+  const key = `${ch.tbl} ${ch.row_id}`;
+  const had = c.versions.get(key);
+  if (had ? ch.seq > had.at : ch.op === "insert") c.versions.set(key, { v: (had?.v ?? 0) + 1, at: ch.seq });
+}
+
+/** Whether a `shared_projects` entry of the feed says something the copy doesn't have: a share it hasn't loaded (a project
+ *  shared again has new rows), or a stop of one it still shows. */
+function sharesDiffer(c: Copy, ch: R.FeedChange): boolean {
+  const at = c.loaded.get(ch.row_id);
+  return ch.op === "delete" ? at !== undefined && at < ch.seq : at === undefined || at < ch.seq;
 }
 
 /** HT-171: `GET …/claims`: the live claims of the workspace's shared cards. A Hersir Cloud without the call, or one that
@@ -229,17 +255,19 @@ async function rowsOf(d: WebDevice, ws: string, projectId: string): Promise<{ se
   }
 }
 
-/** The feed after the copy's place, page by page, applied in order; `410 too_old` loads the rows again. */
-async function feed(c: Copy): Promise<string[]> {
+/** The feed after the copy's place, page by page, applied in order. `410 too_old`, or a project shared or stopped meanwhile,
+ *  loads the rows again (`reload`; not right after a load). Without a shared project there is nothing to follow. */
+async function feed(c: Copy, reload = true): Promise<string[]> {
   const d = link?.device;
-  if (!d) return [];
+  if (!d || c.loaded.size === 0) return [];
   const tables = new Set<string>();
+  let differ = false;
   for (;;) {
     let page: { changes?: unknown; last_seq?: unknown } | null;
     try {
       page = await request(d, "GET", `${path(c.id)}/changes?after=${c.seq}&limit=${PAGE}`) as typeof page;
     } catch (e) {
-      if (e instanceof CloudError && e.status === 410) {
+      if (e instanceof CloudError && e.status === 410 && reload) {
         await load(c);
         return [];
       }
@@ -249,6 +277,12 @@ async function feed(c: Copy): Promise<string[]> {
     const now = Date.now();
     for (const ch of list) {
       if (typeof ch?.seq !== "number" || ch.seq <= c.seq) continue;
+      if (ch.tbl === "shared_projects") {
+        differ ||= sharesDiffer(c, ch);
+        c.seq = ch.seq;
+        continue;
+      }
+      countVersion(c, ch);
       const before = R.applyChange(c.tables, ch);
       if (ch.tbl === "tasks") c.seen.push({ at: now, change: ch, before });
       if (c.seen.length > SEEN_MAX) c.seen.splice(0, c.seen.length - SEEN_MAX);
@@ -258,6 +292,7 @@ async function feed(c: Copy): Promise<string[]> {
     const last = typeof page?.last_seq === "number" ? page.last_seq : c.seq;
     if (list.length < PAGE || last <= c.seq) { c.seq = Math.max(c.seq, last); break; }
   }
+  if (differ && reload) { await load(c); return []; }
   return [...tables];
 }
 
@@ -269,17 +304,17 @@ function sync(c: Copy): Promise<void> {
     if (!c.ready) { await load(c); return; }
     const listed = await listProjects(d, c.id);
     const fresh = listed.filter((p) => !c.loaded.has(p.id));
-    const gone = [...c.loaded].filter((id) => !listed.some((p) => p.id === id));
+    const gone = [...c.loaded.keys()].filter((id) => !listed.some((p) => p.id === id));
     if (gone.length) { await load(c); return; }
     const tables = new Set<string>();
+    const first = c.loaded.size === 0;
     for (const p of fresh) {
       const r = await rowsOf(d, c.id, p.id);
       if (!r) continue;
-      R.addRows(c.tables, r.rows);
-      c.loaded.add(p.id);
+      take(c, p.id, r);
       ["projects", "tasks", "workflow_states"].forEach((t) => tables.add(t));
     }
-    c.listed = listed;
+    if (first) c.seq = placeOf(c);
     for (const t of await feed(c)) tables.add(t);
     c.error = null;
     changed(c, [...tables]);
@@ -360,11 +395,12 @@ export const WRITES: ReadonlySet<string> = new Set([
   "start_by_hand", "take_card", "release_card",
 ]);
 
-/** HT-142: your role and member id in each workspace whose board shows (SharedBoard tells it): who may write. */
-const yours = new Map<string, { role: WorkspaceRole; memberId: string }>();
-export function setCloudRole(ws: string, role: WorkspaceRole, memberId: string) { yours.set(ws, { role, memberId }); }
-/** Whether you write on this workspace's boards: members and up (HC-d). */
-export const cloudWrites = (ws: string) => { const r = yours.get(ws)?.role; return r === "owner" || r === "admin" || r === "member"; };
+/** HT-142: your role and member id in each workspace whose board shows (SharedBoard tells it): who may write. HT-186:
+ *  `readOnly` once its plan ended. */
+const yours = new Map<string, { role: WorkspaceRole; memberId: string; readOnly: boolean }>();
+export function setCloudRole(ws: string, role: WorkspaceRole, memberId: string, readOnly = false) { yours.set(ws, { role, memberId, readOnly }); }
+/** Whether you write on this workspace's boards: members and up (HC-d), while its plan hasn't ended. */
+export const cloudWrites = (ws: string) => { const y = yours.get(ws); return !!y && !y.readOnly && y.role !== "viewer"; };
 
 /** The workspace's members, as the card's assignee picker lists them (`isYou` from your member id). */
 export function workspaceMembers(ws: string): WorkspaceMember[] {
@@ -423,7 +459,15 @@ export function cloudAnswer(cmd: string, args: Record<string, unknown>): Promise
 /** A change going up (the contract with HC-d). */
 type Out = { id: string; tbl: string; row_id: string; op: "insert" | "update" | "delete"; cols: R.Row | null; base_version: number | null };
 
-const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
+/** A new row's or change's id: a random UUID, which Hersir Cloud asks for, also in a browser without `randomUUID`. */
+const newId = (): string => {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const hex = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+};
 
 /** The card's fields a patch changes, by the shared column they are. What isn't shared (Testing, Screenshots) isn't. */
 const FIELDS: Record<string, string> = {
@@ -432,14 +476,24 @@ const FIELDS: Record<string, string> = {
 };
 const LONG = new Set(["description_md", "acceptance_md"]);
 
-/** Sends the changes; then the feed is read, so they show here. The first refusal's sentence is the error. */
+/** Sends the changes; then the feed is read, so they show here. The first refusal's sentence is the error; after a
+ *  `version` one the rows are read again, so the next try starts from the text as it is now. */
 async function send(c: Copy, changes: Out[]): Promise<void> {
   const d = link?.device;
   if (!d) throw new Error(READ_ONLY);
   const r = await request(d, "POST", `${path(c.id)}/changes`, { device_id: d.deviceId, sharing_version: SHARING_VERSION, changes }) as
-    { accepted?: unknown; refused?: { message?: unknown }[] } | null;
-  await sync(c);
+    { accepted?: { id?: unknown; seq?: unknown; version?: unknown }[]; refused?: { error?: unknown; message?: unknown }[] } | null;
   const refused = Array.isArray(r?.refused) ? r.refused : [];
+  await queue(c, async () => {
+    for (const a of Array.isArray(r?.accepted) ? r.accepted : []) {
+      const o = changes.find((x) => x.id === a.id);
+      if (!o || typeof a.seq !== "number" || typeof a.version !== "number") continue;
+      const key = `${o.tbl} ${o.row_id}`;
+      if ((c.versions.get(key)?.at ?? 0) < a.seq) c.versions.set(key, { v: a.version, at: a.seq });
+    }
+    if (refused.some((x) => x.error === "version")) await load(c);
+  });
+  await sync(c);
   if (refused.length) throw new Error(typeof refused[0]?.message === "string" && refused[0].message ? refused[0].message : READ_ONLY);
 }
 
@@ -464,7 +518,7 @@ function write(c: Copy, cmd: string, a: Record<string, unknown>): Promise<unknow
       }
       if (Object.keys(cols).length === 0) return Promise.reject(new Error(READ_ONLY));
       const long = Object.keys(cols).some((k) => LONG.has(k));
-      return one({ tbl: "tasks", row_id: str(row.id), op: "update", cols, base_version: long ? c.seq : null });
+      return one({ tbl: "tasks", row_id: str(row.id), op: "update", cols, base_version: long ? c.versions.get(`tasks ${str(row.id)}`)?.v ?? null : null });
     }
     case "move_task": {
       const row = card(a.id);

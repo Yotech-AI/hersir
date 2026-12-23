@@ -85,8 +85,8 @@ export const removeWhat = (name: string, ws: string) => [
 export const cardsOf = (name: string) => `${first(name)}'s cards`;
 export const giveTo = "Give them to";
 export const giveText = (to: string) => `Each waits for ${first(to)}'s Take.`;
-export const UNASSIGN = "Unassign them";
-export const UNASSIGN_TEXT = "They wait on the board for someone to take them.";
+export const KEEP_ASSIGNED = "Leave them as they are";
+export const keepAssignedText = (name: string) => `They stay assigned to ${first(name)} until someone gives them to someone else.`;
 export const removeButton = (name: string) => `Remove ${first(name)}`;
 export const leaveTitle = (ws: string) => `Leave ${ws}?`;
 export const LEAVE_TEXT = "You can't open its projects any more. Your computers delete their copies of them; your branches and worktrees stay. Your own projects aren't touched, and your seat is free for someone else.";
@@ -98,18 +98,19 @@ export const auditChanged = (ws: string, seen: string, before: string) =>
   `${ws}'s audit log changed after this browser saw it on ${seen}: events before ${before} aren't what they were. Tell YoTech at security@hersir.dev.`;
 export const auditBroken = (ws: string, before: string) =>
   `${ws}'s audit log doesn't check: events up to ${before} aren't what they were. Tell YoTech at security@hersir.dev.`;
-export const AUDIT_KEPT = "Kept a year. IP addresses are cleared after 30 days.";
+export const AUDIT_KEPT = "Kept a year. An export has the IP addresses too, of the last 30 days.";
+/** The log's events lead to one another, but this build has no key for Hersir Cloud's signature (or the browser can't check it). */
+export const AUDIT_UNSIGNED = "Hersir Cloud's signature can't be checked here yet.";
 export const AUDIT_NONE = "No events match. Try a longer time, or everyone.";
 export const auditNoAccess = (ws: string, admins: string) => `Only ${ws}'s owners and admins see its audit log. Ask ${admins} for the events about you.`;
 export const EXPORT_TITLE = "Export the audit log";
 export const EXPORT_TEXT = "A CSV of every event in the dates you pick. The export shows in the audit log too.";
 
-/** What an event's kind says (TW19), after who did it. */
+/** What an event's kind says (TW19), after who did it: the kinds of PROTOCOL.md's *The audit log*. */
 export const KIND_TEXT: Record<string, string> = {
   "workspace.created": "made the workspace",
   "workspace.renamed": "renamed the workspace",
-  "workspace.opened": "opened the workspace",
-  "workspace.closed": "closed the workspace",
+  "workspace.ownership_given": "made an owner",
   "workspace.deleted": "deleted the workspace",
   "invite.sent": "sent an invite",
   "invite.withdrawn": "withdrew an invite",
@@ -118,19 +119,25 @@ export const KIND_TEXT: Record<string, string> = {
   "member.role_changed": "changed a role",
   "member.removed": "removed a member",
   "member.left": "left the workspace",
+  "device.opened": "opened the workspace",
+  "device.closed": "closed the workspace",
   "project.shared": "shared a project",
   "project.unshared": "stopped sharing a project",
+  "project.archived": "archived a project",
+  "project.deleted": "deleted a project",
+  "column.added": "added a column",
+  "column.renamed": "renamed a column",
+  "column.removed": "removed a column",
   "card.deleted": "deleted a card",
   "card.restored": "restored a card",
   "claim.taken": "took a card",
   "claim.released": "released a card",
-  "claim.lapsed": "a claim ran out",
+  "claim.expired": "a claim ran out",
   "run.started": "started a run",
   "run.ended": "ended a run",
   "comment.deleted": "deleted a comment",
   "audit.exported": "exported the audit log",
-  "plan.changed": "changed the plan",
-  "seats.changed": "changed the seats",
+  "plan.ended": "ended the plan",
 };
 
 // ---- Plan and seats (TW25 to TW30) ----
@@ -151,6 +158,11 @@ export const paymentFailed = "Stripe couldn't take the payment";
 export const PAYMENT_FAILED_TEXT = (ws: string) => `It tries again over the next days. If it still fails, ${ws}'s boards turn read-only for everyone.`;
 export const planEnded = (ws: string) => `${ws}'s plan ended`;
 export const PLAN_ENDED_TEXT = "Its boards are read-only for everyone for 60 days. Then its shared projects are deleted from Hersir Cloud; every member's copy and own projects stay.";
+/** 60 days later. */
+export const PLAN_OVER_TEXT = "That is over 60 days ago, so its shared projects are deleted from Hersir Cloud. Every member's copy and own projects stay.";
+export const planEndedLine = (ws: string) => `${ws}'s plan ended, so its boards are read-only.`;
+/** Back from Checkout, before Stripe told Hersir Cloud. */
+export const PLAN_SOON = "Stripe has your payment. The plan is on within a minute.";
 
 // ---- the invite's page (TW31 to TW37) ----
 export const INVITE_SIGNED_OUT_TITLE = "You're invited to a workspace in Hersir";
@@ -164,12 +176,13 @@ export const JOIN_ROWS: [string, string][] = [
 ];
 export const joinedTitle = (ws: string) => `You're in ${ws}`;
 export const joinedText = (ws: string) => `Its shared projects' boards are here, on app.hersir.dev. To work on its cards with your own agents, open ${ws} in Hersir on your computer: Settings, Hersir Cloud, Workspaces.`;
-export const INVITE_REFUSED: Record<string, (ws: string | null) => string> = {
-  invite_expired: () => "This invite ran out",
-  invite_used: () => "This invite can't be used any more",
-  invite_account: () => "This invite is for another account",
-  no_seat: (ws) => `${ws ?? "The workspace"} has no free seat`,
-};
+/** `404 not_found`: ran out, used, withdrawn or for another account. Hersir Cloud never says which. */
+export const INVITE_DEAD_TITLE = "This invite doesn't work";
+export const inviteDeadText = (email: string | null) =>
+  `It ran out, was used already or was withdrawn, or it went to another address${email ? ` than ${email}` : ""}. Sign in with the address it went to, or ask for a new one.`;
+/** `402 plan_required`: no free seat, 10 viewers already, or the workspace is read-only. Hersir Cloud's sentence says which. */
+export const INVITE_FULL_TITLE = "You can't join yet";
+export const INVITE_FULL_TEXT = "Your invite keeps working until it runs out: try again after that.";
 
 // ---- the account (AC1, DV1, PB1 to PB9) ----
 export const SECURITY_HEAD = "Sign-in and security, on cloud.hersir.dev";
@@ -181,6 +194,8 @@ export const PAYMENT_ON_STRIPE = "Payment is on Stripe's page; you come back her
 export const PERSONAL_CANCELLED = "Until then everything works. After that this phone stops reaching your computers, and Cloud Backup makes no new backups.";
 export const PERSONAL_FAILED = "Your last payment didn't go through. Stripe tries again over the next days; everything keeps working meanwhile.";
 export const personalEnded = (hosts: string) => `This phone can't reach ${hosts} until you upgrade again.`;
+/** With a seat, Hersir Cloud doesn't tell whether the account pays for a plan of its own as well. */
+export const PAY_TWICE = "If you also pay for Hersir Personal yourself, cancel it on Stripe's page.";
 export const PERSONAL_ON = "Hersir Personal is on. Thank you.";
 export const TEAM_ON = (ws: string) => `${ws}'s plan is on. Thank you.`;
 export const UPGRADE_TITLE = "Upgrade to Personal";

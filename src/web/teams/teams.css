@@ -215,7 +215,7 @@ button.tm-row:hover, a.tm-row:hover { background: var(--hover); }
 /* ---- on a phone: the page's own bar keeps its buttons, the top bar has the title; the table drops what doesn't fit ---- */
 .web-app.phone .tm-phone-ws { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
 .web-app.phone .tm-phone-ws > .topbar .crumbs { visibility: hidden; }
-.web-app.phone .tm-computers, .web-app.phone .tm-joined, .web-app.phone .tm-ip, .web-app.phone .tm-when { display: none; }
+.web-app.phone .tm-computers, .web-app.phone .tm-joined, .web-app.phone .tm-when { display: none; }
 .web-app.phone .ws-col { padding: 16px 16px 32px; }
 .web-app.phone .two-cols { grid-template-columns: 1fr; }
 .web-app.phone .inv-col { margin-top: 32px; }

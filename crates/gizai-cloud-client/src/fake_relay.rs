@@ -322,7 +322,7 @@ fn no_subscription() -> Reply {
 
 // ---- the API ----
 
-fn uuid7() -> String {
+pub(super) fn uuid7() -> String {
     let mut b = random::<16>().unwrap_or([9u8; 16]);
     let ms = now_ms().to_be_bytes();
     b[..6].copy_from_slice(&ms[2..8]);
@@ -332,7 +332,7 @@ fn uuid7() -> String {
 }
 
 fn plan_active(s: &State, account: &str) -> bool {
-    s.account(account).is_some_and(|a| matches!(a.plan, Plan::Active { .. } | Plan::PastDue))
+    matches!(super::teams::plan_of(s, account).0, Plan::Active { .. } | Plan::PastDue)
 }
 
 fn plan_required() -> Reply {
@@ -530,8 +530,8 @@ pub(super) fn channel_auth(shared: &Shared, r: &Request, account: &str, device: 
         channel_data = Some(json!({ "user_id": d.id, "user_info": info }).to_string());
     } else if let Some(ws) = channel.strip_prefix("private-workspace.") {
         // HT-136: a workspace's channel, for its active members' computers
-        if !super::teams::member_active(&s, ws, account) {
-            return not_yours("This computer's account isn't a member of this workspace.");
+        if let Some(refused) = super::teams::channel_refused(&s, ws, account) {
+            return refused;
         }
     } else if let Some((host, dev)) = channel.strip_prefix("private-remote.").and_then(|r| r.split_once('.')) {
         if device != host && device != dev {

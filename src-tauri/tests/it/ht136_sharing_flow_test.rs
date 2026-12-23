@@ -143,7 +143,10 @@ fn a_share_sends_only_the_projects_rows_and_listed_fields_and_its_every_change_f
     assert_eq!(body["sharing_version"], SharingSchema::load().unwrap().version);
     for (tbl, rows) in body["rows"].as_object().unwrap() {
         for row in rows.as_array().unwrap() {
-            assert_listed(tbl, row);
+            // a row's version may go beside its fields (HT-186)
+            let mut row = row.clone();
+            row.as_object_mut().unwrap().remove("version");
+            assert_listed(tbl, &row);
         }
     }
     let text = all_got(&f, &h.ws);
@@ -247,7 +250,7 @@ fn a_change_hersir_cloud_refuses_stays_in_the_outbox_with_its_reason() {
     workspaces::send_now(&h.st).unwrap();
     let items = workspaces::outbox_items(&h.st).unwrap();
     assert_eq!(items.len(), 1, "{items:?}");
-    assert_eq!(items[0].refused.as_deref(), Some("Someone changed this while you wrote. Yours is kept."));
+    assert_eq!(items[0].refused.as_deref(), Some("This description was changed while you wrote. Yours is kept below."));
     assert_eq!(items[0].what, "Changed KADE-1 Sign-in page");
     // it doesn't go again by itself
     let sent = changes_got(&f, &h.ws).len();
@@ -262,7 +265,7 @@ fn a_change_hersir_cloud_refuses_stays_in_the_outbox_with_its_reason() {
     workspaces::send_now(&h.st).unwrap();
     let items = workspaces::outbox_items(&h.st).unwrap();
     assert!(!items.is_empty());
-    assert!(items.iter().all(|i| i.refused.as_deref() == Some("Your role in Yotech can't do this.")), "{items:?}");
+    assert!(items.iter().all(|i| i.refused.as_deref() == Some("You can only view Yotech's projects now.")), "{items:?}");
     // the role back, Try again: it goes
     f.set_role(&h.ws, &f.account().id, "owner");
     for i in &items {

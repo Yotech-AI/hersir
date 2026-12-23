@@ -3,12 +3,14 @@
 // authenticator's code (`403 code_required`), a viewer refused with `403 role` and its sentence, leave without a code,
 // invites accepted once, the audit log as a hash chain whose head is signed with Ed25519 (and a changed event that no
 // longer leads to it), the CSV export with the code, and billing's checkout and portal for a workspace's owner only.
+// HT-186: as hersir-cloud's PROTOCOL.md has them: the chain over ids, its checkpoint, no key sent, `404 not_found` for an
+// invite that doesn't work, `402 plan_required` without a seat or a plan, `422 invalid` for the last owner.
 use std::time::Duration;
 
 use base64::Engine;
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use gizai_cloud_client::Api;
-use gizai_cloud_client::fake::{AUDIT_TEST_SEED, WEB_CODE};
+use gizai_cloud_client::fake::{AUDIT_TEST_SEED, Plan, WEB_CODE};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -92,12 +94,12 @@ fn canonical(v: &Value) -> String {
     }
 }
 
-/// An event's hash from the one before (research 3.5): SHA-256 hex of `prev` + canonical({ seq, at, member, device, kind,
-/// target_type, target_id, details }); `ip` and `hash` aren't part of it.
-fn event_hash(prev: &str, e: &Value) -> String {
+/// An event's hash from the one before (PROTOCOL.md, *The chain*): SHA-256 hex of `prev` + canonical({ at, details, device_id,
+/// id, kind, member_id, seq, target_id, target_type, workspace_id }): ids, never the names, nor `ip`.
+fn event_hash(ws: &str, prev: &str, e: &Value) -> String {
     let part = json!({
-        "seq": e["seq"], "at": e["at"], "member": e["member"], "device": e["device"], "kind": e["kind"],
-        "target_type": e["target_type"], "target_id": e["target_id"], "details": e["details"],
+        "at": e["at"], "details": e["details"], "device_id": e["device"]["device_id"], "id": e["id"], "kind": e["kind"],
+        "member_id": e["member"]["member_id"], "seq": e["seq"], "target_id": e["target_id"], "target_type": e["target_type"], "workspace_id": ws,
     });
     let mut h = Sha256::new();
     h.update(prev.as_bytes());
@@ -105,15 +107,15 @@ fn event_hash(prev: &str, e: &Value) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Recomputes the chain of `events` (any order) from 64 zeros: the seq whose own hash doesn't hold, if one, and the hash of
-/// the last event.
-fn check_chain(events: &[Value]) -> (Option<i64>, String) {
+/// Recomputes the chain of `events` (any order) of `ws` from `start` (64 zeros, or a checkpoint's hash): the seq whose own
+/// hash doesn't hold, if one, and the hash of the last event.
+fn check_chain(ws: &str, events: &[Value], start: &str) -> (Option<i64>, String) {
     let mut sorted = events.to_vec();
     sorted.sort_by_key(|e| e["seq"].as_i64().unwrap());
-    let mut prev = "0".repeat(64);
+    let mut prev = start.to_string();
     let mut broken = None;
     for e in &sorted {
-        let h = event_hash(&prev, e);
+        let h = event_hash(ws, &prev, e);
         if broken.is_none() && e["hash"].as_str() != Some(h.as_str()) {
             broken = e["seq"].as_i64();
         }
@@ -140,9 +142,9 @@ fn an_account_makes_a_workspace_it_owns_renames_it_and_lists_it() {
     let me = owner(&c);
     let (s, w) = me.json("POST", "/workspaces", Some(json!({ "name": "Yotech" })));
     assert_eq!(s, 201, "{w}");
-    assert_eq!((w["name"].as_str(), w["role"].as_str(), w["status"].as_str(), w["seats"].as_i64()), (Some("Yotech"), Some("owner"), Some("none"), Some(0)));
+    assert_eq!((w["name"].as_str(), w["role"].as_str(), w["status"].as_str(), w["seats"].as_i64()), (Some("Yotech"), Some("owner"), Some("active"), Some(0)));
     let id = w["id"].as_str().unwrap().to_string();
-    assert!(w["member_id"].as_str().is_some_and(|m| !m.is_empty()));
+    assert!(w["member_id"].as_str().is_some_and(|m| !m.is_empty()), "active with 0 seats: made, no plan yet (HT-186)");
     // GET /workspaces → [{ id, name, role, member_id, seats, status }]
     let (_, list) = me.json("GET", "/workspaces", None);
     let mine = list.as_array().unwrap().iter().find(|x| x["id"] == id.as_str()).expect("listed").clone();
@@ -208,15 +210,15 @@ fn a_role_change_remove_export_and_delete_need_the_code_and_a_wrong_one_is_refus
     let (ana_id, _) = someone(&c, "ana@example.com");
     let ana_member = c.fake.join(&w.id, &ana_id, "member", Some("Ana Jansen"));
     let ws = format!("/workspaces/{}", w.id);
-    let missing = ("code_required", "Type your authenticator's code to do this.");
-    let wrong = ("code_required", "That code didn't work. Codes change every 30 seconds: type the one it shows now.");
+    // a missing code and a wrong one get the same sentence (HT-186)
+    let refused = ("code_required", "To do this in Yotech, enter the current code from your authenticator app.");
 
     // a role: no code, a wrong code, the right one
     let path = format!("{ws}/members/{ana_member}");
     let (s, r) = me.json("PATCH", &path, Some(json!({ "role": "admin" })));
-    assert_eq!((s, refusal(&r)), (403, missing), "{r}");
+    assert_eq!((s, refusal(&r)), (403, refused), "{r}");
     let (s, r) = me.json("PATCH", &path, Some(json!({ "role": "admin", "code": "000000" })));
-    assert_eq!((s, refusal(&r)), (403, wrong), "{r}");
+    assert_eq!((s, refusal(&r)), (403, refused), "{r}");
     assert_eq!(member_id_of(&me, &w.id, "ana@example.com"), ana_member);
     let (_, list) = me.json("GET", &format!("{ws}/members"), None);
     assert!(list.as_array().unwrap().iter().any(|m| m["member_id"] == ana_member.as_str() && m["role"] == "member"), "unchanged after a wrong code");
@@ -226,22 +228,22 @@ fn a_role_change_remove_export_and_delete_need_the_code_and_a_wrong_one_is_refus
 
     // the export: a wrong code, then CSV with the right one
     let (s, r) = me.json("POST", &format!("{ws}/audit/export"), Some(json!({ "from": "2020-01-01", "to": "2099-12-31", "code": "111111" })));
-    assert_eq!((s, refusal(&r)), (403, wrong), "{r}");
+    assert_eq!((s, refusal(&r)), (403, refused), "{r}");
     let (s, csv) = me.call("POST", &format!("{ws}/audit/export"), Some(json!({ "from": "2020-01-01", "to": "2099-12-31", "code": WEB_CODE })));
     assert_eq!(s, 200, "{csv}");
-    assert!(csv.starts_with("seq,at,member,device,kind,target_type,target_id,details,ip\r\n"), "{csv}");
+    assert!(csv.starts_with("seq,id,at,member_id,member,device_id,device,kind,target_type,target_id,details,ip,hash\n"), "{csv}");
     assert!(csv.contains("member.role_changed"), "{csv}");
 
     // remove: a wrong code, then the right one; Ana hears member.removed and is gone from the list
     let (s, r) = me.json("DELETE", &path, Some(json!({ "code": "999999" })));
-    assert_eq!((s, refusal(&r)), (403, wrong), "{r}");
+    assert_eq!((s, refusal(&r)), (403, refused), "{r}");
     let (s, r) = me.json("DELETE", &path, Some(json!({ "code": WEB_CODE })));
     assert_eq!(s, 204, "{r}");
     assert_eq!(member_id_of(&me, &w.id, "ana@example.com"), "");
 
     // delete the workspace: owner, with the code
     let (s, r) = me.json("DELETE", &ws, Some(json!({ "code": "123" })));
-    assert_eq!((s, refusal(&r)), (403, wrong), "{r}");
+    assert_eq!((s, refusal(&r)), (403, refused), "{r}");
     let (s, _) = me.json("DELETE", &ws, Some(json!({ "code": WEB_CODE })));
     assert_eq!(s, 204);
     let (_, list) = me.json("GET", "/workspaces", None);
@@ -256,9 +258,9 @@ fn a_member_leaves_without_a_code_and_the_only_owner_cant() {
     let (ana_id, ana) = someone(&c, "ana@example.com");
     let ana_member = c.fake.join(&w.id, &ana_id, "member", None);
     let ws = format!("/workspaces/{}", w.id);
-    // the only owner: 409 last_owner
+    // the only owner: 422 invalid, with what to do first
     let (s, r) = me.json("DELETE", &format!("{ws}/members/{}", w.member_id), Some(json!({})));
-    assert_eq!((s, refusal(&r).0), (409, "last_owner"), "{r}");
+    assert_eq!((s, refusal(&r)), (422, ("invalid", "You are the last owner of Yotech. Make another member an owner before you leave.")), "{r}");
     // Ana leaves: her own member id, no code
     let (s, r) = ana.json("DELETE", &format!("{ws}/members/{ana_member}"), Some(json!({})));
     assert_eq!(s, 204, "{r}");
@@ -280,28 +282,34 @@ fn an_invite_is_accepted_once_then_opens_the_workspace_and_a_used_withdrawn_expi
     assert!(i["expires_at"].as_i64().is_some() && i["id"].as_str().is_some());
     let (_, waiting) = me.json("GET", &format!("{ws}/invites"), None);
     assert_eq!(waiting.as_array().unwrap().len(), 1);
+    // when it was sent is `created_at`, and by whom the sender's member id and name (HT-186)
+    assert!(waiting[0]["created_at"].as_i64().is_some() && waiting[0].get("sent_at").is_none(), "{waiting}");
+    assert_eq!(waiting[0]["invited_by"]["member_id"], w.member_id.as_str(), "{waiting}");
+    assert!(waiting[0]["invited_by"]["name"].as_str().is_some_and(|n| !n.is_empty()), "{waiting}");
     let invite = c.fake.workspace_invites(&w.id).into_iter().find(|x| x["email"] == "ana@example.com").unwrap();
     let token = invite["token"].as_str().unwrap().to_string();
     assert_eq!(invite["link"].as_str().unwrap(), format!("/invite#t={token}"));
 
+    // every invite that doesn't work gets one answer, which doesn't say why (HT-186)
+    let dead = ("not_found", "This invite does not work (any more). Ask for a new one.");
     // someone signed in as another address: refused, and the invite still waits
     let (_, bob) = someone(&c, "bob@example.com");
     let (s, r) = bob.json("POST", "/invites/accept", Some(json!({ "token": token })));
-    assert_eq!((s, refusal(&r).0), (403, "invite_account"), "{r}");
+    assert_eq!((s, refusal(&r)), (404, dead), "{r}");
     // Ana accepts: the workspace, with her role
     let (_, ana) = someone(&c, "ana@example.com");
     let (s, joined) = ana.json("POST", "/invites/accept", Some(json!({ "token": token })));
     assert_eq!(s, 200, "{joined}");
     assert_eq!((joined["id"].as_str(), joined["role"].as_str(), joined["name"].as_str()), (Some(w.id.as_str()), Some("member"), Some("Yotech")));
-    // once: the link again opens the workspace for her, and joins nobody twice
-    let (s, again) = ana.json("POST", "/invites/accept", Some(json!({ "token": token })));
-    assert_eq!((s, again["id"].as_str()), (200, Some(w.id.as_str())), "{again}");
+    // once: the link again doesn't work, for her either, and joins nobody twice
+    let (s, r) = ana.json("POST", "/invites/accept", Some(json!({ "token": token })));
+    assert_eq!((s, refusal(&r)), (404, dead), "{r}");
     let (_, members) = me.json("GET", &format!("{ws}/members"), None);
     assert_eq!(members.as_array().unwrap().iter().filter(|m| m["email"] == "ana@example.com").count(), 1);
     assert_eq!(c.fake.workspace_audit(&w.id).iter().filter(|e| e["kind"] == "invite.accepted").count(), 1);
     // and it is used for anyone else
     let (s, r) = bob.json("POST", "/invites/accept", Some(json!({ "token": token })));
-    assert_eq!((s, refusal(&r).0), (410, "invite_used"), "{r}");
+    assert_eq!((s, refusal(&r)), (404, dead), "{r}");
     let (_, waiting) = me.json("GET", &format!("{ws}/invites"), None);
     assert!(waiting.as_array().unwrap().is_empty(), "{waiting}");
 
@@ -311,14 +319,14 @@ fn an_invite_is_accepted_once_then_opens_the_workspace_and_a_used_withdrawn_expi
     assert_eq!(s, 204);
     let t2 = c.fake.workspace_invites(&w.id).into_iter().find(|x| x["id"] == i2["id"]).unwrap()["token"].as_str().unwrap().to_string();
     let (s, r) = bob.json("POST", "/invites/accept", Some(json!({ "token": t2 })));
-    assert_eq!((s, refusal(&r).0), (410, "invite_used"), "{r}");
+    assert_eq!((s, refusal(&r)), (404, dead), "{r}");
     let (id3, t3) = c.fake.invite(&w.id, "bob@example.com", "viewer").unwrap();
     c.fake.expire_invite(&id3);
     let (s, r) = bob.json("POST", "/invites/accept", Some(json!({ "token": t3 })));
-    assert_eq!((s, refusal(&r).0), (410, "invite_expired"), "{r}");
+    assert_eq!((s, refusal(&r)), (404, dead), "{r}");
     // a token nobody made
     let (s, r) = bob.json("POST", "/invites/accept", Some(json!({ "token": "nope" })));
-    assert_eq!((s, refusal(&r).0), (410, "invite_used"), "{r}");
+    assert_eq!((s, refusal(&r)), (404, dead), "{r}");
 }
 
 #[test]
@@ -339,19 +347,28 @@ fn the_audit_log_is_a_hash_chain_its_head_is_signed_and_a_changed_event_no_longe
     let seqs: Vec<i64> = events.iter().map(|e| e["seq"].as_i64().unwrap()).collect();
     assert!(seqs.windows(2).all(|p| p[0] > p[1]), "{seqs:?}");
     for e in &events {
-        for k in ["seq", "at", "member", "device", "kind", "target_type", "target_id", "details", "hash"] {
+        for k in ["seq", "id", "at", "member", "device", "kind", "target_type", "target_id", "details", "hash"] {
             assert!(e.get(k).is_some(), "{k} in {e}");
         }
     }
-    // the chain holds, and leads to the head; the head is signed with the audit key the fake names
-    let (broken, last) = check_chain(&events);
+    // the computer it came from is an object, and no IP address is listed: only the export has it (HT-186)
+    assert_eq!(events[0]["device"]["device_id"].as_str().map(str::is_empty), Some(false), "{}", events[0]);
+    assert!(events.iter().all(|e| e.get("ip").is_none()), "{page}");
+    // no head before the night after signs one, and no checkpoint before a year
+    assert!(page["head"].is_null() && page["checkpoint"].is_null(), "{page}");
+    // the chain holds, and leads to the head signed that night; the public key is the build's, never sent
+    c.fake.sign_audit_head(&w.id, None).unwrap();
+    let (_, page) = me.json("GET", &format!("{ws}/audit?limit=100"), None);
+    let (broken, last) = check_chain(&w.id, &events, &"0".repeat(64));
     assert_eq!(broken, None);
     let head = page["head"].clone();
     assert_eq!(head["seq"].as_i64(), Some(seqs[0]));
     assert_eq!(head["hash"].as_str(), Some(last.as_str()));
-    let key = unb64(head["key"].as_str().expect("the head comes with its public key"));
+    let mut keys: Vec<&String> = head.as_object().unwrap().keys().collect();
+    keys.sort();
+    assert_eq!(keys, ["day", "hash", "seq", "sig"]);
+    let key = unb64(&c.fake.audit_key_b64());
     assert_eq!(key, ed25519_dalek::SigningKey::from_bytes(&AUDIT_TEST_SEED).verifying_key().to_bytes());
-    assert_eq!(head["key"].as_str().unwrap(), c.fake.audit_key_b64());
     assert!(head_signed(&w.id, &head, &key));
     // a head isn't valid for another workspace, nor with another hash
     assert!(!head_signed("another", &head, &key));
@@ -366,11 +383,20 @@ fn the_audit_log_is_a_hash_chain_its_head_is_signed_and_a_changed_event_no_longe
     let (_, older) = me.json("GET", &format!("{ws}/audit?before={}&limit=100", seqs[0]), None);
     assert!(older["events"].as_array().unwrap().iter().all(|e| e["seq"].as_i64().unwrap() < seqs[0]));
 
+    // after a year the oldest go: the checkpoint is the last one deleted, and the first one left chains on from it
+    let second = events.iter().find(|e| e["seq"] == 1).unwrap()["hash"].clone();
+    c.fake.prune_audit(&w.id, 1);
+    let (_, page) = me.json("GET", &format!("{ws}/audit?limit=100"), None);
+    assert_eq!(page["checkpoint"], json!({ "seq": 1, "hash": second }));
+    let events = page["events"].as_array().unwrap().clone();
+    assert!(events.iter().all(|e| e["seq"].as_i64().unwrap() > 1));
+    assert_eq!(check_chain(&w.id, &events, second.as_str().unwrap()), (None, last));
+
     // Hersir Cloud rewrites event 2: its hash no longer holds, and the chain no longer leads to the signed head
     c.fake.tamper_audit_event(&w.id, 2);
     let (_, page) = me.json("GET", &format!("{ws}/audit?limit=100"), None);
     let events = page["events"].as_array().unwrap().clone();
-    let (broken, last) = check_chain(&events);
+    let (broken, last) = check_chain(&w.id, &events, second.as_str().unwrap());
     assert_eq!(broken, Some(2));
     assert_ne!(last, head["hash"].as_str().unwrap());
 }
@@ -380,11 +406,17 @@ fn billing_checkout_and_portal_give_stripes_page_for_the_account_and_for_a_works
     let c = common::cloud();
     let me = owner(&c);
     let w = c.fake.add_workspace_with(&c.account_id(), "Yotech", "none", 0);
-    // the account's own plan
+    // the account's own plan: one it has already is refused, and changed in the portal (HT-186)
+    let (s, r) = me.json("POST", "/billing/checkout", Some(json!({ "interval": "year" })));
+    assert_eq!((s, refusal(&r).0), (409, "exists"), "{r}");
+    c.fake.set_plan(&c.account_id(), Plan::None);
+    let (s, r) = me.json("POST", "/billing/portal", None);
+    assert_eq!((s, refusal(&r).0), (409, "no_subscription"), "{r}");
     let (s, r) = me.json("POST", "/billing/checkout", Some(json!({ "interval": "year" })));
     assert_eq!(s, 200, "{r}");
     assert!(r["url"].as_str().is_some_and(|u| u.starts_with("http")), "{r}");
-    let (s, r) = me.json("POST", "/billing/portal", Some(json!({})));
+    c.fake.set_plan(&c.account_id(), Plan::PastDue);
+    let (s, r) = me.json("POST", "/billing/portal", None);
     assert_eq!(s, 200, "{r}");
     assert!(r["url"].as_str().is_some_and(|u| u.starts_with("http")), "{r}");
     // a workspace's seats: its owner
@@ -401,4 +433,79 @@ fn billing_checkout_and_portal_give_stripes_page_for_the_account_and_for_a_works
     let (_, bob) = someone(&c, "bob@example.com");
     let (s, r) = bob.json("POST", "/billing/portal", Some(json!({ "workspace_id": w.id })));
     assert_eq!((s, refusal(&r).0), (403, "not_member"), "{r}");
+}
+
+#[test]
+fn five_wrong_codes_in_a_row_are_slowed_down_also_with_the_right_one() {
+    let c = common::cloud();
+    let me = owner(&c);
+    let w = c.fake.add_workspace_with(&c.account_id(), "Yotech", "active", 5);
+    let ws = format!("/workspaces/{}", w.id);
+    for _ in 0..5 {
+        let (s, r) = me.json("DELETE", &ws, Some(json!({ "code": "000000" })));
+        assert_eq!((s, refusal(&r).0), (403, "code_required"), "{r}");
+    }
+    let (s, r) = me.json("DELETE", &ws, Some(json!({ "code": WEB_CODE })));
+    assert_eq!((s, refusal(&r).0), (429, "slow_down"), "{r}");
+    assert!(refusal(&r).1.starts_with("Too many wrong codes from your authenticator app. Try again in "), "{r}");
+    assert_eq!(c.api.workspaces().unwrap().len(), 1, "not deleted");
+}
+
+#[test]
+fn an_invite_without_a_free_seat_waits_with_402_and_works_once_there_is_one() {
+    let c = common::cloud();
+    // made, no plan yet: an invite can be sent, and nobody can join
+    let w = c.fake.add_workspace_with(&c.account_id(), "Yotech", "none", 0);
+    let (_, ana) = someone(&c, "ana@example.com");
+    let (_, token) = c.fake.invite(&w.id, "ana@example.com", "member").unwrap();
+    let (s, r) = ana.json("POST", "/invites/accept", Some(json!({ "token": token })));
+    assert_eq!((s, refusal(&r)), (402, ("plan_required", "Yotech has no free seat. Ask its owner to add one.")), "{r}");
+    c.fake.set_workspace_plan(&w.id, "active", Some(2));
+    let (s, r) = ana.json("POST", "/invites/accept", Some(json!({ "token": token })));
+    assert_eq!((s, r["id"].as_str()), (200, Some(w.id.as_str())), "{r}");
+}
+
+#[test]
+fn a_workspace_says_active_read_only_or_lapsed_and_a_failed_payment_only_in_the_entitlement() {
+    let c = common::cloud();
+    let me = owner(&c);
+    c.fake.set_plan(&c.account_id(), Plan::None);
+    let w = c.fake.add_workspace_with(&c.account_id(), "Yotech", "active", 3);
+    let now = || {
+        let (_, list) = me.json("GET", "/workspaces", None);
+        (list[0]["status"].as_str().unwrap().to_string(), list[0]["seats"].as_i64().unwrap())
+    };
+    assert_eq!(now(), ("active".into(), 3));
+    c.fake.set_workspace_plan(&w.id, "past_due", None);
+    assert_eq!(now(), ("active".into(), 3), "Stripe tries again: still active there");
+    let (_, e) = me.json("GET", "/me/entitlements", None);
+    let p: Value = serde_json::from_str(e["payload"].as_str().unwrap()).unwrap();
+    assert_eq!((p["plan"].as_str(), p["status"].as_str()), (Some("team"), Some("past_due")), "{p}");
+    for ended in ["read_only", "lapsed"] {
+        c.fake.set_workspace_plan(&w.id, ended, None);
+        assert_eq!(now(), (ended.into(), 0));
+        // nobody is invited and nothing changes there: 402 plan_required
+        let (s, r) = me.json("POST", &format!("/workspaces/{}/invites", w.id), Some(json!({ "email": "bob@example.com", "role": "member" })));
+        assert_eq!((s, refusal(&r).0), (402, "plan_required"), "{ended}: {r}");
+    }
+}
+
+/// The audit log a real hersir-cloud wrote and signed (its `audit:sign-heads`, HC-29's branch, a test key), which app.hersir.dev
+/// checks in src/web/teams/audit.test.ts: this file's own chain, written from PROTOCOL.md like the fake's, holds for it too.
+#[test]
+fn a_real_hersir_clouds_audit_log_holds_by_the_same_rules_as_the_fakes() {
+    let log: Value = serde_json::from_str(include_str!("../../../../src/web/teams/audit.server.json")).unwrap();
+    let ws = log["workspace"].as_str().unwrap();
+    let events = log["events"].as_array().unwrap();
+    let (broken, last) = check_chain(ws, events, &"0".repeat(64));
+    assert_eq!(broken, None);
+    let head = &log["heads"][0];
+    assert_eq!(head["hash"].as_str(), Some(last.as_str()));
+    assert!(head_signed(ws, head, &unb64(log["key"].as_str().unwrap())));
+    // the fake answers an event with the same keys
+    let c = common::cloud();
+    let w = c.fake.add_workspace(&c.account_id(), "Yotech");
+    let (_, page) = owner(&c).json("GET", &format!("/workspaces/{}/audit?limit=100", w.id), None);
+    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(keys(&page["events"][0]), keys(&events[0]));
 }

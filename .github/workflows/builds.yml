@@ -25,7 +25,7 @@
 # must hold exactly the files its list names, and its page must connect only to Hersir Cloud and Hersir Cloud's own R2
 # endpoint (the repository's variable HERSIR_WEB_R2). Its build must have Hersir Cloud's client id for the PWA and VAPID
 # public key in it (the variables HERSIR_WEB_CLIENT_ID and HERSIR_WEB_VAPID_PUBLIC_KEY, GA-422). A release stops without
-# any of the three.
+# any of the three. The public key of Hersir Cloud's audit log (HERSIR_WEB_AUDIT_KEY, HT-186) goes in when it is set.
 # Each is kept as the run's artifact, by its own name, and SHA256SUMS too. It uploads nothing to a release.
 # Signed: on macOS, Hersir.app, with Hersir's own self-signed certificate (HT-128), when the caller passes the secrets
 # MACOS_SIGNING_P12 and MACOS_SIGNING_PASSWORD (scripts/make-macos-signing-cert.sh made them), so its designated
@@ -571,6 +571,28 @@ jobs:
           echo "Hersir Cloud's VAPID public key: $VAPID"
           echo "key=$VAPID" >> "$GITHUB_OUTPUT"
 
+      # The public key Hersir Cloud signs a workspace's audit log with (Teams: src/web/teams/audit.ts), from the repository's
+      # variable HERSIR_WEB_AUDIT_KEY: base64 of 32 bytes, the "Public key for Hersir" that php artisan hersir:audit-key
+      # prints (or hersir:audit-key --show on the server). npm run build:web builds it in as VITE_HERSIR_AUDIT_KEY. A build
+      # without it goes on, with a warning: its audit page checks the log's chain and says the signature can't be checked
+      # yet. A value of another form stops the build. The value itself is never printed: the private seed has the same form.
+      - name: Hersir Cloud's audit key (HERSIR_WEB_AUDIT_KEY)
+        id: audit
+        env:
+          AUDIT: ${{ vars.HERSIR_WEB_AUDIT_KEY }}
+        run: |
+          audit_re='^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'
+          if [ -z "$AUDIT" ]; then
+            echo "::warning::The repository has no variable HERSIR_WEB_AUDIT_KEY, so the PWA can't check the signature of a workspace's audit log. Set it to the public key that php artisan hersir:audit-key prints before Teams is turned on."
+            exit 0
+          fi
+          if ! [[ "$AUDIT" =~ $audit_re ]]; then
+            echo "HERSIR_WEB_AUDIT_KEY isn't an Ed25519 public key, base64 of 32 bytes (it has ${#AUDIT} characters): set it to the public key that php artisan hersir:audit-key --show prints on Hersir Cloud (Settings → Secrets and variables → Actions → Variables), then build the release again."
+            exit 1
+          fi
+          echo "Hersir Cloud's audit key is set."
+          echo "key=$AUDIT" >> "$GITHUB_OUTPUT"
+
       # The page must connect only to Hersir Cloud, its Reverb and that one endpoint. And the build must have the client id
       # and the VAPID key in it: the page's scripts both, its service worker (sw.js) the VAPID key. A build that left them
       # out would sign in and notify nowhere, and say so only on the phone.
@@ -579,6 +601,7 @@ jobs:
           HERSIR_WEB_R2: ${{ steps.r2.outputs.r2 }}
           VITE_HERSIR_WEB_CLIENT_ID: ${{ steps.client.outputs.id }}
           VITE_VAPID_PUBLIC_KEY: ${{ steps.vapid.outputs.key }}
+          VITE_HERSIR_AUDIT_KEY: ${{ steps.audit.outputs.key }}
         run: |
           npm ci
           npm run build:web

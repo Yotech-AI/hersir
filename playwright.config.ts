@@ -36,6 +36,9 @@ export const CLOUD = `http://127.0.0.1:${CLOUD_PORT}`;
 export const SIGN_IN_PWA = `http://127.0.0.1:${SIGN_IN_PORT}`;
 /** GA-400: the fixture's PWA is built with this VAPID public key (base64url, a throwaway P-256 key); the second PWA without. */
 export const VAPID_PUBLIC_KEY = "BBNpWBuxGUt_bz__ezHNvvRiqhBELITIeLkRoqsUFp2nt6FKj37xfcgxRL5RwU_GEuuBFxaBAxxCudyztcotER0";
+/** HT-186: the public key of the fake Hersir Cloud's audit log (fake_workspaces.rs AUDIT_TEST_SEED): the fixture's PWA checks
+ *  the log's signatures with it; the second PWA has none. */
+export const AUDIT_PUBLIC_KEY = "25lf4lFp0UHKubu6krqgH58uHs599MsqwFGQ83/MH50=";
 /** The harness's fixture: the web device of PC's account, with its X25519 secret (GA-400's pushes are sealed with it). */
 export const FIXTURE_FILE = FIXTURE;
 
@@ -72,7 +75,7 @@ export default defineConfig({
       // GA-400: a made-up VAPID public key (P-256), so Allow notifications goes on to subscribe (notifications.spec.ts
       // stands in for the browser's push service)
       // HT-137: the Teams pages show (src/lib/teams.ts), as in every test build
-      env: { HERSIR_WEB_FIXTURE: FIXTURE, VITE_VAPID_PUBLIC_KEY: VAPID_PUBLIC_KEY, VITE_HERSIR_TEAMS: "1" },
+      env: { HERSIR_WEB_FIXTURE: FIXTURE, VITE_VAPID_PUBLIC_KEY: VAPID_PUBLIC_KEY, VITE_HERSIR_AUDIT_KEY: AUDIT_PUBLIC_KEY, VITE_HERSIR_TEAMS: "1" },
       url: `http://127.0.0.1:${PORT}/`,
       timeout: 2 * 60_000,
       reuseExistingServer: false,

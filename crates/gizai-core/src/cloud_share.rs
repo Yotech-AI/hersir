@@ -12,9 +12,15 @@
 //! - **The outbox**: `waiting` gives the changes to send, oldest first; `sent` and `refuse` record Hersir Cloud's answer;
 //!   `outbox` lists what hasn't gone (waiting or refused, with its reason) as the window shows it; `retry` and
 //!   `drop_change` are its Try again and Drop.
-//! - **The secret check** (3.6): `looks_secret` finds well-known secret shapes (private keys, `sk-ant-` and other API
-//!   keys, GitHub and AWS keys, `.env` lines with long random values) in a change's text before it is sent;
-//!   `secret_sentence` is what the outbox shows instead.
+//! - **Versions** (HT-186; PROTOCOL.md, *Conflicts*): Hersir Cloud counts a row's versions itself, one more with each
+//!   change it takes. A shared card's `version` here is Hersir Cloud's, as of this computer's place in the feed
+//!   (`cloud_copy` raises it with each change of the feed); a write here leaves it (`VERSION_TRIGGER`). Only a card's
+//!   description and acceptance criteria are checked against it (`LONG_TEXTS`), so only their changes go with a
+//!   `base_version` (`set_bases`).
+//! - **The secret check** (3.6): `looks_secret` finds the secret shapes Hersir Cloud refuses (private keys, `sk-ant-` and
+//!   other API keys, GitHub and AWS keys, `.env` lines with long random values) in a change's text before it is sent;
+//!   `secret_sentence` is what the outbox shows instead. What hangs on a row held back (a card's comments) waits with it,
+//!   and goes after it (`settle_held`, `retry`).
 //! - **Sharing**: `share_begin` marks a project shared and gives its rows as Hersir Cloud takes them (`project_rows`),
 //!   rows that look secret held back; `share_undo` and `unshare` stop it again. The workspaces open on this computer are
 //!   `cloud_workspaces` (`open_workspace`, `close_workspace`).
@@ -42,6 +48,26 @@ pub const SUMMARY_CHARS: i64 = 2000;
 /// Sent changes are kept this long, then dropped (`prune_sent`).
 pub const KEEP_SENT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
+/// HT-186: the card texts Hersir Cloud checks a change of against the version it was based on.
+const LONG_TEXTS: [&str; 2] = ["description_md", "acceptance_md"];
+
+/// HT-186: a shared card's `version` is Hersir Cloud's: a write here, which adds one to it as to any row's, leaves it as it
+/// is. A card made in a shared project has none there until Hersir Cloud took it: 0, which the second trigger writes and the
+/// first leaves (any other write here adds one, so it never gives 0).
+const VERSION_TRIGGER: &str = "
+DROP TRIGGER IF EXISTS temp.cloud_version_update;
+DROP TRIGGER IF EXISTS temp.cloud_version_insert;
+CREATE TEMP TRIGGER cloud_version_update AFTER UPDATE ON main.tasks
+WHEN NEW.version IS NOT OLD.version AND NEW.version <> 0 AND NOT EXISTS (SELECT 1 FROM temp.cloud_capture_off)
+     AND EXISTS (SELECT 1 FROM cloud_projects WHERE project_id = NEW.project_id) BEGIN
+  UPDATE tasks SET version = OLD.version WHERE id = NEW.id;
+END;
+CREATE TEMP TRIGGER cloud_version_insert AFTER INSERT ON main.tasks
+WHEN NOT EXISTS (SELECT 1 FROM temp.cloud_capture_off) AND EXISTS (SELECT 1 FROM cloud_projects WHERE project_id = NEW.project_id) BEGIN
+  UPDATE tasks SET version = 0 WHERE id = NEW.id;
+END;
+";
+
 /// The refusal's error for a change the secret check held back, as Hersir Cloud's own check names it.
 pub const LOOKS_SECRET: &str = "looks_secret";
 
@@ -58,6 +84,7 @@ pub fn install_capture(conn: &Connection) -> Result<()> {
             "SELECT count(*) > 0 FROM pragma_table_info(?1) WHERE name = 'version'", [table], |r| r.get(0))?;
         sql.push_str(&triggers(&schema, table, t, has_version));
     }
+    sql.push_str(VERSION_TRIGGER);
     conn.execute_batch(&sql)?;
     Ok(())
 }
@@ -148,7 +175,14 @@ fn pointed_rows(schema: &SharingSchema, table: &str, only: impl Fn(&str) -> Stri
 /// The three triggers of one shared table.
 fn triggers(schema: &SharingSchema, table: &str, t: &SharedTable, has_version: bool) -> String {
     let name = |op: &str| format!("cloud_capture_{table}_{op}");
-    let base = |r: &str| if has_version { format!("{r}.\"version\"") } else { "NULL".into() };
+    // a card: also the version its row was put back to by a refusal that hasn't been settled yet (`cloud_copy::roll_back`)
+    let base = |r: &str| match (table, has_version) {
+        ("tasks", _) => format!(
+            "max({r}.\"version\", coalesce((SELECT max(o.base_version) FROM cloud_outbox o WHERE o.workspace_id = cp.workspace_id \
+             AND o.tbl = 'tasks' AND o.row_id = {r}.id AND o.sent_at IS NULL AND o.refused_json IS NOT NULL), 0))"),
+        (_, true) => format!("{r}.\"version\""),
+        _ => "NULL".into(),
+    };
     let mut sql = String::new();
     for op in ["insert", "update", "delete"] {
         sql.push_str(&format!("DROP TRIGGER IF EXISTS temp.{};\n", name(op)));
@@ -230,10 +264,14 @@ pub fn cols_look_secret(cols: &Value) -> bool {
 }
 
 /// Whether `text` holds a well-known secret's shape (Gitleaks' rules, MIT, as a starting list): a private key's block,
-/// an Anthropic key (`sk-ant-`), an OpenAI, Stripe or Slack key, a GitHub token, an AWS access key id, or a `.env`-style
-/// `KEY=value` line whose value is long and random.
+/// an Anthropic key (`sk-ant-`), an OpenAI, Stripe or Slack key, a GitHub, GitLab or npm token, an AWS or Google key, or a
+/// `.env`-style `KEY=value` line whose value is long and random. HT-186: every shape Hersir Cloud refuses (PROTOCOL.md,
+/// *The secret check*), so one never leaves this computer to be refused there, and a few more.
 pub fn looks_secret(text: &str) -> bool {
     if text.contains("-----BEGIN") && text.contains("PRIVATE KEY") {
+        return true;
+    }
+    if refused_shape(text) {
         return true;
     }
     let token = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
@@ -252,23 +290,58 @@ pub fn looks_secret(text: &str) -> bool {
             return true;
         }
     }
-    text.lines().any(env_line_secret)
+    text.split(['\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}']).any(env_line_secret)
+}
+
+/// HT-186: Hersir Cloud's token shapes (its `SecretCheck`): a prefix at the start of a word, and what follows it.
+fn refused_shape(text: &str) -> bool {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let dashed = |c: char| word(c) || c == '-';
+    // the texts after each `prefix` that starts a word
+    let after = |prefix: &'static str| {
+        text.match_indices(prefix).filter(move |(i, _)| !text[..*i].ends_with(word)).map(move |(i, p)| &text[i + p.len()..])
+    };
+    let run = |s: &str, of: &dyn Fn(char) -> bool| s.chars().take_while(|c| of(*c)).count();
+    // exactly `n` characters, ending where a word does
+    let exact = |s: &str, n: usize, of: &dyn Fn(char) -> bool| {
+        let mut chars = s.chars();
+        let taken: Vec<char> = chars.by_ref().take(n).collect();
+        taken.len() == n && taken.iter().all(|c| of(*c)) && taken.last().is_some_and(|c| word(*c)) != chars.next().is_some_and(word)
+    };
+    let alnum = |c: char| c.is_ascii_alphanumeric();
+    let aws = |c: char| c.is_ascii_uppercase() || ('2'..='7').contains(&c);
+    ["sk-ant-", "sk-proj-", "sk-svcacct-", "sk-admin-", "glpat-"].iter().any(|p| after(p).any(|s| run(s, &dashed) >= 20))
+        || after("sk-").any(|s| s.get(20..28) == Some("T3BlbkFJ") && run(s, &alnum) >= 48)
+        || ["ghp_", "gho_", "ghu_", "ghs_", "ghr_"].iter().any(|p| after(p).any(|s| run(s, &alnum) >= 36))
+        || after("github_pat_").any(|s| run(s, &word) >= 50)
+        || ["AKIA", "ASIA", "ABIA", "ACCA"].iter().any(|p| after(p).any(|s| exact(s, 16, &aws)))
+        || after("A3T").any(|s| s.starts_with(|c: char| c.is_ascii_uppercase() || c.is_ascii_digit()) && exact(&s[1..], 16, &aws))
+        || after("AIza").any(|s| exact(s, 35, &dashed))
+        || ["xoxa-", "xoxb-", "xoxp-", "xoxo-", "xoxs-", "xoxr-"].iter().any(|p| after(p).any(|s| run(s, &|c| alnum(c) || c == '-') >= 10))
+        || ["sk_live_", "sk_test_", "rk_live_", "rk_test_"].iter().any(|p| after(p).any(|s| run(s, &alnum) >= 20))
+        || after("npm_").any(|s| exact(s, 36, &alnum))
 }
 
 /// `KEY=value` (or `export KEY="value"`) with an upper-case name and a value of 20 or more characters of a key's alphabet
-/// that looks random (letters and digits mixed, many different characters).
+/// that looks random (letters and digits mixed, many different characters). HT-186: as Hersir Cloud, not a link, a hash
+/// in hex (a commit), or a slug or path in lower case (a branch).
 fn env_line_secret(line: &str) -> bool {
     let line = line.trim();
-    let line = line.strip_prefix("export ").unwrap_or(line).trim_start();
+    let line = line.strip_prefix("export").filter(|l| l.starts_with(char::is_whitespace)).unwrap_or(line).trim_start();
     let Some((name, value)) = line.split_once('=') else { return false };
-    let name = name.trim();
-    if name.is_empty() || !name.starts_with(|c: char| c.is_ascii_uppercase())
+    let name = name.trim_end();
+    if !name.starts_with(|c: char| c.is_ascii_uppercase() || c == '_')
         || !name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
     {
         return false;
     }
-    let value = value.trim().trim_matches(|c| c == '"' || c == '\'');
-    value.len() >= 20 && value.chars().all(|c| c.is_ascii_alphanumeric() || "+/=_-.".contains(c)) && random_enough(value)
+    let value = value.trim();
+    let value = value.strip_suffix(';').unwrap_or(value).trim_end();
+    let value = value.strip_prefix(['"', '\'']).unwrap_or(value);
+    let value = value.strip_suffix(['"', '\'']).unwrap_or(value);
+    let slug = !value.contains(|c: char| c.is_ascii_uppercase()) && value.contains(['-', '/', '.']);
+    value.len() >= 20 && value.chars().all(|c| c.is_ascii_alphanumeric() || "+/=_.:~-".contains(c))
+        && !value.contains("://") && !slug && !value.chars().all(|c| c.is_ascii_hexdigit()) && random_enough(value)
 }
 
 /// Letters and digits mixed, and at least 3.5 bits of entropy per character: a key, not a word or a path.
@@ -381,6 +454,15 @@ pub fn set_last_seq(db: &Db, id: &str, seq: i64) -> Result<()> {
     })
 }
 
+/// HT-186: the workspace's feed is read on from `seq`, also when that is before the place this computer had (`410 too_old`,
+/// after the projects' rows were loaded again).
+pub fn restart_feed(db: &Db, id: &str, seq: i64) -> Result<()> {
+    db.write(None, |w| {
+        w.conn().execute("UPDATE cloud_workspaces SET last_seq = ?2 WHERE id = ?1", params![id, seq])?;
+        Ok(())
+    })
+}
+
 // ---- shared projects ----
 
 /// A project shared with a workspace (`cloud_projects`): `host` on the computer that shared it.
@@ -416,7 +498,12 @@ pub struct ShareStart {
 
 /// Marks `project_id` shared from this computer with the open workspace `workspace_id`, and gives what to send, in one
 /// transaction: every change after it is captured. A row whose text looks secret isn't in the rows: it waits in the
-/// outbox, refused with the secret check's sentence. `share_undo` takes it back when Hersir Cloud refuses the share.
+/// outbox, refused with the secret check's sentence, and the rows that hang on it (a card's comments) wait there with it:
+/// Hersir Cloud takes no row whose card it doesn't have. `share_undo` takes it back when Hersir Cloud refuses the share.
+///
+/// HT-186, as Hersir Cloud takes a share: each card goes with its `version`, which its changes count on from, and with its
+/// assignee only when that is a member (`cloud_copy::assignee_up`). A goal that looks secret stops the share, as a project
+/// can't go without its own row.
 pub fn share_begin(db: &Db, project_id: &str, workspace_id: &str) -> Result<ShareStart> {
     let schema = SharingSchema::load()?;
     db.write(None, |w| {
@@ -448,27 +535,78 @@ pub fn share_begin(db: &Db, project_id: &str, workspace_id: &str) -> Result<Shar
         let c = w.conn();
         // HT-169: a card's label that is a shared label of the workspace here goes as the shared label
         crate::cloud_copy::to_shared_rows(c, workspace_id, &mut rows)?;
-        let mut held = 0;
-        for (table, list) in rows.iter_mut() {
-            let Some(t) = schema.table(table) else { continue };
-            let mut kept = Vec::with_capacity(list.len());
-            for row in list.drain(..) {
-                if cols_look_secret(&row) {
-                    held += 1;
-                    let row_id = t.key_columns().iter().map(|k| text_of(row.get(*k))).collect::<Vec<_>>().join(",");
-                    let refused = json!({ "error": LOOKS_SECRET, "message": secret_sentence(table) }).to_string();
-                    c.execute("INSERT INTO cloud_outbox(id, workspace_id, project_id, tbl, row_id, op, cols_json, base_version, created_at, refused_json)
-                               VALUES (?1, ?2, ?3, ?4, ?5, 'insert', ?6, NULL, ?7, ?8)",
-                              params![ids::new_id(), workspace_id, project_id, table, row_id, row.to_string(), ids::now_ms(), refused])?;
-                } else {
-                    kept.push(row);
+        if rows.get("projects").is_some_and(|l| l.iter().any(cols_look_secret)) {
+            return Err(Error::Invalid(secret_sentence("projects").into()));
+        }
+        // the rows that look secret, then what hangs on them, as deep as it goes: (table, row id) → whose sentence it has
+        let row_id_of = |t: &SharedTable, row: &Value| t.key_columns().iter().map(|k| text_of(row.get(*k))).collect::<Vec<_>>().join(",");
+        let mut back: BTreeMap<(String, String), &'static str> = BTreeMap::new();
+        let mut order: Vec<(String, Value)> = Vec::new();
+        loop {
+            let before = back.len();
+            for (table, list) in rows.iter_mut() {
+                let Some(t) = schema.table(table) else { continue };
+                let mut kept = Vec::with_capacity(list.len());
+                for row in list.drain(..) {
+                    let why = if cols_look_secret(&row) { Some(secret_sentence(table)) } else {
+                        hangs_on(t, &row).and_then(|(to, id)| back.get(&(to.to_string(), id)).copied())
+                    };
+                    match why {
+                        Some(sentence) => {
+                            back.insert((table.clone(), row_id_of(t, &row)), sentence);
+                            order.push((table.clone(), row));
+                        }
+                        None => kept.push(row),
+                    }
+                }
+                *list = kept;
+            }
+            if back.len() == before {
+                break;
+            }
+        }
+        // a card before what hangs on it, so it goes first once it may
+        order.sort_by_key(|(table, _)| table != "tasks");
+        let held = order.len();
+        for (table, row) in order {
+            let Some(t) = schema.table(&table) else { continue };
+            let row_id = row_id_of(t, &row);
+            let sentence = back.get(&(table.clone(), row_id.clone())).copied().unwrap_or_else(|| secret_sentence(&table));
+            let refused = json!({ "error": LOOKS_SECRET, "message": sentence }).to_string();
+            c.execute("INSERT INTO cloud_outbox(id, workspace_id, project_id, tbl, row_id, op, cols_json, base_version, created_at, refused_json)
+                       VALUES (?1, ?2, ?3, ?4, ?5, 'insert', ?6, NULL, ?7, ?8)",
+                      params![ids::new_id(), workspace_id, project_id, table, row_id, row.to_string(), ids::now_ms(), refused])?;
+        }
+        // a card held back has no version there yet
+        let held_cards: Vec<&String> = back.keys().filter(|(table, _)| table == "tasks").map(|(_, id)| id).collect();
+        without_capture(w, |w| {
+            w.conn().execute("UPDATE tasks SET version = 1 WHERE project_id = ?1 AND version < 1", [project_id])?;
+            for id in &held_cards {
+                w.conn().execute("UPDATE tasks SET version = 0 WHERE id = ?1", [id])?;
+            }
+            Ok(())
+        })?;
+        if let Some(cards) = rows.get_mut("tasks") {
+            for card in cards.iter_mut() {
+                let id = text_of(card.get("id"));
+                let version: i64 = c.query_row("SELECT version FROM tasks WHERE id = ?1", [&id], |r| r.get(0))?;
+                if let Value::Object(m) = card {
+                    m.insert("version".into(), version.into());
+                    crate::cloud_copy::assignee_up(c, workspace_id, m)?;
                 }
             }
-            *list = kept;
         }
         rows.retain(|_, list| !list.is_empty());
         Ok(ShareStart { key, rows, held })
     })
+}
+
+/// The row `row` hangs on: the one its project is found by (a comment's card): (table, row id).
+fn hangs_on<'a>(t: &'a SharedTable, row: &Value) -> Option<(&'a str, String)> {
+    match t.project_path() {
+        Some(ProjectPath::Via { column, table, .. }) => Some((table, text_of(row.get(column)))),
+        _ => None,
+    }
 }
 
 fn text_of(v: Option<&Value>) -> String {
@@ -479,9 +617,24 @@ fn text_of(v: Option<&Value>) -> String {
     }
 }
 
-/// Hersir Cloud took the share at `seq`: the workspace's feed is seen up to it.
+/// Hersir Cloud took the share at `seq`: the project's rows are as of it (`cloud_copy::set_loaded`). HT-186: the
+/// workspace's feed is seen up to it only when the project is the first of the workspace here; else the others' changes
+/// before it are still to come.
 pub fn share_done(db: &Db, workspace_id: &str, seq: i64) -> Result<()> {
-    set_last_seq(db, workspace_id, seq)
+    db.write(None, |w| {
+        let c = w.conn();
+        let here: Vec<String> = {
+            let mut st = c.prepare("SELECT project_id FROM cloud_projects WHERE workspace_id = ?1")?;
+            st.query_map([workspace_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+        };
+        for p in &here {
+            crate::cloud_copy::set_loaded(c, p, seq, false)?;
+        }
+        if here.len() <= 1 {
+            c.execute("UPDATE cloud_workspaces SET last_seq = max(last_seq, ?2) WHERE id = ?1", params![workspace_id, seq])?;
+        }
+        Ok(())
+    })
 }
 
 /// The share didn't go (Hersir Cloud refused it, or couldn't be reached): the project isn't shared, and nothing waits
@@ -577,6 +730,100 @@ pub fn waiting(db: &Db, workspace_id: &str, limit: usize) -> Result<Vec<Change>>
         let mut st = c.prepare(&format!("SELECT {CHANGE_COLS} FROM cloud_outbox WHERE workspace_id = ?1 AND sent_at IS NULL
                                          AND refused_json IS NULL ORDER BY seq LIMIT ?2"))?;
         Ok(st.query_map(params![workspace_id, limit as i64], change_row)?.collect::<rusqlite::Result<Vec<_>>>()?)
+    })
+}
+
+/// The long texts a card's change writes (`LONG_TEXTS`); none for any other row.
+fn long_texts(ch: &Change) -> Vec<&'static str> {
+    if ch.tbl != "tasks" {
+        return Vec::new();
+    }
+    LONG_TEXTS.into_iter().filter(|f| ch.cols.as_ref().is_some_and(|c| c.get(*f).is_some())).collect()
+}
+
+/// HT-186: the changes about to go as Hersir Cloud checks them: a change of a card's long text says the version of the card
+/// it was based on, every other one none. A text this computer wrote, and Hersir Cloud took, since is based on that
+/// (`took` keeps the version it gave on the sent change), so your second edit isn't refused for your first. A card's second
+/// long text of the page waits for the answer to the first: the page ends before it.
+pub fn set_bases(db: &Db, changes: &mut Vec<Change>) -> Result<()> {
+    let mut cards = std::collections::BTreeSet::new();
+    if let Some(n) = changes.iter().position(|ch| !long_texts(ch).is_empty() && !cards.insert(ch.row_id.clone())) {
+        changes.truncate(n);
+    }
+    db.read(|c| {
+        let mut st = c.prepare("SELECT cols_json, base_version FROM cloud_outbox WHERE workspace_id = ?1 AND tbl = 'tasks' AND row_id = ?2
+                                AND sent_at IS NOT NULL AND base_version IS NOT NULL")?;
+        for ch in changes.iter_mut() {
+            let texts = long_texts(ch);
+            if texts.is_empty() || ch.op != "update" {
+                ch.base_version = None;
+                continue;
+            }
+            let mut own = vec![0; texts.len()];
+            let went = st.query_map(params![ch.workspace_id, ch.row_id], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, i64>(1)?)))?;
+            for row in went {
+                let (cols, version) = row?;
+                let cols: Value = cols.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or(Value::Null);
+                for (i, f) in texts.iter().enumerate() {
+                    if cols.get(*f).is_some() {
+                        own[i] = version.max(own[i]);
+                    }
+                }
+            }
+            let own = own.into_iter().min().unwrap_or(0);
+            ch.base_version = ch.base_version.map(|b| b.max(own));
+        }
+        Ok(())
+    })
+}
+
+/// HT-186: Hersir Cloud takes no change of a row it doesn't have, nor a row that hangs on one. So while a row's insert is
+/// held back or refused here: a later change of the row goes into that insert, which is tried again with the row as it is
+/// now, once it holds no secret; a delete takes both away; and a new row that hangs on it (a comment on that card) waits
+/// with it, with the same reason. How many changes left the queue.
+pub fn settle_held(db: &Db, workspace_id: &str) -> Result<usize> {
+    let any: bool = db.read(|c| Ok(c.query_row(
+        "SELECT EXISTS (SELECT 1 FROM cloud_outbox WHERE workspace_id = ?1 AND op = 'insert' AND sent_at IS NULL AND refused_json IS NOT NULL)",
+        [workspace_id], |r| r.get(0))?))?;
+    if !any {
+        return Ok(0);
+    }
+    let schema = SharingSchema::load()?;
+    let waits = waiting(db, workspace_id, i64::MAX as usize)?;
+    db.write(None, |w| {
+        let c = w.conn();
+        let held = |tbl: &str, row_id: &str, before: i64| -> Result<Option<(String, String)>> {
+            Ok(c.query_row("SELECT id, refused_json FROM cloud_outbox WHERE workspace_id = ?1 AND tbl = ?2 AND row_id = ?3 AND op = 'insert'
+                            AND sent_at IS NULL AND refused_json IS NOT NULL AND seq < ?4 ORDER BY seq DESC LIMIT 1",
+                           params![workspace_id, tbl, row_id, before], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+        };
+        let mut settled = 0;
+        let mut again: Vec<String> = Vec::new();
+        for ch in &waits {
+            if ch.op == "insert" {
+                let on = schema.table(&ch.tbl).zip(ch.cols.as_ref()).and_then(|(t, cols)| hangs_on(t, cols));
+                if let Some((to, id)) = on
+                    && let Some((_, why)) = held(to, &id, ch.seq)?
+                {
+                    c.execute("UPDATE cloud_outbox SET refused_json = ?2 WHERE id = ?1", params![ch.id, why])?;
+                    settled += 1;
+                }
+                continue;
+            }
+            let Some((insert, _)) = held(&ch.tbl, &ch.row_id, ch.seq)? else { continue };
+            c.execute("DELETE FROM cloud_outbox WHERE id = ?1", [&ch.id])?;
+            settled += 1;
+            if ch.op == "delete" {
+                c.execute("DELETE FROM cloud_outbox WHERE id = ?1", [&insert])?;
+                again.retain(|id| id != &insert);
+            } else if !again.contains(&insert) {
+                again.push(insert);
+            }
+        }
+        for id in &again {
+            retry_in(w, &schema, id, true)?;
+        }
+        Ok(settled)
     })
 }
 
@@ -737,38 +984,61 @@ fn what(c: &Connection, ch: &Change) -> Result<String> {
 }
 
 /// Try again: a refused change waits to be sent again. An insert takes the row as it is now (so an edited comment goes
-/// as edited); one whose row is gone is dropped.
+/// as edited); one whose row is gone is dropped. HT-186: once the row holds no secret, what was held back because it hangs
+/// on it (a card's comments) goes after it.
 pub fn retry(db: &Db, id: &str) -> Result<()> {
     let schema = SharingSchema::load()?;
-    db.write(None, |w| {
-        let c = w.conn();
-        let ch = c.query_row(&format!("SELECT {CHANGE_COLS} FROM cloud_outbox WHERE id = ?1 AND sent_at IS NULL"), [id], change_row).optional()?;
-        let Some(ch) = ch else { return Err(Error::NotFound(format!("outbox item {id}"))) };
-        if ch.op == "insert"
-            && let Some(t) = schema.table(&ch.tbl)
-        {
-            let keys = t.key_columns();
-            let parts: Vec<&str> = ch.row_id.split(',').collect();
-            let cond: Vec<String> = keys.iter().enumerate().map(|(i, k)| format!("r.{} = ?{}", q(k), i + 1)).collect();
-            let sql = format!("SELECT {} FROM {} AS r WHERE {}", all_cols_sql(t, "r"), q(&ch.tbl), cond.join(" AND "));
-            let now: Option<String> = c.query_row(&sql, rusqlite::params_from_iter(parts.iter()), |r| r.get(0)).optional()?;
-            match now {
-                Some(cols) => {
-                    c.execute("UPDATE cloud_outbox SET cols_json = ?2, refused_json = NULL WHERE id = ?1", params![id, cols])?;
+    db.write(None, |w| retry_in(w, &schema, id, false))
+}
+
+/// `retry`, in a write. `clean`: only when the row doesn't look secret now; else its insert stays held back.
+fn retry_in(w: &Writer, schema: &SharingSchema, id: &str, clean: bool) -> Result<()> {
+    let c = w.conn();
+    let ch = c.query_row(&format!("SELECT {CHANGE_COLS} FROM cloud_outbox WHERE id = ?1 AND sent_at IS NULL"), [id], change_row).optional()?;
+    let Some(ch) = ch else { return Err(Error::NotFound(format!("outbox item {id}"))) };
+    if ch.op == "insert"
+        && let Some(t) = schema.table(&ch.tbl)
+    {
+        let keys = t.key_columns();
+        let parts: Vec<&str> = ch.row_id.split(',').collect();
+        let cond: Vec<String> = keys.iter().enumerate().map(|(i, k)| format!("r.{} = ?{}", q(k), i + 1)).collect();
+        let sql = format!("SELECT {} FROM {} AS r WHERE {}", all_cols_sql(t, "r"), q(&ch.tbl), cond.join(" AND "));
+        let now: Option<String> = c.query_row(&sql, rusqlite::params_from_iter(parts.iter()), |r| r.get(0)).optional()?;
+        match now {
+            Some(cols) => {
+                let secret = serde_json::from_str(&cols).is_ok_and(|v: Value| cols_look_secret(&v));
+                if secret && clean {
+                    return Ok(());
                 }
-                // HT-139: a copy's row the server never took went back; it is made here again from the change
-                None if ch.cols.as_ref().is_some_and(|cols| crate::cloud_copy::remake(w, &ch.tbl, &ch.row_id, cols).unwrap_or(false)) => {
-                    w.conn().execute("UPDATE cloud_outbox SET refused_json = NULL WHERE id = ?1", [id])?;
-                }
-                None => {
-                    c.execute("DELETE FROM cloud_outbox WHERE id = ?1", [id])?;
+                c.execute("UPDATE cloud_outbox SET cols_json = ?2, refused_json = NULL WHERE id = ?1", params![id, cols])?;
+                if !secret {
+                    for next in held_with(c, schema, &ch)? {
+                        retry_in(w, schema, &next, true)?;
+                    }
                 }
             }
-            return Ok(());
+            // HT-139: a copy's row the server never took went back; it is made here again from the change
+            None if ch.cols.as_ref().is_some_and(|cols| crate::cloud_copy::remake(w, &ch.tbl, &ch.row_id, cols).unwrap_or(false)) => {
+                w.conn().execute("UPDATE cloud_outbox SET refused_json = NULL WHERE id = ?1", [id])?;
+            }
+            None => {
+                c.execute("DELETE FROM cloud_outbox WHERE id = ?1", [id])?;
+            }
         }
-        c.execute("UPDATE cloud_outbox SET refused_json = NULL WHERE id = ?1", [id])?;
-        Ok(())
-    })
+        return Ok(());
+    }
+    c.execute("UPDATE cloud_outbox SET refused_json = NULL WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// The inserts held back in the outbox that hang on the row of `ch` (`hangs_on`), oldest first.
+fn held_with(c: &Connection, schema: &SharingSchema, ch: &Change) -> Result<Vec<String>> {
+    let mut st = c.prepare(&format!("SELECT {CHANGE_COLS} FROM cloud_outbox WHERE workspace_id = ?1 AND op = 'insert' AND sent_at IS NULL
+                                     AND refused_json IS NOT NULL AND id <> ?2 ORDER BY seq"))?;
+    let rows: Vec<Change> = st.query_map(params![ch.workspace_id, ch.id], change_row)?.collect::<rusqlite::Result<_>>()?;
+    Ok(rows.into_iter().filter(|x| {
+        schema.table(&x.tbl).zip(x.cols.as_ref()).and_then(|(t, cols)| hangs_on(t, cols)).is_some_and(|(to, id)| to == ch.tbl && id == ch.row_id)
+    }).map(|x| x.id).collect())
 }
 
 /// Drop: the change is never sent; the row stays as it is on this computer.

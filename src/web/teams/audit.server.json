@@ -1,0 +1,195 @@
+{
+ "workspace": "01a2a319-bba2-7451-8c5c-9c7ec6fc2257",
+ "key": "0G8UHLwnJIlqGpJG1cUZJxctxxBTmma3Khy8nKVV22c=",
+ "events": [
+  {
+   "seq": 9,
+   "id": "01a2a319-bf33-7589-8a4c-900e4ff44ed6",
+   "at": 1798032703283,
+   "member": {
+    "member_id": "01a2a319-bba2-78c0-8c5c-9c7ec786ba2a",
+    "name": "Sam Bos"
+   },
+   "device": {
+    "device_id": "01a2a313-eaec-7820-b3a6-a5e99df36df8",
+    "name": "Sam's browser"
+   },
+   "kind": "workspace.renamed",
+   "target_type": "workspace",
+   "target_id": "01a2a319-bba2-7451-8c5c-9c7ec6fc2257",
+   "details": {},
+   "hash": "b225ae3cb04470a73d7d342dca091889565a87071068f465bca8cb05131df55e"
+  },
+  {
+   "seq": 8,
+   "id": "01a2a319-bf20-7c5a-a872-a67acaa2357c",
+   "at": 1798032703265,
+   "member": {
+    "member_id": "01a2a319-bba2-78c0-8c5c-9c7ec786ba2a",
+    "name": "Sam Bos"
+   },
+   "device": {
+    "device_id": "01a2a313-eaec-7820-b3a6-a5e99df36df8",
+    "name": "Sam's browser"
+   },
+   "kind": "workspace.renamed",
+   "target_type": "workspace",
+   "target_id": "01a2a319-bba2-7451-8c5c-9c7ec6fc2257",
+   "details": {},
+   "hash": "fceba30e9203c0f17331e829993ed7f691fc1333f50110095b564f896ba14ade"
+  },
+  {
+   "seq": 7,
+   "id": "01a2a319-be63-78c8-a163-4fe1b0315aa7",
+   "at": 1798032703076,
+   "member": {
+    "member_id": "01a2a319-bba2-78c0-8c5c-9c7ec786ba2a",
+    "name": "Sam Bos"
+   },
+   "device": {
+    "device_id": "01a2a313-eaec-7820-b3a6-a5e99df36df8",
+    "name": "Sam's browser"
+   },
+   "kind": "member.role_changed",
+   "target_type": "member",
+   "target_id": "01a2a319-bcdb-7fae-b2a9-210898f326d3",
+   "details": {
+    "from": "admin",
+    "to": "member"
+   },
+   "hash": "123e1667080d7f533f42f8f3b2b5032a665cda392d7c8afbb8c22ffc161d7afb"
+  },
+  {
+   "seq": 6,
+   "id": "01a2a319-bd9e-7814-910b-0796314e9ca9",
+   "at": 1798032702879,
+   "member": {
+    "member_id": "01a2a319-bba2-78c0-8c5c-9c7ec786ba2a",
+    "name": "Sam Bos"
+   },
+   "device": {
+    "device_id": "01a2a313-eaec-7820-b3a6-a5e99df36df8",
+    "name": "Sam's browser"
+   },
+   "kind": "member.role_changed",
+   "target_type": "member",
+   "target_id": "01a2a319-bcdb-7fae-b2a9-210898f326d3",
+   "details": {
+    "from": "member",
+    "to": "admin"
+   },
+   "hash": "f25f4fbafa4fa897413b4dfd684a18dad841fbeb1780ce8365e41d3a5e2eed34"
+  },
+  {
+   "seq": 5,
+   "id": "01a2a319-bd45-7428-a96c-f1f56413055d",
+   "at": 1798032702789,
+   "member": {
+    "member_id": "01a2a319-bd44-7828-ba7d-9ef4a44ec0a5",
+    "name": "Vera View"
+   },
+   "device": {
+    "device_id": "01a2a313-eafc-788f-994a-a145c5d291aa",
+    "name": "Vera's browser"
+   },
+   "kind": "invite.accepted",
+   "target_type": "invite",
+   "target_id": "01a2a319-bd20-7dae-8aa4-7d4c9aa2d50a",
+   "details": {
+    "email": "vera@example.com",
+    "role": "viewer"
+   },
+   "hash": "1c0e69658ad8e8bfa395c9373ed66541673c2fad9bc7334cd02fb44ccb1a19da"
+  },
+  {
+   "seq": 4,
+   "id": "01a2a319-bd21-768f-9b3d-25ba9d905a6d",
+   "at": 1798032702753,
+   "member": {
+    "member_id": "01a2a319-bba2-78c0-8c5c-9c7ec786ba2a",
+    "name": "Sam Bos"
+   },
+   "device": {
+    "device_id": "01a2a313-eaec-7820-b3a6-a5e99df36df8",
+    "name": "Sam's browser"
+   },
+   "kind": "invite.sent",
+   "target_type": "invite",
+   "target_id": "01a2a319-bd20-7dae-8aa4-7d4c9aa2d50a",
+   "details": {
+    "email": "vera@example.com",
+    "role": "viewer"
+   },
+   "hash": "1cb060d2243e169843d2641552b23a22c8093de48ee7342872e45786b1a56ef8"
+  },
+  {
+   "seq": 3,
+   "id": "01a2a319-bcdd-7543-87d8-bbfeefdba868",
+   "at": 1798032702685,
+   "member": {
+    "member_id": "01a2a319-bcdb-7fae-b2a9-210898f326d3",
+    "name": "Ana Jansen"
+   },
+   "device": {
+    "device_id": "01a2a313-eaf4-7733-bb7d-4338a1def23f",
+    "name": "Ana's browser"
+   },
+   "kind": "invite.accepted",
+   "target_type": "invite",
+   "target_id": "01a2a319-bbba-7f58-9250-9613e25e065c",
+   "details": {
+    "email": "ana@example.com",
+    "role": "member"
+   },
+   "hash": "ac083ce96a4b5bf5260dd28bd39d4b18dbe378ce2fc06ddd0a9bc4ab2ee9d966"
+  },
+  {
+   "seq": 2,
+   "id": "01a2a319-bbbb-753f-ae2e-bafa2f6ca1e4",
+   "at": 1798032702395,
+   "member": {
+    "member_id": "01a2a319-bba2-78c0-8c5c-9c7ec786ba2a",
+    "name": "Sam Bos"
+   },
+   "device": {
+    "device_id": "01a2a313-eaec-7820-b3a6-a5e99df36df8",
+    "name": "Sam's browser"
+   },
+   "kind": "invite.sent",
+   "target_type": "invite",
+   "target_id": "01a2a319-bbba-7f58-9250-9613e25e065c",
+   "details": {
+    "email": "ana@example.com",
+    "role": "member"
+   },
+   "hash": "52f75e769a4d96475549c846b45550fe995c69136b74c4286bdb3d844944abf9"
+  },
+  {
+   "seq": 1,
+   "id": "01a2a319-bba3-748b-a877-9a399ee8d23a",
+   "at": 1798032702371,
+   "member": {
+    "member_id": "01a2a319-bba2-78c0-8c5c-9c7ec786ba2a",
+    "name": "Sam Bos"
+   },
+   "device": {
+    "device_id": "01a2a313-eaec-7820-b3a6-a5e99df36df8",
+    "name": "Sam's browser"
+   },
+   "kind": "workspace.created",
+   "target_type": "workspace",
+   "target_id": "01a2a319-bba2-7451-8c5c-9c7ec6fc2257",
+   "details": {},
+   "hash": "f449064588d264a19b31c15e84c9973f9cda58b6b71f01b847c819ccd9bc4c53"
+  }
+ ],
+ "heads": [
+  {
+   "day": "2026-12-23",
+   "seq": 9,
+   "hash": "b225ae3cb04470a73d7d342dca091889565a87071068f465bca8cb05131df55e",
+   "sig": "kvEKOB97IiPnByoE4bTHYxSL0CSpRIM1qOTAbBtV2MsrZuNoir/MrRLTmw87LCnC+ANGw2g/0A88AmlAPx+6Ag=="
+  }
+ ],
+ "checkpoint": null
+}

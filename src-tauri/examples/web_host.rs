@@ -42,12 +42,14 @@
 //! (the one you write in by default), an item that waits for you; `/settle` dismisses every item that waits.
 //!
 //! HT-137, Teams on app.hersir.dev (values percent-decoded): `POST /teams/workspace?name=<n>[&status=none|active|past_due|
-//! lapsed][&seats=<n>][&owner=<email>]` (the account owns it, or that email's account; active, 5 seats by default;
+//! read_only|lapsed][&seats=<n>][&owner=<email>]` (the account owns it, or that email's account; active, 5 seats by default;
 //! `{ id, memberId }`), `/teams/member?ws=&email=&role=[&name=]` (an account with that email joins, made when missing:
 //! `{ memberId, accountId }`), `/teams/role?ws=&role=[&email=]` (the account's, or that email's, role),
 //! `/teams/invite?ws=&email=&role=` (sent by its first owner: `{ id, token, link }`, link `/invite#t=<token>`),
-//! `/teams/expire-invite?id=`, `/teams/status?ws=&status=[&seats=]` (the workspace's plan), `/teams/tamper?ws=&seq=` (that
-//! audit event changes, its hash doesn't) and `/teams/plan?status=none|active|cancelled|past_due|lapsed` (the account's
+//! `/teams/expire-invite?id=`, `/teams/status?ws=&status=[&seats=]` (the workspace's plan: the API's `status` is `active` for
+//! `none`, `active` and `past_due`), `/teams/tamper?ws=&seq=` (that audit event changes, its hash doesn't),
+//! `/teams/sign-head?ws=[&day=]` (signs the log's end, as the server does each night: there is no head before),
+//! `/teams/prune-audit?ws=&seq=` (cuts the log after that event, as after a year), `/teams/expire-claims?ws=` and `/teams/plan?status=none|active|cancelled|past_due|lapsed` (the account's
 //! Personal plan); `GET /teams/invites?ws=`, `GET /teams/audit?ws=` and `GET /teams/audit-key`. The authenticator's code
 //! for admin calls is `/signin`'s `code`.
 //!
@@ -456,7 +458,7 @@ mod harness {
             }
             "/teams/status" => {
                 let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
-                let status = param(query, "status").ok_or("?status=none|active|past_due|lapsed is needed")?;
+                let status = param(query, "status").ok_or("?status=none|active|past_due|read_only|lapsed is needed")?;
                 f.set_workspace_plan(&ws, &status, param(query, "seats").and_then(|s| s.parse().ok()));
                 Ok(json!({ "ws": ws, "status": status }))
             }
@@ -465,6 +467,21 @@ mod harness {
                 let seq: i64 = param(query, "seq").and_then(|s| s.parse().ok()).ok_or("?seq=<event seq> is needed")?;
                 f.tamper_audit_event(&ws, seq);
                 Ok(json!({ "tampered": seq }))
+            }
+            // HT-186: what the server's scheduled commands do
+            "/teams/sign-head" => {
+                let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+                f.sign_audit_head(&ws, param(query, "day").as_deref()).ok_or_else(|| format!("{ws} has no audit log."))
+            }
+            "/teams/prune-audit" => {
+                let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+                let seq: i64 = param(query, "seq").and_then(|s| s.parse().ok()).ok_or("?seq=<event seq> is needed")?;
+                f.prune_audit(&ws, seq);
+                Ok(json!({ "pruned": seq }))
+            }
+            "/teams/expire-claims" => {
+                let ws = param(query, "ws").ok_or("?ws=<workspace id> is needed")?;
+                Ok(json!({ "expired": f.expire_claims(&ws) }))
             }
             "/teams/plan" => {
                 const DAY: i64 = 24 * 60 * 60 * 1000;

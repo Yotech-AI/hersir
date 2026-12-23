@@ -10,8 +10,8 @@
 //!   (`cloud_claims::mine`) and Hersir Cloud gave the claim, before its worktree is made; the run's id goes with it once
 //!   the run is recorded. Offline, signed out or taken by another computer: it doesn't start.
 //! - **Renewed while it runs** (`renew_due`, every 5 minutes on the sender's thread, and at once after a reconnect or a
-//!   `claim.changed` for a card this computer holds): `PUT …/claims/{task_id}` for each run that is live. Offline, the run goes
-//!   on. **Released when it ends** (`run_ended`): `DELETE …/claims/{task_id}`; the card stays taken here, so the agent of its
+//!   `claim.changed` for a card this computer holds): `PUT …/claims/{task_id}` for each run that is live, naming it. Offline,
+//!   the run goes on. **Released when it ends** (`run_ended`): `DELETE …/claims/{task_id}`; the card stays taken here, so the agent of its
 //!   next column claims it again. A release that couldn't go is tried again on the next renewal.
 //! - **A claim that lapsed while offline** (3.3): when Hersir Cloud says another computer holds the card now, the run (if it
 //!   still goes) stops, its worktree and branch stay, and it says so: "Your run on HT-12 went on while you were offline, but
@@ -229,7 +229,7 @@ pub fn take(st: &AppState, task_id: &str) -> Result<CardClaim, String> {
             Err(crate::workspaces::NOT_A_MEMBER.into())
         }
         Err(e) if offline(&e) => Err(take_offline(&c.identifier)),
-        Err(e) => Err(crate::cloud::refused(st, e)),
+        Err(e) => Err(crate::workspaces::refused(st, e)),
     }
 }
 
@@ -249,7 +249,7 @@ pub fn release(st: &AppState, task_id: &str) -> Result<(), String> {
                 return Ok(());
             }
             Err(e) if offline(&e) || matches!(e, CloudError::NotFound { .. }) => {}
-            Err(e) => return Err(crate::cloud::refused(st, e)),
+            Err(e) => return Err(crate::workspaces::refused(st, e)),
         }
     }
     match theirs {
@@ -283,6 +283,13 @@ pub fn before_run(st: &AppState, task_id: &str) -> Result<Option<SharedCard>, St
         });
     }
     let Ok(signed) = crate::cloud::signed(st) else { return Err(start_offline(&c.identifier)) };
+    // HT-186: a claim that still names an ended run (its release couldn't go) is let go first: Hersir Cloud refuses the
+    // same computer another run while it holds (`409 claimed`)
+    if let Some(h) = cloud_claims::of(&st.db, &c.task_id).map_err(core)?.filter(|h| h.yours)
+        && h.run_id.as_deref().is_some_and(|r| !crate::runs::is_live(st, r))
+    {
+        release_run(st, &h);
+    }
     match signed.api.claim(&c.workspace_id, &c.task_id, None, st.db.device_id()) {
         Ok(Claim::Yours { expires_at }) => {
             keep_yours(st, &c, expires_at, None)?;
@@ -295,7 +302,7 @@ pub fn before_run(st: &AppState, task_id: &str) -> Result<Option<SharedCard>, St
             Err(crate::workspaces::NOT_A_MEMBER.into())
         }
         Err(e) if offline(&e) => Err(start_offline(&c.identifier)),
-        Err(e) => Err(crate::cloud::refused(st, e)),
+        Err(e) => Err(crate::workspaces::refused(st, e)),
     }
 }
 
@@ -388,12 +395,8 @@ pub fn renew_due(st: &AppState, only: Option<&[String]>) {
             continue;
         }
         let Ok(Some(c)) = cloud_claims::shared_card(&st.db, &h.task_id) else { continue };
-        let answer = match signed.api.renew_claim(&c.workspace_id, &c.task_id) {
-            // lapsed and nobody holds it: claimed again for the run
-            Err(CloudError::NotFound { .. }) => signed.api.claim(&c.workspace_id, &c.task_id, Some(&run_id), st.db.device_id()),
-            other => other,
-        };
-        match answer {
+        // one that lapsed is renewed too, or taken anew for this run, while nobody else took the card
+        match signed.api.renew_claim(&c.workspace_id, &c.task_id, &run_id, st.db.device_id()) {
             Ok(Claim::Yours { expires_at }) => {
                 let _ = cloud_claims::edit(&st.db, |m| {
                     if let Some(x) = m.get_mut(&c.task_id).filter(|x| x.yours) {
@@ -437,7 +440,7 @@ pub fn read(st: &AppState, ws: &str, only: Option<&[String]>) -> Result<(), Stri
             crate::workspaces::removed(st, ws);
             return Ok(());
         }
-        Err(e) => return Err(crate::cloud::refused(st, e)),
+        Err(e) => return Err(crate::workspaces::refused(st, e)),
     };
     let listed: Vec<Listed> = listed.into_iter()
         .map(|c| Listed { task_id: c.task_id, member_id: c.member_id, device_name: c.device_name, expires_at: c.expires_at })

@@ -1,10 +1,12 @@
-//! Hersir Cloud Teams (HT-136; research 5.3, the contract with HC-c): a computer's calls for workspaces and the projects
-//! shared with them, with PROTOCOL.md's error form `{ error, message }` and this computer's token.
+//! Hersir Cloud Teams (HT-136): a computer's calls for workspaces and the projects shared with them, with this computer's
+//! token. The contract is hersir-cloud's PROTOCOL.md (*Workspaces*, *Shared projects*, *Members' writes and claims*), with
+//! its error form `{ error, message }`; HT-186 went through it call by call.
 //!
 //! - `GET /workspaces` (phase 1): the account's workspaces, with its role and member id in each;
 //! - `POST /workspaces/{ws}/devices` and `DELETE /workspaces/{ws}/devices/{device_id}`: open or close a workspace on
 //!   this computer;
-//! - `POST /workspaces/{ws}/projects` (a project's rows, `409 exists` when its key is taken in the workspace),
+//! - `POST /workspaces/{ws}/projects` (a project's rows, a card's with its `version`; `409 exists` when its key is taken in
+//!   the workspace),
 //!   `DELETE /workspaces/{ws}/projects/{project_id}` (stop sharing) and `GET …/projects/{project_id}/rows`;
 //! - `POST /workspaces/{ws}/changes` (the outbox's changes, each accepted or refused) and
 //!   `GET /workspaces/{ws}/changes?after=<seq>&limit=500` (the feed; `410 too_old`).
@@ -13,12 +15,13 @@
 //!   the audit log's signed daily heads, which this computer keeps).
 //!
 //! - HT-140 (phase 3, the contract with HC-d): `POST /workspaces/{ws}/claims` (`{ task_id, run_id, device_id }` → `{ expires_at }`;
-//!   `409 claimed` with `{ member_id, device_name, expires_at }`), and the claim's computer's `PUT …/claims/{task_id}` (renew,
-//!   30 minutes) and `DELETE …/claims/{task_id}` (release).
+//!   `409 claimed` with `{ member_id, device_name, expires_at }`), and the claim's computer's `PUT …/claims/{task_id}`
+//!   (`{ run_id, device_id }`: renew, 30 minutes) and `DELETE …/claims/{task_id}` (release). A claim without a run (Take)
+//!   needs a Hersir Cloud with HC-29; an older one answers it `422 invalid`.
 //! - HT-170 (HC-20): `GET /workspaces/{ws}/claims` (every role): the workspace's live claims, `[{ task_id, member_id,
 //!   device_name, expires_at }]`, so a computer sees another computer's Take without taking the card itself.
 //!
-//! The errors the contract adds (`403 role`, `403 not_member`, `409 version`, `409 deleted`, `410 too_old`, `422
+//! The errors the contract adds (`402 plan_required`, `403 role`, `403 not_member`, `409 deleted`, `410 too_old`, `422
 //! looks_secret`) come back as `Error::Server` with their code (`is`); `409 exists` and `426 update_hersir` have their
 //! own variants. `rows` and `cols` hold only the sharing schema's `shared` fields.
 use std::collections::BTreeMap;
@@ -44,7 +47,7 @@ pub struct Workspace {
     /// Your member id in it: the actor id of you on every copy.
     pub member_id: String,
     pub seats: i64,
-    /// `active`, or `read_only` once its plan lapsed.
+    /// `active` (also without a plan: 0 seats), `read_only` for 60 days once its plan ended, then `lapsed`.
     pub status: String,
 }
 
@@ -156,8 +159,10 @@ pub struct WsMember {
 pub struct ListedProject {
     pub project_id: String,
     pub key: String,
-    /// The member who shares it.
+    /// The member who shares it (their member id).
     pub shared_by: Option<String>,
+    /// When it was shared (Unix ms).
+    pub created_at: i64,
 }
 
 /// One signed daily head of a workspace's audit log (`GET /workspaces/{ws}/audit/heads`).
@@ -290,10 +295,12 @@ impl Api {
         }
     }
 
-    /// HT-140: `PUT /workspaces/{ws}/claims/{task_id}`: the claim's computer renews it (30 minutes). `Claim::Claimed` when
-    /// another computer holds it now (`409 claimed`); `Error::NotFound` when it lapsed and nobody holds it.
-    pub fn renew_claim(&self, ws: &str, task_id: &str) -> Result<Claim> {
-        match self.send_keeping_error("PUT", &format!("{}/claims/{}", ws_path(ws), pct(task_id.trim())), None) {
+    /// HT-140: `PUT /workspaces/{ws}/claims/{task_id}`: the claim's computer renews it (30 minutes). One that lapsed is
+    /// renewed too while nobody took the card since; Hersir Cloud takes it anew for `run_id` when it had ended it (HT-186).
+    /// `Claim::Claimed` when another computer holds it now (`409 claimed`); `Error::NotFound` when the card isn't shared now.
+    pub fn renew_claim(&self, ws: &str, task_id: &str, run_id: &str, device_id: &str) -> Result<Claim> {
+        let body = json!({ "run_id": run_id, "device_id": device_id });
+        match self.send_keeping_error("PUT", &format!("{}/claims/{}", ws_path(ws), pct(task_id.trim())), Some(&body)) {
             Ok(v) => Ok(Claim::Yours { expires_at: expires_of(&v)? }),
             Err((e, doc)) if e.code() == Some("claimed") => Ok(Claim::Claimed(holder_of(doc.as_ref()))),
             Err((e, _)) => Err(e),

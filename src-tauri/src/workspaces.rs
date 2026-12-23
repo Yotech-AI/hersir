@@ -24,7 +24,11 @@
 //!   their agents on its columns: its rows (`GET …/projects/{id}/rows`), then the feed after that point; refused while a
 //!   project here has its key (risk 7).
 //! - **Applying**: the feed (`pull`) is written here with capture off, on both a copy and the computer that shared it;
-//!   `410 too_old` loads each shared project's rows again.
+//!   `410 too_old` loads each shared project's rows again. HT-186: a project that stopped being shared (the feed's
+//!   `shared_projects`, or `404 not_found` for its rows) goes from a copy, and on the computer it lives on it is no longer
+//!   shared (`stopped`); one shared again is loaded again.
+//! - **A plan that ended** (HT-186): `402 plan_required` keeps the workspace's changes waiting, as they are, until its owner
+//!   renews it; the other workspaces' go.
 //! - **Members** (`members_of`, `sync_members`): each member is a person actor with `id = member_id`, read when a
 //!   workspace opens, at `members.changed`, at each reconnect and daily; `is_you` marks yours.
 //! - **Writes**: a copy's writes go through the outbox like the sharing computer's; a change going up names your member
@@ -166,6 +170,16 @@ fn sharing_version() -> u32 {
     sharing::SharingSchema::load().map(|s| s.version).unwrap_or(1)
 }
 
+/// The sentence for a refusal of a workspace's call. HT-186: a workspace whose plan ended, or without a free seat, says so
+/// itself (`402 plan_required`: "Yotech is read-only because its plan has ended. Its owner can renew it."); the rest reads
+/// as any call's (`cloud::refused`).
+pub(crate) fn refused(st: &AppState, e: CloudError) -> String {
+    match e {
+        CloudError::PlanRequired(m) if !m.is_empty() => m,
+        e => crate::cloud::refused(st, e),
+    }
+}
+
 /// `workspaces-changed`.
 pub fn workspaces_changed(st: &AppState) {
     (st.notify)(Note::WorkspacesChanged);
@@ -195,7 +209,7 @@ fn rows_changed<'a>(st: &AppState, tables: impl IntoIterator<Item = &'a str>) {
 /// kept up to date here. "Sign in to Hersir Cloud first." while signed out.
 pub fn list(st: &AppState) -> Result<Vec<Workspace>, String> {
     let signed = crate::cloud::signed(st)?;
-    let list = signed.api.workspaces().map_err(|e| crate::cloud::refused(st, e))?;
+    let list = signed.api.workspaces().map_err(|e| refused(st, e))?;
     let open = cloud_share::open_workspaces(&st.db).map_err(core)?;
     // HT-139: a workspace open here that the account is no longer in: you were removed
     for o in open.iter().filter(|o| !list.iter().any(|w| w.id == o.id)) {
@@ -220,9 +234,9 @@ pub fn list(st: &AppState) -> Result<Vec<Workspace>, String> {
 /// channel, and its changes are followed from now on.
 pub fn open(st: &AppState, workspace_id: &str) -> Result<(), String> {
     let signed = crate::cloud::signed(st)?;
-    let list = signed.api.workspaces().map_err(|e| crate::cloud::refused(st, e))?;
+    let list = signed.api.workspaces().map_err(|e| refused(st, e))?;
     let Some(w) = list.into_iter().find(|w| w.id == workspace_id) else { return Err(NOT_A_MEMBER.into()) };
-    signed.api.open_workspace(&w.id, st.db.device_id()).map_err(|e| crate::cloud::refused(st, e))?;
+    signed.api.open_workspace(&w.id, st.db.device_id()).map_err(|e| refused(st, e))?;
     let had = cloud_share::open_workspaces(&st.db).map_err(core)?.into_iter().find(|o| o.id == w.id);
     cloud_share::open_workspace(&st.db, &OpenWorkspace {
         id: w.id.clone(),
@@ -256,7 +270,7 @@ pub fn close(st: &AppState, workspace_id: &str) -> Result<(), String> {
     match signed.api.close_workspace(workspace_id, st.db.device_id()) {
         Ok(()) => {}
         Err(e) if api::is(&e, "not_member") || api::is(&e, "not_found") => {}
-        Err(e) => return Err(crate::cloud::refused(st, e)),
+        Err(e) => return Err(refused(st, e)),
     }
     cloud_share::close_workspace(&st.db, workspace_id).map_err(core)?;
     crate::remote::doorbell::workspace(st, workspace_id, false);
@@ -320,7 +334,7 @@ pub fn open_shared_auto(st: &AppState, workspace_id: &str, project_id: &str, fol
             removed(st, workspace_id);
             return Err(NOT_A_MEMBER.into());
         }
-        Err(e) => return Err(crate::cloud::refused(st, e)),
+        Err(e) => return Err(refused(st, e)),
     };
     let alone = !cloud_share::shared_projects(&st.db).map_err(core)?.iter().any(|p| p.workspace_id == workspace_id);
     cloud_copy::open_copy(&st.db, workspace_id, project_id, &rows.rows, rows.seq, &OpenCopy { folder: folder.to_string(), columns, auto })
@@ -353,7 +367,7 @@ pub fn projects_of(st: &AppState, workspace_id: &str) -> Result<Vec<WorkspacePro
             removed(st, workspace_id);
             return Err(NOT_A_MEMBER.into());
         }
-        Err(e) => return Err(crate::cloud::refused(st, e)),
+        Err(e) => return Err(refused(st, e)),
     };
     let here = cloud_share::shared_projects(&st.db).map_err(core)?;
     let text = |v: &serde_json::Value, k: &str| v.get(k).and_then(serde_json::Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
@@ -371,7 +385,7 @@ pub fn projects_of(st: &AppState, workspace_id: &str) -> Result<Vec<WorkspacePro
         let rows = match signed.api.project_rows(workspace_id, &p.project_id) {
             Ok(r) => r.rows,
             Err(e) if api::is(&e, "not_found") => continue,
-            Err(e) => return Err(crate::cloud::refused(st, e)),
+            Err(e) => return Err(refused(st, e)),
         };
         let empty = Vec::new();
         let list = |t: &str| rows.get(t).unwrap_or(&empty);
@@ -423,7 +437,7 @@ pub fn sync_members(st: &AppState, workspace_id: &str) -> Result<bool, String> {
             removed(st, workspace_id);
             Ok(true)
         }
-        Err(e) => Err(crate::cloud::refused(st, e)),
+        Err(e) => Err(refused(st, e)),
     }
 }
 
@@ -437,9 +451,9 @@ pub fn members_of(st: &AppState, workspace_id: &str) -> Result<Vec<Member>, Stri
         return cloud_copy::members(&st.db, workspace_id).map_err(core);
     }
     let signed = crate::cloud::signed(st)?;
-    let list = signed.api.workspaces().map_err(|e| crate::cloud::refused(st, e))?;
+    let list = signed.api.workspaces().map_err(|e| refused(st, e))?;
     let Some(me) = list.into_iter().find(|w| w.id == workspace_id).map(|w| w.member_id) else { return Err(NOT_A_MEMBER.into()) };
-    let mut out: Vec<Member> = signed.api.members(workspace_id).map_err(|e| crate::cloud::refused(st, e))?.into_iter().map(|m| Member {
+    let mut out: Vec<Member> = signed.api.members(workspace_id).map_err(|e| refused(st, e))?.into_iter().map(|m| Member {
         is_you: m.member_id == me, actor_id: m.member_id.clone(), member_id: m.member_id, name: m.name, role: m.role,
     }).collect();
     out.sort_by_key(|m| m.name.to_lowercase());
@@ -458,7 +472,11 @@ pub fn check_copy(st: &AppState, project_id: &str) -> Result<Drift, String> {
             removed(st, &p.workspace_id);
             return Err(NOT_A_MEMBER.into());
         }
-        Err(e) => return Err(crate::cloud::refused(st, e)),
+        Err(e) if api::is(&e, "not_found") && !still_listed(&signed.api, &p.workspace_id, project_id) => {
+            stopped(st, project_id);
+            return Err(NOT_SHARED.into());
+        }
+        Err(e) => return Err(refused(st, e)),
     };
     let drift = cloud_copy::check(&st.db, &p.workspace_id, project_id, &rows.rows).map_err(core)?;
     if drift.differs() {
@@ -475,6 +493,32 @@ fn load_again(st: &AppState, workspace_id: &str, project_id: &str, rows: &BTreeM
     cloud_copy::reload(&st.db, workspace_id, project_id, rows, seq).map_err(core)?;
     rows_changed(st, SHARED_TABLES.iter().copied());
     Ok(())
+}
+
+/// HT-186: whether the workspace still lists the project. `404 not_found` is also what every call answers while Hersir Cloud
+/// has Teams switched off: then there is no list either, and nothing here may go for it.
+fn still_listed(cloud: &gizai_cloud_client::Api, workspace_id: &str, project_id: &str) -> bool {
+    cloud.listed_projects(workspace_id).map_or(true, |l| l.iter().any(|p| p.project_id == project_id))
+}
+
+/// HT-186: Hersir Cloud no longer shares the project: someone else stopped it (its sharer on another computer, an owner or
+/// an admin). A copy goes from this computer (`cloud_copy::drop_copy`); on the computer it lives on it stays as it is, no
+/// longer shared.
+fn stopped(st: &AppState, project_id: &str) {
+    let done = match cloud_copy::drop_copy(&st.db, project_id) {
+        Ok(Some(key)) => {
+            eprintln!("hersir: {key} is no longer shared, so its copy went from this computer; branches and worktrees stay");
+            Ok(())
+        }
+        Ok(None) => cloud_share::unshare(&st.db, project_id),
+        Err(e) => Err(e),
+    };
+    if let Err(e) = done {
+        eprintln!("hersir: letting go of a project that is no longer shared failed: {e}");
+    }
+    workspaces_changed(st);
+    outbox_changed(st);
+    rows_changed(st, SHARED_TABLES.iter().copied());
 }
 
 // ---- sharing ----
@@ -506,7 +550,7 @@ pub fn share(st: &AppState, project_id: &str, workspace_id: &str) -> Result<(), 
             }
             return Err(match e {
                 CloudError::Exists(m) => m,
-                e => crate::cloud::refused(st, e),
+                e => refused(st, e),
             });
         }
     }
@@ -529,7 +573,7 @@ pub fn unshare(st: &AppState, project_id: &str) -> Result<(), String> {
     match signed.api.unshare_project(&p.workspace_id, project_id) {
         Ok(()) => {}
         Err(e) if api::is(&e, "not_found") || api::is(&e, "not_member") => {}
-        Err(e) => return Err(crate::cloud::refused(st, e)),
+        Err(e) => return Err(refused(st, e)),
     }
     cloud_share::unshare(&st.db, project_id).map_err(core)?;
     workspaces_changed(st);
@@ -561,12 +605,16 @@ pub fn drop_item(st: &AppState, id: &str) -> Result<(), String> {
 
 /// Sends what waits, in order, workspace by workspace: how many changes Hersir Cloud took or refused. Signed out, or
 /// nothing open: nothing goes. Hersir Cloud out of reach, a server error or `426 update_hersir`: the rest waits for the
-/// next try and the error comes back. A refusal of the whole call (`403 role`, `422`) refuses that page's changes with its
+/// next try and the error comes back. `402 plan_required` (HT-186: the workspace's plan ended) or `404 not_found`: this
+/// workspace's changes wait, and the next one's go. A refusal of the whole call (`403 role`, `422`) refuses that page's changes with its
 /// message; `403 not_member` is a removal (HT-139).
 ///
 /// HT-139: a change names your member actor where it named you (`cloud_copy::to_members`); what Hersir Cloud took gives
 /// a new card its number and the row its version (`took`); a refused change goes back to the server's row and stays in
 /// the outbox with its line (`refusal_line`, `roll_back`).
+///
+/// HT-186: a change of a row Hersir Cloud doesn't have waits with it (`cloud_share::settle_held`), and a card's text says the
+/// version it was based on (`cloud_share::set_bases`). After a `version` refusal the feed is read at once.
 ///
 /// HT-169: a card's label goes by the workspace's label id (`cloud_copy::to_shared`); a change of this computer's own
 /// label that a shared label is merged with leaves the outbox unsent, and is counted with the rest.
@@ -586,6 +634,7 @@ pub fn send_now(st: &AppState) -> Result<usize, String> {
     'workspaces: for ws in waiting {
         // the changes whose refusal came without the row: the project's rows are read once, after
         let mut need_rows: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        done += cloud_share::settle_held(&st.db, &ws).map_err(core)?;
         loop {
             let page = cloud_share::waiting(&st.db, &ws, PAGE).map_err(core)?;
             if page.is_empty() {
@@ -613,6 +662,7 @@ pub fn send_now(st: &AppState) -> Result<usize, String> {
                 continue;
             }
             cloud_copy::to_members(&st.db, &mut out).map_err(core)?;
+            cloud_share::set_bases(&st.db, &mut out).map_err(core)?;
             let body = ChangesIn {
                 device_id: st.db.device_id().to_string(),
                 sharing_version: version,
@@ -641,6 +691,9 @@ pub fn send_now(st: &AppState) -> Result<usize, String> {
                         cloud_share::refuse(&st.db, &r.id, &Refusal { error: r.error.clone(), message: line }).map_err(core)?;
                         roll_back(st, &r.id, &r.error, r.row.as_ref(), &mut need_rows, &mut tables);
                     }
+                    if answer.refused.iter().any(|r| r.error == "version") {
+                        rang(st, Some(&ws));
+                    }
                     let answered = taken.len() + answer.refused.len();
                     done += answered;
                     // HT-139: the place in the feed stays: other members' changes before these come with the next read
@@ -653,6 +706,11 @@ pub fn send_now(st: &AppState) -> Result<usize, String> {
                     removed(st, &ws);
                     continue 'workspaces;
                 }
+                // its plan ended, or Hersir Cloud doesn't have it (now): its changes wait as they are, the others' go
+                Err(e) if api::is(&e, "plan_required") || api::is(&e, "not_found") => {
+                    eprintln!("hersir: a workspace takes no changes now, so they wait: {}", refused(st, e));
+                    break;
+                }
                 Err(e) if call_refused(&e) => {
                     let error = e.code().unwrap_or("refused").to_string();
                     let line = cloud_copy::refusal_line(&error, &e.to_string());
@@ -663,7 +721,7 @@ pub fn send_now(st: &AppState) -> Result<usize, String> {
                     done += out.len();
                 }
                 Err(e) => {
-                    failure = Some(crate::cloud::refused(st, e));
+                    failure = Some(refused(st, e));
                     break 'workspaces;
                 }
             }
@@ -711,7 +769,7 @@ fn roll_back(st: &AppState, id: &str, error: &str, row: Option<&serde_json::Valu
 
 /// A refusal of the whole call that sending again won't change: a role, a removed member, a body it doesn't take.
 fn call_refused(e: &CloudError) -> bool {
-    matches!(e.status(), Some(403 | 404 | 409 | 410 | 422)) && !matches!(e, CloudError::SignedOut(_) | CloudError::Removed(_))
+    matches!(e.status(), Some(403 | 409 | 410 | 422)) && !matches!(e, CloudError::SignedOut(_) | CloudError::Removed(_))
 }
 
 /// Reads the workspace's feed after the last change seen here (`GET /workspaces/{ws}/changes`) and writes it here, capture
@@ -724,6 +782,8 @@ pub fn pull(st: &AppState, workspace_id: &str) -> Result<(), String> {
     let mut after = w.last_seq;
     let mut reloaded = false;
     let mut tables: Vec<String> = Vec::new();
+    // HT-186: the projects here that were stopped or shared again
+    let mut shares: BTreeMap<String, bool> = BTreeMap::new();
     let out = loop {
         match signed.api.changes(workspace_id, after, PAGE) {
             Ok(feed) => {
@@ -734,6 +794,7 @@ pub fn pull(st: &AppState, workspace_id: &str) -> Result<(), String> {
                 }).collect();
                 let applied = cloud_copy::apply_changes(&st.db, workspace_id, &incoming, last).map_err(core)?;
                 tables.extend(applied.tables);
+                shares.extend(applied.shares);
                 if feed.changes.len() < PAGE || last <= after {
                     break Ok(());
                 }
@@ -745,26 +806,50 @@ pub fn pull(st: &AppState, workspace_id: &str) -> Result<(), String> {
                     .filter(|p| p.workspace_id == workspace_id).collect();
                 let mut from: Option<i64> = None;
                 for p in projects {
-                    let rows = signed.api.project_rows(workspace_id, &p.project_id).map_err(|e| crate::cloud::refused(st, e))?;
-                    load_again(st, workspace_id, &p.project_id, &rows.rows, rows.seq)?;
-                    from = Some(from.map_or(rows.seq, |f: i64| f.min(rows.seq)));
+                    if let Some(seq) = read_again(st, &signed.api, workspace_id, &p.project_id)? {
+                        from = Some(from.map_or(seq, |f: i64| f.min(seq)));
+                    }
                 }
                 let Some(from) = from else { break Ok(()) };
-                cloud_share::set_last_seq(&st.db, workspace_id, from).map_err(core)?;
-                after = from.max(after);
+                // also back, when the place kept here is past the feed's end
+                cloud_share::restart_feed(&st.db, workspace_id, from).map_err(core)?;
+                after = from;
             }
             Err(e) if api::is(&e, "too_old") => break Ok(()),
             Err(e) if api::is(&e, "not_member") => {
                 removed(st, workspace_id);
                 break Ok(());
             }
-            Err(e) => break Err(crate::cloud::refused(st, e)),
+            Err(e) => break Err(refused(st, e)),
         }
     };
+    for (project_id, shared) in shares {
+        if shared {
+            read_again(st, &signed.api, workspace_id, &project_id)?;
+        } else {
+            stopped(st, &project_id);
+        }
+    }
     if !tables.is_empty() {
         rows_changed(st, tables.iter().map(String::as_str));
     }
     out
+}
+
+/// Loads a shared project's rows here again from Hersir Cloud: the feed's place they are as of. None when it is no longer
+/// shared there (`404 not_found`): it is let go here (`stopped`).
+fn read_again(st: &AppState, cloud: &gizai_cloud_client::Api, workspace_id: &str, project_id: &str) -> Result<Option<i64>, String> {
+    match cloud.project_rows(workspace_id, project_id) {
+        Ok(rows) => {
+            load_again(st, workspace_id, project_id, &rows.rows, rows.seq)?;
+            Ok(Some(rows.seq))
+        }
+        Err(e) if api::is(&e, "not_found") && !still_listed(cloud, workspace_id, project_id) => {
+            stopped(st, project_id);
+            Ok(None)
+        }
+        Err(e) => Err(refused(st, e)),
+    }
 }
 
 /// HT-140: the claim of a card this computer holds changed (`claim.changed`): the sender checks it at once
@@ -837,7 +922,7 @@ fn daily(st: &AppState, done: &mut HashMap<String, Instant>) {
 pub fn keep_audit_heads(st: &AppState, workspace_id: &str) -> Result<usize, String> {
     let signed = crate::cloud::signed(st)?;
     let since = cloud_copy::last_head_day(&st.db, workspace_id).map_err(core)?;
-    let heads = signed.api.audit_heads(workspace_id, since.as_deref()).map_err(|e| crate::cloud::refused(st, e))?;
+    let heads = signed.api.audit_heads(workspace_id, since.as_deref()).map_err(|e| refused(st, e))?;
     let heads: Vec<(String, i64, String, String)> = heads.into_iter().map(|h| (h.day, h.seq, h.hash, h.sig)).collect();
     Ok(cloud_copy::keep_heads(&st.db, workspace_id, &heads).map_err(core)?.0)
 }

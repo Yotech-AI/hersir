@@ -335,7 +335,7 @@ fn a_version_refusal_puts_the_card_back_to_hersir_clouds_row_and_stays_in_the_ou
     let out = t.b.waiting();
     assert_eq!(out.len(), 1, "{out:?}");
     let line = out[0].refused.as_deref().expect("refused, with its line");
-    assert!(line.contains("changed this while you wrote. Yours is kept."), "{line}");
+    assert!(line.contains("changed this description while you wrote. Yours is kept below."), "{line}");
     workspaces::pull(&t.a.st, &t.ws).unwrap();
     assert_eq!(t.a.task(&t.first).description_md, "A's description", "A's text stays");
 }
@@ -349,7 +349,7 @@ fn a_role_refusal_of_the_whole_call_puts_the_card_back_and_stays_in_the_outbox()
     assert_eq!(t.b.task(&t.second).title, "Password reset", "back to Hersir Cloud's row");
     let out = t.b.waiting();
     assert_eq!(out.len(), 1, "{out:?}");
-    assert_eq!(out[0].refused.as_deref(), Some("Your role in Yotech can't do this."));
+    assert_eq!(out[0].refused.as_deref(), Some("You can only view Yotech's projects now."));
     assert!(out[0].what.contains("KADE-2"), "{}", out[0].what);
     assert_eq!(t.f.workspace_row(&t.ws, "tasks", &t.second).unwrap()["body"]["title"], "Password reset");
 
@@ -633,4 +633,105 @@ fn two_hersirs_end_equal_after_random_edits_offline_and_online() {
     for seed in [0x9E37_79B9_7F4A_7C15, 0xD1B5_4A32_D192_ED03, 0x2545_F491_4F6C_DD1D, 0x1234_5678_9ABC_DEF1] {
         play(seed, 60);
     }
+}
+
+// ---- HT-186: as hersir-cloud's PROTOCOL.md has it ----
+
+#[test]
+fn a_second_edit_of_your_own_before_reading_the_feed_isnt_refused_and_a_stale_one_of_someone_else_is() {
+    let t = two();
+    let text = |s: &str| TaskPatch { description_md: Some(s.into()), ..Default::default() };
+    // two of B in a row, each sent, the feed not read in between
+    t.b.patch(&t.first, text("B's first words")).unwrap();
+    workspaces::send_now(&t.b.st).unwrap();
+    t.b.patch(&t.first, text("B's second words")).unwrap();
+    workspaces::send_now(&t.b.st).unwrap();
+    assert!(t.b.waiting().is_empty(), "{:?}", t.b.waiting());
+    // and two that wait together
+    t.b.patch(&t.first, text("B's third words")).unwrap();
+    t.b.patch(&t.first, text("B's fourth words")).unwrap();
+    workspaces::send_now(&t.b.st).unwrap();
+    assert!(t.b.waiting().is_empty(), "{:?}", t.b.waiting());
+    assert_eq!(t.f.workspace_row(&t.ws, "tasks", &t.first).unwrap()["body"]["description_md"], "B's fourth words");
+    // A never read them: its text is refused, B's stays
+    t.a.patch(&t.first, text("A's words")).unwrap();
+    workspaces::send_now(&t.a.st).unwrap();
+    assert_eq!(t.a.waiting().len(), 1, "{:?}", t.a.waiting());
+    assert_eq!(t.a.task(&t.first).description_md, "B's fourth words");
+    // once A has read the feed, its next one goes
+    workspaces::pull(&t.a.st, &t.ws).unwrap();
+    t.a.patch(&t.first, text("A's words, after reading")).unwrap();
+    workspaces::send_now(&t.a.st).unwrap();
+    assert_eq!(t.f.workspace_row(&t.ws, "tasks", &t.first).unwrap()["body"]["description_md"], "A's words, after reading");
+}
+
+#[test]
+fn changes_wait_while_the_workspaces_plan_is_over_and_go_once_it_is_on_again() {
+    let t = two();
+    for ended in ["read_only", "lapsed"] {
+        t.f.set_workspace_plan(&t.ws, ended, None);
+        let title = format!("Written while {ended}");
+        t.b.patch(&t.first, TaskPatch { title: Some(title.clone()), ..Default::default() }).unwrap();
+        assert_eq!(workspaces::send_now(&t.b.st), Ok(0), "nothing taken, nothing refused, no error");
+        let out = t.b.waiting();
+        assert!(!out.is_empty() && out.iter().all(|o| o.refused.is_none()), "{ended}: {out:?}");
+        assert_eq!(t.b.task(&t.first).title, title, "it stays as written here");
+        t.f.set_workspace_plan(&t.ws, "active", Some(5));
+        t.settle();
+        assert!(t.b.waiting().is_empty(), "{:?}", t.b.waiting());
+        assert_eq!(t.a.task(&t.first).title, title);
+    }
+}
+
+#[test]
+fn a_project_no_longer_shared_goes_from_the_copy_and_stays_on_the_computer_it_lives_on() {
+    let t = two();
+    let own = projects::create(&t.b.st.db, &t.b.st.you_id, ProjectInput {
+        name: "Bo's own".into(), key: "BO".into(), repo_path: Some(t.b.dir.path().join("own").to_string_lossy().to_string()), ..Default::default()
+    }).unwrap();
+    let mine = t.b.card(&own, "Not shared");
+    workspaces::unshare(&t.a.st, &t.kade).unwrap();
+    workspaces::pull(&t.b.st, &t.ws).unwrap();
+    assert!(workspaces::shared(&t.b.st).unwrap().is_empty());
+    assert!(!t.b.has_task(&t.first) && !t.b.has_task(&t.second), "B's copy went");
+    assert!(t.b.has_task(&mine), "B's own project stays");
+    assert!(t.b.dir.path().join("kade-clone").is_dir(), "B's folder stays");
+    assert!(t.a.has_task(&t.first) && t.a.has_task(&t.second), "A keeps its project");
+    assert!(workspaces::shared(&t.a.st).unwrap().is_empty());
+}
+
+#[test]
+fn an_agent_as_assignee_stays_on_its_computer_and_a_members_edit_doesnt_take_it_away() {
+    let t = two();
+    let team = projects::get(&t.a.st.db, &t.kade).unwrap().team_id.unwrap();
+    let agent = gizai_core::team::add_agent(&t.a.st.db, &t.a.st.you_id, &team, AgentInput { name: "Backend Agent".into(), role_key: "backend".into(),
+        ..Default::default() }).unwrap();
+    t.a.patch(&t.first, TaskPatch { assignee_id: Some(agent.clone()), ..Default::default() }).unwrap();
+    t.settle();
+    assert!(t.a.waiting().is_empty(), "{:?}", t.a.waiting());
+    let got = serde_json::to_string(&t.f.workspace_received(&t.ws)).unwrap();
+    assert!(!got.contains(&agent), "Hersir Cloud knows only members");
+    t.b.patch(&t.first, TaskPatch { title: Some("Renamed on B".into()), ..Default::default() }).unwrap();
+    t.settle();
+    assert_eq!(t.a.task(&t.first).title, "Renamed on B");
+    assert_eq!(t.a.task(&t.first).assignee_id.as_deref(), Some(agent.as_str()));
+}
+
+#[test]
+fn a_comment_on_a_card_held_back_for_a_secret_waits_with_it_and_both_go_once_the_secret_is_out() {
+    let t = two();
+    let card = tasks::create(&t.b.st.db, &t.b.st.you_id, TaskInput { project_id: t.kade.clone(), title: "Sign-in keys".into(),
+        description_md: concat!("Use sk-ant", "-api03-Zx8Kq2Lm9Vb4Nc7Hd1Gf6Js3Pw5Rt0Ye8Ua2Io4").into(), ..Default::default() }).unwrap();
+    comments::add(&t.b.st.db, &t.b.st.you_id, &card, "Please check", None).unwrap();
+    t.settle();
+    assert!(!serde_json::to_string(&t.f.workspace_received(&t.ws)).unwrap().contains("sk-ant-"), "the secret never leaves");
+    assert!(t.f.workspace_row(&t.ws, "tasks", &card).is_none());
+    let out = t.b.waiting();
+    assert!(!out.is_empty() && out.iter().all(|o| o.refused.is_some()), "the comment waits with its card, with the reason: {out:?}");
+    // the text without the secret: both go by themselves
+    t.b.patch(&card, TaskPatch { description_md: Some("The key is in the vault.".into()), ..Default::default() }).unwrap();
+    t.settle();
+    assert!(t.b.waiting().is_empty(), "{:?}", t.b.waiting());
+    assert_eq!(t.a.task(&card).description_md, "The key is in the vault.");
+    assert_eq!(comments::list(&t.a.st.db, &card).unwrap().iter().map(|c| c.body_md.as_str()).collect::<Vec<_>>(), ["Please check"]);
 }

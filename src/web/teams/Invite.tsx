@@ -1,10 +1,14 @@
 // HT-137: an invite's page, https://app.hersir.dev/invite#t=<token> (HT-134's TW31 to TW37; TP02 and TP03 at a phone's
 // width), on the first-start frame. Signed out: sign in first (on cloud.hersir.dev, and back here). Signed in: Join, which
-// is `POST /invites/accept { token }` once; then You're in, with Open, which opens the workspace. A refusal says which
-// (ran out, used or withdrawn, another account's, no free seat) with Hersir Cloud's sentence.
+// is `POST /invites/accept { token }` once; then You're in, with Open, which opens the workspace.
+//
+// HT-186: Hersir Cloud's two refusals (PROTOCOL.md, *Invites*). `404 not_found`: the invite ran out, was used or withdrawn,
+// or went to another address; it never says which, so one page names them all and offers signing in with another address.
+// `402 plan_required`: no free seat, 10 viewers already, or a workspace whose plan ended; its sentence says which, the
+// invite stays, and Try again joins once there is room.
 //
 // The contract has no call that reads an invite before it is accepted, so the pages before Join don't name the
-// workspace or who invited you; the refusals and You're in do.
+// workspace or who invited you.
 import { useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { Icon } from "../Icon";
@@ -12,10 +16,13 @@ import { CloudError } from "../errors";
 import type { WebDevice } from "../device";
 import type { SignInVia } from "../signin";
 import { Mark, Problem } from "../screens";
-import { acceptInvite, refusalBody, type Workspace } from "./api";
+import { acceptInvite, type Workspace } from "./api";
 import { message } from "./parts";
 import { WsMark } from "./Workspace";
-import { INVITE_ONCE, INVITE_REFUSED, INVITE_SIGNED_OUT, INVITE_SIGNED_OUT_TITLE, JOIN_ROWS, JOIN_TITLE, joinedText, joinedTitle } from "./words";
+import {
+  INVITE_DEAD_TITLE, INVITE_FULL_TEXT, INVITE_FULL_TITLE, INVITE_ONCE, INVITE_SIGNED_OUT, INVITE_SIGNED_OUT_TITLE, JOIN_ROWS, JOIN_TITLE, inviteDeadText,
+  joinedText, joinedTitle,
+} from "./words";
 
 /** Where Hersir for a computer is. */
 export const DOWNLOAD_URL = "https://hersir.dev/download";
@@ -57,7 +64,7 @@ export function InviteSignedOut({ onSignIn }: { onSignIn: (via: SignInVia) => vo
 type View =
   | { kind: "ask" }
   | { kind: "joined"; w: Workspace }
-  | { kind: "refused"; code: string | null; text: string; ws: string | null; inviter: string | null };
+  | { kind: "refused"; code: string | null; text: string };
 
 /** Signed in (TW32 to TW37). `onOpen`: the workspace's page once joined; `onHome`: the app without it. */
 export function InviteSignedIn({ d, token, onOpen, onHome, onSignIn }: {
@@ -69,9 +76,7 @@ export function InviteSignedIn({ d, token, onOpen, onHome, onSignIn }: {
   const join = () => {
     setBusy(true);
     acceptInvite(d, token).then((w) => setView({ kind: "joined", w }), (e) => {
-      const b = refusalBody(e);
-      const str = (v: unknown) => (typeof v === "string" && v ? v : null);
-      setView({ kind: "refused", code: e instanceof CloudError ? e.code : null, text: message(e), ws: str(b.workspace_name), inviter: str(b.inviter) });
+      setView({ kind: "refused", code: e instanceof CloudError ? e.code : null, text: message(e) });
     }).finally(() => setBusy(false));
   };
   if (view.kind === "joined") {
@@ -88,21 +93,20 @@ export function InviteSignedIn({ d, token, onOpen, onHome, onSignIn }: {
     );
   }
   if (view.kind === "refused") {
-    const title = (view.code && INVITE_REFUSED[view.code]?.(view.ws)) || "This invite didn't work";
+    const dead = view.code === "not_found";
+    const full = view.code === "plan_required";
     return (
-      <Page who={email} mark={view.ws}>
-        <h1>{title}</h1>
-        <p>{view.text}</p>
+      <Page who={email}>
+        <h1>{dead ? INVITE_DEAD_TITLE : full ? INVITE_FULL_TITLE : "Joining didn't work"}</h1>
+        <p>{dead ? inviteDeadText(email) : view.text}</p>
+        {full && <p>{INVITE_FULL_TEXT}</p>}
         <div className="acts">
-          {view.code === "invite_account" ? (
+          {dead ? (
             <><button type="button" className="btn primary" onClick={() => onSignIn("email")}>Sign in with the invite's address</button>
-              <button type="button" className="btn ghost" onClick={onHome}>Not now</button></>
-          ) : view.code === "no_seat" ? (
-            <button type="button" className="btn" disabled={busy} aria-busy={busy || undefined} onClick={join}>Try again</button>
-          ) : view.code === "offline" ? (
-            <button type="button" className="btn" disabled={busy} onClick={join}>Try again</button>
+              <button type="button" className="btn ghost" onClick={onHome}>Open app.hersir.dev</button></>
           ) : (
-            <button type="button" className="btn" onClick={onHome}>Open app.hersir.dev</button>
+            <><button type="button" className="btn" disabled={busy} aria-busy={busy || undefined} onClick={join}>Try again</button>
+              <button type="button" className="btn ghost" onClick={onHome}>Not now</button></>
           )}
         </div>
       </Page>

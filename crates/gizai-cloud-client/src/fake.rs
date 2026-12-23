@@ -725,7 +725,7 @@ impl Reply {
 
 /// The 401 for no token or a bad one.
 fn signed_out() -> Reply {
-    Reply::error(401, "signed_out", "Sign in to Hersir Cloud again.")
+    Reply::error(401, "signed_out", "This computer is not signed in to Hersir Cloud. Sign in again from Hersir.")
 }
 
 fn removed() -> Reply {
@@ -1024,7 +1024,7 @@ impl Shared {
             ("POST", ["snapshots"]) => self.create_snapshot(&account, &body),
             ("GET", ["snapshots"]) => {
                 let s = self.state();
-                if let Some(refused) = s.account(&account).and_then(|a| read_refused(&a.plan)) {
+                if let Some(refused) = read_refused(&teams::plan_of(&s, &account).0) {
                     return refused;
                 }
                 Reply::of(200, &s.snapshots_of(&account))
@@ -1039,7 +1039,7 @@ impl Shared {
             }
             ("POST", ["snapshots", name, "undelete"]) => {
                 let mut s = self.state();
-                if let Some(refused) = s.account(&account).and_then(|a| read_refused(&a.plan)) {
+                if let Some(refused) = read_refused(&teams::plan_of(&s, &account).0) {
                     return refused;
                 }
                 let Some(snap) = s.account_mut(&account).and_then(|a| a.snapshots.iter_mut().find(|x| x.name == *name)) else {
@@ -1239,11 +1239,13 @@ impl Shared {
         }
         let s = self.state();
         let Some(a) = s.account(account) else { return signed_out() };
-        let both = vec!["backup", "remote"];
-        let (plan, status, features, valid_until, read_only_until) = match &a.plan {
-            Plan::Active { valid_until } => ("personal", "active", both, *valid_until, None),
-            Plan::PastDue => ("personal", "past_due", both, None, None),
-            Plan::Lapsed { valid_until, read_only_until } => ("personal", "lapsed", vec![], Some(*valid_until), Some(*read_only_until)),
+        // HT-186: a seat in a workspace whose plan is on, or one that ended, is the Team plan's
+        let (counts, team, quota_bytes) = teams::plan_of(&s, account);
+        let (name, on) = if team { ("team", vec!["backup", "remote", "workspaces"]) } else { ("personal", vec!["backup", "remote"]) };
+        let (plan, status, features, valid_until, read_only_until) = match &counts {
+            Plan::Active { valid_until } => (name, "active", on, *valid_until, None),
+            Plan::PastDue => (name, "past_due", on, None, None),
+            Plan::Lapsed { valid_until, read_only_until } => (name, "lapsed", vec![], Some(*valid_until), Some(*read_only_until)),
             Plan::None => ("none", "none", vec![], None, None),
         };
         let payload = serde_json::to_string(&Payload {
@@ -1252,7 +1254,7 @@ impl Shared {
             plan,
             status,
             features,
-            quota_bytes: s.quota,
+            quota_bytes,
             used_bytes: a.used(),
             valid_until,
             read_only_until,
@@ -1327,9 +1329,9 @@ impl Shared {
             }
         }
         let mut s = self.state();
-        let quota = s.quota;
+        let (plan, _, quota) = teams::plan_of(&s, account);
         let Some(a) = s.account(account) else { return signed_out() };
-        if let Some(refused) = write_refused(&a.plan) {
+        if let Some(refused) = write_refused(&plan) {
             return refused;
         }
         let used = a.used();
@@ -1372,7 +1374,7 @@ impl Shared {
         };
         let mut s = self.state();
         let Some(a) = s.account(account) else { return signed_out() };
-        if let Some(refused) = read_refused(&a.plan) {
+        if let Some(refused) = read_refused(&teams::plan_of(&s, account).0) {
             return refused;
         }
         let mut unique: Vec<String> = Vec::new();
@@ -1435,9 +1437,9 @@ impl Shared {
             None => return invalid("object_ids must be a list of at most 100,000."),
         };
         let mut s = self.state();
-        let quota = s.quota;
+        let (plan, _, quota) = teams::plan_of(&s, account);
         let Some(a) = s.account(account) else { return signed_out() };
-        if let Some(refused) = write_refused(&a.plan) {
+        if let Some(refused) = write_refused(&plan) {
             return refused;
         }
         match s.devices.iter().find(|d| d.id == device_id) {

@@ -238,7 +238,7 @@ fn a_role_refusal_says_role_and_the_card_it_is_of() {
     let out = workspaces::outbox_items(&t.b.st).unwrap();
     assert_eq!(out.len(), 1, "{out:?}");
     assert_eq!(out[0].error.as_deref(), Some("role"));
-    assert_eq!(out[0].refused.as_deref(), Some("Your role in Yotech can't do this."));
+    assert_eq!(out[0].refused.as_deref(), Some("You can only view Yotech's projects now."));
     assert_eq!(out[0].task_id.as_deref(), Some(t.first.as_str()));
     assert_eq!(out[0].workspace_id, t.ws);
     assert_eq!(out[0].text.as_deref(), Some("B's words"));

@@ -556,7 +556,8 @@ version of Hersir." at Allow notifications. So is the client id the PWA signs in
 Cloud client id (VITE_HERSIR_WEB_CLIENT_ID)." at sign-in. A release sets the VAPID key from the repository's variable
 `HERSIR_WEB_VAPID_PUBLIC_KEY` and the client id from `HERSIR_WEB_CLIENT_ID`: Release builds' `build web` stops without
 either, and checks that the built page holds both and its service worker the VAPID key (`docs/RELEASING.md`, *The
-PWA's one-time setup*).
+PWA's one-time setup*). `VITE_HERSIR_AUDIT_KEY`, from `HERSIR_WEB_AUDIT_KEY`, is the public key of Hersir Cloud's audit
+log, for Teams: a build without it can't check the log's signature, and its audit page says so (`docs/teams.md`).
 
 **Signing in** (`src/web/signin.ts`, HT-172): Continue with Google sends `/oauth/authorize?…&via=google`, Continue with
 email `…&via=email`. The sign-in on its way (the PKCE verifier and the state) waits in localStorage under
