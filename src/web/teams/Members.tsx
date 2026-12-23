@@ -18,7 +18,7 @@ import { refreshWorkspaces, useLoad, useMembersEpoch } from "./store";
 import { wsHref } from "./route";
 import {
   AUDIT_NOTE, CODE_REMOVE, CODE_ROLE, EMAILS_HINT, INVITE_ROLE_TEXT, INVITE_TITLE, LEAVE_TEXT, NO_COMPUTER, ONLY_ADMINS, ONLY_YOU,
-  ROLE_NAMES, ROLE_TEXT, UNASSIGN, UNASSIGN_TEXT, cardsOf, giveText, giveTo, leaveTitle, noSeats, onlyOwnerText, onlyOwnerTitle,
+  KEEP_ASSIGNED, ROLE_NAMES, ROLE_TEXT, cardsOf, giveText, giveTo, keepAssignedText, leaveTitle, noSeats, onlyOwnerText, onlyOwnerTitle,
   removeButton, removeTitle, removeWhat, roleAsk, roleWhy, seatsUse, viewersLeft,
 } from "./words";
 
@@ -38,6 +38,7 @@ export function seatsOf(list: Member[]): { used: number; viewers: number } {
 /** The table's foot: "4 of 5 seats used · 1 of 10 free viewers · Hersir Team". */
 export function seatsLine(w: Workspace, list: Member[]): string {
   const { used, viewers } = seatsOf(list);
+  if (w.status === "read_only" || w.status === "lapsed") return `${used} with a seat · ${viewers} of ${FREE_VIEWERS} free viewers · Its plan ended`;
   const plan = w.status === "none" ? "No plan yet" : "Hersir Team";
   return `${used} of ${w.seats} ${w.seats === 1 ? "seat" : "seats"} used · ${viewers} of ${FREE_VIEWERS} free viewers · ${plan}`;
 }
@@ -129,28 +130,23 @@ export function MembersPage({ d, w }: { d: WebDevice; w: Workspace }) {
   };
 
   const now = Date.now();
-  const inviteRow = (i: Invite) => {
-    const out = i.expiresAt > 0 && i.expiresAt <= now;
-    return (
+  // Hersir Cloud lists the invites that wait; one that ran out while the page stayed open leaves at the next read
+  const waiting = (inv.data ?? []).filter((i) => i.expiresAt > now);
+  const inviteRow = (i: Invite) => (
       <tr key={i.id} data-invite={i.id}>
         <td><span className="mem"><span className="avatar lg" aria-hidden="true"><Icon icon={Mail} size={16} /></span>
-          <span className="two"><b>{i.email}</b><span>{i.invitedBy ? `Sent by ${i.invitedBy}${i.sentAt ? ` on ${dayOf(i.sentAt)}` : ""}` : i.sentAt ? `Sent on ${dayOf(i.sentAt)}` : ""}</span></span></span></td>
+          <span className="two"><b>{i.email}</b><span>{i.invitedBy ? `Sent by ${i.invitedBy}${i.createdAt ? ` on ${dayOf(i.createdAt)}` : ""}` : i.createdAt ? `Sent on ${dayOf(i.createdAt)}` : ""}</span></span></span></td>
         <td><span className="role">{ROLE_NAMES[i.role]}</span></td>
-        <td><Dotw kind="off"><span className="muted">{out ? `Ran out on ${dayOf(i.expiresAt)}` : `Waits, until ${dayOf(i.expiresAt)}`}</span></Dotw></td>
+        <td><Dotw kind="off"><span className="muted">Waits, until {dayOf(i.expiresAt)}</span></Dotw></td>
         <td />
         <td className="num">
-          {out ? <button type="button" className="btn sm" onClick={() => {
+          <button type="button" className="btn ghost sm" onClick={() => {
             setNote(null);
-            sendInvite(d, w.id, i.email, i.role).then(again, (e) => setNote(message(e)));
-          }}>Send again</button>
-            : <button type="button" className="btn ghost sm" onClick={() => {
-              setNote(null);
-              withdrawInvite(d, w.id, i.id).then(again, (e) => setNote(message(e)));
-            }}>Withdraw</button>}
+            withdrawInvite(d, w.id, i.id).then(again, (e) => setNote(message(e)));
+          }}>Withdraw</button>
         </td>
       </tr>
-    );
-  };
+  );
 
   const group = (label: string, n: number) => <tr className="group"><td colSpan={5}>{label} <span className="n">{n}</span></td></tr>;
   const done = () => { setOpen(null); again(); void refreshWorkspaces(); };
@@ -172,8 +168,8 @@ export function MembersPage({ d, w }: { d: WebDevice; w: Workspace }) {
               {people.map(row)}
               {viewers.length > 0 && group("Viewers", viewers.length)}
               {viewers.map(row)}
-              {admin && (inv.data?.length ?? 0) > 0 && group("Invites", inv.data!.length)}
-              {admin && inv.data?.map(inviteRow)}
+              {admin && waiting.length > 0 && group("Invites", waiting.length)}
+              {admin && waiting.map(inviteRow)}
             </tbody>
           </table>
         )}
@@ -357,7 +353,7 @@ function RemoveAsk({ d, w, m, others, onCancel, onDone }: { d: WebDevice; w: Wor
           )}
           <label className={`role-opt${!give ? " on" : ""}`}>
             <input type="radio" name="tm-cards" checked={!give} onChange={() => setGive(false)} />
-            <span><b>{UNASSIGN}</b><span>{UNASSIGN_TEXT}</span></span>
+            <span><b>{KEEP_ASSIGNED}</b><span>{keepAssignedText(m.name)}</span></span>
           </label>
         </div>
       </div>
@@ -371,7 +367,7 @@ function RemoveAsk({ d, w, m, others, onCancel, onDone }: { d: WebDevice; w: Wor
   );
 }
 
-/** Leave the workspace (TW17): no code. The server's `409 last_owner` turns it into the only owner's ask. */
+/** Leave the workspace (TW17): no code. Its one refusal here, `422 invalid`, is for the last owner: the only owner's ask. */
 export function LeaveAsk({ d, w, onCancel, onOnlyOwner, onLeft }: { d: WebDevice; w: Workspace; onCancel: () => void; onOnlyOwner: () => void; onLeft?: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -382,7 +378,7 @@ export function LeaveAsk({ d, w, onCancel, onOnlyOwner, onLeft }: { d: WebDevice
       void refreshWorkspaces();
       if (onLeft) onLeft(); else location.hash = "#/account";
     }, (e) => {
-      if ((e as { code?: string }).code === "last_owner") onOnlyOwner(); else setErr(message(e));
+      if ((e as { code?: string }).code === "invalid") onOnlyOwner(); else setErr(message(e));
     }).finally(() => setBusy(false));
   };
   return (

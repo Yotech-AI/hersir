@@ -1,7 +1,8 @@
 // HT-137: the account's workspaces as the web app's screens share them (the switcher, the side menu, a workspace's pages),
 // read with `GET /workspaces` and again on Reverb's `workspaces.changed {}` and `member.removed { workspace_id }` on the
 // account's channel; a workspace's pages read their members again on `members.changed {}` on `private-workspace.<ws>`
-// (main.ts hands these events here).
+// (main.ts hands these events here). HT-186: `entitlement.changed {}` reads the plan pages again: Stripe's webhook sets a
+// plan up to a minute after Checkout sent the person back.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { WebDevice } from "../device";
 import { TEAMS_ON } from "../../lib/teams";
@@ -14,6 +15,8 @@ let state: State = { list: null, error: null };
 const listeners = new Set<() => void>();
 /** Per workspace, how many times its members changed: a page reads again when it moves. */
 const epochs = new Map<string, number>();
+/** How many times the account's plan changed. */
+let planEpoch = 0;
 let removedNote: ((name: string) => void) | null = null;
 let watcher: ((id: string) => void) | null = null;
 let reading: Promise<void> | null = null;
@@ -47,6 +50,7 @@ export function refreshWorkspaces(): Promise<void> {
 
 /** Hersir Cloud's events on the account's channel and on a workspace's. */
 export function teamsEvent(event: string, data: unknown, workspace?: string) {
+  if (event === "entitlement.changed") { planEpoch++; emit(); return; }
   if (!TEAMS_ON) return;
   if (event === "workspaces.changed") { void refreshWorkspaces(); return; }
   if (event === "member.removed") {
@@ -77,6 +81,11 @@ export function useWorkspaces(): State {
 /** Moves when a workspace's members changed (Reverb's `members.changed`). */
 export function useMembersEpoch(id: string): number {
   return useSyncExternalStore(subscribe, () => epochs.get(id) ?? 0);
+}
+
+/** Moves when the account's plan changed (Reverb's `entitlement.changed`). */
+export function usePlanEpoch(): number {
+  return useSyncExternalStore(subscribe, () => planEpoch);
 }
 
 /** `f()` once, and again when `deps` change: its data, its error, and a way to read again. */

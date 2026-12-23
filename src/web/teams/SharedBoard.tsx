@@ -34,7 +34,7 @@ import {
   subscribeCloud, watchShared, workspaceMembers, type SharedProject,
 } from "./cloud";
 import { boardHref, cardHref, wsHref } from "./route";
-import { SHARED_NONE } from "./words";
+import { SHARED_NONE, planEndedLine } from "./words";
 
 /** The workspace's shared projects (null while they're first read), read once its pages show. */
 export function useShared(ws: string): { list: SharedProject[] | null; error: string | null } {
@@ -50,19 +50,23 @@ export function useShared(ws: string): { list: SharedProject[] | null; error: st
 export function InCloud({ ws, w, children }: { ws: string; w?: Workspace; children: ReactNode }) {
   const [on, setOn] = useState(() => cloudScope() === ws);
   useLayoutEffect(() => {
-    if (w) setCloudRole(w.id, w.role, w.memberId);
+    if (w) setCloudRole(w.id, w.role, w.memberId, over(w));
     setCloudScope(ws);
     setOn(true);
     return () => setCloudScope(null);
-  }, [ws, w?.role, w?.memberId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ws, w?.role, w?.memberId, w?.status]); // eslint-disable-line react-hooks/exhaustive-deps
   return on ? <>{children}</> : null;
 }
 
 const noop = () => {};
 
-/** The line under the board, where the desktop has its text box: a viewer's (HT-142), or READ_ONLY when nobody writes. */
-const ReadOnlyLine = ({ viewer }: { viewer?: string }) => (
-  <p className="tm-board-line"><Icon icon={viewer ? Eye : Lock} size={16} /><span>{viewer ? viewerLine(viewer) : READ_ONLY}</span></p>
+/** HT-186: the workspace's plan ended: Hersir Cloud takes no change of its boards from anyone (`402 plan_required`). */
+const over = (w: Workspace) => w.status === "read_only" || w.status === "lapsed";
+
+/** The line under the board, where the desktop has its text box: a viewer's (HT-142), or why nobody writes. */
+const ReadOnlyLine = ({ w }: { w: Workspace }) => (
+  <p className="tm-board-line"><Icon icon={over(w) || w.role !== "viewer" ? Lock : Eye} size={16} />
+    <span>{over(w) ? planEndedLine(w.name) : w.role === "viewer" ? viewerLine(w.name) : READ_ONLY}</span></p>
 );
 
 /** A sentence in the page's middle: reading, an error, or no shared project yet. */
@@ -121,7 +125,7 @@ function BoardOf({ w, p }: { w: Workspace; p: SharedProject }) {
         {team.data && tasks.data && <Board readOnly={!writes} tasks={list} states={team.data.states} onMove={writes ? move : noop} onOpen={open} working={working}
           members={members} runs={runs} now={now} teamTags={tags} />}
       </div>
-      {!writes && <ReadOnlyLine viewer={w.role === "viewer" ? w.name : undefined} />}
+      {!writes && <ReadOnlyLine w={w} />}
     </>
   );
 }

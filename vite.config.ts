@@ -93,9 +93,11 @@ const webCloud = (fixture: WebFixture | null): { server: string; socket?: string
 };
 
 /** GA-397: the PWA's own addresses besides `/`: Hersir Cloud sends the tab back to /callback, and a computer's QR link
- *  opens /pair; HT-137: an invite's email links to /invite#t=<token>. Each is the PWA's page (Cloudflare serves it for
- *  them too, as a single-page app). */
-const webPath = (url: string | undefined): boolean => !!url && /^\/(callback|pair|invite)\/?(\?|#|$)/.test(url);
+ *  opens /pair; HT-137: an invite's email links to /invite#t=<token>; HT-186: Stripe sends the tab back to /account and
+ *  /w/<workspace>/plan. Each is the PWA's page (Cloudflare serves it for them too, as a single-page app). */
+const webPath = (url: string | undefined): boolean => !!url && /^\/(callback|pair|invite|account|w\/[^/?#]+\/plan)\/?(\?|#|$)/.test(url);
+/** What comes after the path: its query. */
+const afterPath = (url: string): string => url.replace(/^[^?#]*/, "");
 
 /** GA-396: web.html with its Content-Security-Policy; the address without a page is web.html in the dev server, and the
  *  build names it index.html, as Cloudflare serves a folder's page. */
@@ -108,13 +110,13 @@ const webPage = (fixture: WebFixture | null): Plugin => {
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
         if (req.url === "/" || req.url?.startsWith("/?")) req.url = `/web.html${req.url.slice(1)}`;
-        else if (webPath(req.url)) req.url = `/web.html${req.url!.replace(/^\/[a-z]+\/?/, "")}`;
+        else if (webPath(req.url)) req.url = `/web.html${afterPath(req.url!)}`;
         next();
       });
     },
     configurePreviewServer(server) {
       server.middlewares.use((req, _res, next) => {
-        if (webPath(req.url)) req.url = `/index.html${req.url!.replace(/^\/[a-z]+\/?/, "")}`;
+        if (webPath(req.url)) req.url = `/index.html${afterPath(req.url!)}`;
         next();
       });
     },

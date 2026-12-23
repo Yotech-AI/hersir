@@ -8,22 +8,25 @@ import { useState } from "react";
 import { Check, CreditCard, ExternalLink, LayoutDashboard, Lock, Minus, Plus, ScrollText, Settings, Trash2, User, Users } from "lucide-react";
 import { Icon } from "../Icon";
 import type { WebDevice } from "../device";
-import { checkout, deleteWorkspace, makeWorkspace, members as readMembers, portal, renameWorkspace, type Interval, type Workspace } from "./api";
+import { checkout, deleteWorkspace, makeWorkspace, members as readMembers, portal, renameWorkspace, teamPastDue, type Interval, type Workspace } from "./api";
 import { Ask, CodeField, Dotw, andNames, goTo, initials, message } from "./parts";
-import { refreshWorkspaces, useLoad, useMembersEpoch } from "./store";
+import { refreshWorkspaces, useLoad, useMembersEpoch, usePlanEpoch } from "./store";
 import { accountHref, wsHref, type WsPlace } from "./route";
 import { FREE_VIEWERS, InviteAsk, MembersPage, mayManage, seatsOf } from "./Members";
 import { AuditPage } from "./AuditLog";
 import { SharedBoardPage, SharedCardPage, SharedProjectsNav, SharedProjectsSection } from "./SharedBoard";
 import {
   BILLING_TEXT, CODE_DELETE, DELETE_TEXT, DELETE_WHAT, HOW_OFTEN, LEAD, MAKE_NOTE, MAKE_TEXT, MAKE_WORKSPACE, NEW_LEAD, PAYMENT_FAILED_TEXT,
-  PLAN_ENDED_TEXT, PLAN_LEAD, SEATS_TEXT, SEAT_INCLUDES, STEPS, STRIPE_AFTER, TEAM_ON, TOTAL_TEXT, VIEWER_LEAD, paymentFailed,
+  PLAN_ENDED_TEXT, PLAN_LEAD, PLAN_OVER_TEXT, PLAN_SOON, SEATS_TEXT, SEAT_INCLUDES, STEPS, STRIPE_AFTER, TEAM_ON, TOTAL_TEXT, VIEWER_LEAD, paymentFailed,
   planEnded,
 } from "./words";
 
 /** Hersir Team's prices (decision 0005): € a seat a month, yearly or monthly, at least 2 seats, without VAT. */
 export const PRICE = { year: 10, month: 12 } as const;
 export const MIN_SEATS = 2;
+/** What Hersir Cloud takes at most: seats in a Checkout, and characters in a workspace's name. */
+const MAX_SEATS = 1000;
+const MAX_NAME = 100;
 export const total = (seats: number, interval: Interval) => (interval === "year" ? `€${seats * PRICE.year * 12} a year` : `€${seats * PRICE.month} a month`);
 
 /** The places a role sees. */
@@ -35,6 +38,9 @@ export function placesOf(w: Workspace): { place: WsPlace; label: string; icon: t
     ...(w.role === "owner" ? [{ place: "plan" as const, label: "Plan and seats", icon: CreditCard }] : []),
   ];
 }
+
+/** Whether its plan ended: read-only for everyone, for 60 days with its shared projects and then without. */
+export const planOver = (w: Workspace) => w.status === "read_only" || w.status === "lapsed";
 
 /** The workspace's letter in a square (the switcher, the invite's page). */
 export const WsMark = ({ name }: { name: string }) => <span className="ws-mark" aria-hidden="true">{initials(name).slice(0, 1)}</span>;
@@ -90,7 +96,7 @@ function Overview({ d, w }: { d: WebDevice; w: Workspace }) {
     ? `and ${viewers.length === 1 ? "1 viewer, you" : `${viewers.length} viewers, you among them`}`
     : `and ${viewers.length === 1 ? "1 viewer" : `${viewers.length} viewers`}`;
   const { used } = seatsOf(all);
-  const seatsPart = w.status === "none" ? "No plan yet" : `Hersir Team, ${used} of ${w.seats} seats used`;
+  const seatsPart = w.status === "none" ? "No plan yet" : planOver(w) ? "Its plan ended" : `Hersir Team, ${used} of ${w.seats} seats used`;
   return (
     <>
       <div className="topbar">
@@ -144,7 +150,7 @@ function RenameAsk({ d, w, onCancel }: { d: WebDevice; w: Workspace; onCancel: (
   return (
     <Ask title={`Rename ${w.name}`} onCancel={onCancel}>
       <form onSubmit={(e) => { e.preventDefault(); go(); }}>
-        <div className="fld"><label htmlFor="tm-rename">Name</label><input id="tm-rename" className="input" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></div>
+        <div className="fld"><label htmlFor="tm-rename">Name</label><input id="tm-rename" className="input" value={name} maxLength={MAX_NAME} onChange={(e) => setName(e.target.value)} /></div>
         {err && <p className="error-line" role="alert">{err}</p>}
         <div className="ask-actions">
           <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>
@@ -175,7 +181,7 @@ export function MakeAsk({ d, onCancel }: { d: WebDevice; onCancel: () => void })
     <Ask title={MAKE_WORKSPACE} onCancel={onCancel}>
       <p>{MAKE_TEXT}</p>
       <form onSubmit={(e) => { e.preventDefault(); go(); }}>
-        <div className="fld"><label htmlFor="tm-make">Name</label><input id="tm-make" className="input" value={name} maxLength={80} autoComplete="organization" onChange={(e) => setName(e.target.value)} /></div>
+        <div className="fld"><label htmlFor="tm-make">Name</label><input id="tm-make" className="input" value={name} maxLength={MAX_NAME} autoComplete="organization" onChange={(e) => setName(e.target.value)} /></div>
         <p className="note">{MAKE_NOTE}</p>
         {err && <p className="error-line" role="alert">{err}</p>}
         <div className="ask-actions">
@@ -203,6 +209,10 @@ function PlanPage({ d, w }: { d: WebDevice; w: Workspace }) {
   const [err, setErr] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const back = new URLSearchParams(location.hash.split("?")[1] ?? "").get("back");
+  // `GET /workspaces` says active while Stripe retries a failed payment; the entitlement tells it
+  const planEpoch = usePlanEpoch();
+  const retry = useLoad(() => (w.role === "owner" && w.status === "active" ? teamPastDue(d) : Promise.resolve(false)), [w.id, w.role, w.status, planEpoch]);
+  const pastDue = w.status === "active" && retry.data === true;
   if (w.role !== "owner") {
     return (
       <>
@@ -229,11 +239,11 @@ function PlanPage({ d, w }: { d: WebDevice; w: Workspace }) {
     <div className="stepper" role="group" aria-label="Seats">
       <button type="button" aria-label="One seat less" disabled={n <= Math.max(MIN_SEATS, used)} onClick={() => setSeats(n - 1)}><Icon icon={Minus} size={16} /></button>
       <b aria-live="polite">{n}</b>
-      <button type="button" aria-label="One seat more" onClick={() => setSeats(n + 1)}><Icon icon={Plus} size={16} /></button>
+      <button type="button" aria-label="One seat more" disabled={n >= MAX_SEATS} onClick={() => setSeats(n + 1)}><Icon icon={Plus} size={16} /></button>
     </div>
   );
   const none = w.status === "none";
-  const lapsed = w.status === "lapsed";
+  const ended = planOver(w);
   return (
     <>
       <div className="topbar"><div className="crumbs"><b>Plan and seats</b></div></div>
@@ -241,14 +251,15 @@ function PlanPage({ d, w }: { d: WebDevice; w: Workspace }) {
         <h1>Plan and seats</h1>
         <p className="lead">{PLAN_LEAD}</p>
         {back === "checkout" && w.status === "active" && <div className="notice tm-ok" role="status"><Dotw kind="ok">{TEAM_ON(w.name)}</Dotw></div>}
-        {w.status === "past_due" && (
+        {back === "checkout" && none && <div className="notice tm-ok" role="status"><Dotw kind="off">{PLAN_SOON}</Dotw></div>}
+        {pastDue && (
           <div className="notice fail" role="alert"><div className="grow"><b>{paymentFailed}</b><span>{PAYMENT_FAILED_TEXT(w.name)}</span></div>
             <div className="acts">{manageBtn()}</div></div>
         )}
-        {lapsed && (
-          <div className="notice" role="status"><Icon icon={Lock} size={16} /><div className="grow"><b>{planEnded(w.name)}</b><span>{PLAN_ENDED_TEXT}</span></div></div>
+        {ended && (
+          <div className="notice" role="status"><Icon icon={Lock} size={16} /><div className="grow"><b>{planEnded(w.name)}</b><span>{w.status === "lapsed" ? PLAN_OVER_TEXT : PLAN_ENDED_TEXT}</span></div></div>
         )}
-        {none || lapsed ? (
+        {none || ended ? (
           <div className="ws-sec"><h2>Hersir Team</h2><div className="ws-rows">
             {planRow("How often", HOW_OFTEN, (
               <div className="seg view-seg" role="group" aria-label="How often">
@@ -262,13 +273,13 @@ function PlanPage({ d, w }: { d: WebDevice; w: Workspace }) {
           </div>
           <div className="tm-pay">
             <button type="button" className="btn primary" disabled={!!busy} aria-busy={busy === "checkout" || undefined} onClick={pay}>
-              {lapsed ? "Pick a plan" : "Continue to payment"}</button>
+              {ended ? "Pick a plan" : "Continue to payment"}</button>
             <span className="faint">{STRIPE_AFTER}</span>
           </div></div>
         ) : (
           <div className="ws-sec"><h2>Plan</h2><div className="ws-rows">
             {planRow("Hersir Team", `€${PRICE.year} a seat a month billed yearly, or €${PRICE.month} monthly, without VAT.`,
-              w.status === "past_due" ? <Dotw kind="fail">Payment failed</Dotw> : <Dotw kind="ok">Active</Dotw>)}
+              pastDue ? <Dotw kind="fail">Payment failed</Dotw> : <Dotw kind="ok">Active</Dotw>)}
             {planRow("Seats", `${w.seats} ${w.seats === 1 ? "seat" : "seats"}, ${used} used. Viewers: ${viewers} of ${FREE_VIEWERS} free.`, (
               <button type="button" className="btn sm" disabled={!!busy} onClick={manage}>Change seats</button>
             ))}
@@ -285,7 +296,8 @@ function PlanPage({ d, w }: { d: WebDevice; w: Workspace }) {
   );
 }
 
-/** Delete the workspace (TW30): its name typed, and the code. */
+/** Delete the workspace (TW30): its name typed, and the code. When Stripe can't cancel its plan nothing is deleted
+ *  (`503 unavailable`) and the code is used up: the next try needs the next one. */
 function DeleteAsk({ d, w, others, onCancel }: { d: WebDevice; w: Workspace; others: number; onCancel: () => void }) {
   const [typed, setTyped] = useState("");
   const [code, setCode] = useState("");
@@ -299,7 +311,7 @@ function DeleteAsk({ d, w, others, onCancel }: { d: WebDevice; w: Workspace; oth
     setBad(null);
     setErr(null);
     deleteWorkspace(d, w.id, code).then(() => { void refreshWorkspaces(); onCancel(); location.hash = accountHref(); },
-      (e) => { if ((e as { code?: string }).code === "code_required") { setBad(message(e)); setCode(""); } else setErr(message(e)); })
+      (e) => { setCode(""); if ((e as { code?: string }).code === "code_required") setBad(message(e)); else setErr(message(e)); })
       .finally(() => setBusy(false));
   };
   return (

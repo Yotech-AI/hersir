@@ -1,5 +1,6 @@
 // HT-137 (HT-b): Hersir Cloud's calls for the account page and a workspace's pages on app.hersir.dev, with the web app's own
-// token (research 5.3, the contract with HC-a and HC-b, word for word):
+// token. The contract is hersir-cloud's PROTOCOL.md (*Workspaces*, *Billing*, *The entitlement*); HT-186 made these calls
+// read what it says:
 //
 // - GET /workspaces, POST /workspaces { name }, PATCH /workspaces/{ws} { name }, DELETE /workspaces/{ws} † { code };
 // - GET …/members, PATCH …/members/{member_id} † { role, code }, DELETE …/members/{member_id} † { code, reassign_to? } (your
@@ -10,28 +11,37 @@
 // - and the account's own: GET /me/entitlements (the plan), GET /devices, PUT /devices/me { name }, DELETE /devices/{id}.
 //
 // † needs the authenticator's code: a wrong or missing one is `403 code_required`, and its sentence shows as the server
-// wrote it. Every refusal is a CloudError with the server's code and sentence (errors.ts).
+// wrote it; a code works once, also when the call then fails. Every refusal is a CloudError with the server's code and
+// sentence (errors.ts): `404 not_found` for an invite that doesn't work (never which way), `402 plan_required` without a
+// free seat, with 10 viewers or while the workspace is read-only, `422 invalid` for the last owner.
 import { CloudError, refusalOf } from "../errors";
 import type { WebDevice } from "../device";
 
 export type WorkspaceRole = "owner" | "admin" | "member" | "viewer";
-/** A plan's state: none yet, active, Stripe retrying a failed payment, or ended. */
+/** The account's own plan's state: none yet, active, Stripe retrying a failed payment, or ended. */
 export type PlanStatus = "none" | "active" | "past_due" | "lapsed";
+/** A workspace's plan's state. Hersir Cloud says `active` without any plan too, with 0 seats: that is `none` here. `read_only`:
+ *  the plan ended less than 60 days ago; `lapsed`: longer ago, so its shared projects are deleted there. A failed payment
+ *  isn't in it (still `active`): the entitlement tells it (`teamPastDue`). */
+export type WorkspaceStatus = "none" | "active" | "read_only" | "lapsed";
 
 /** One of the account's workspaces (`GET /workspaces`). */
-export type Workspace = { id: string; name: string; role: WorkspaceRole; memberId: string; seats: number; status: PlanStatus };
+export type Workspace = { id: string; name: string; role: WorkspaceRole; memberId: string; seats: number; status: WorkspaceStatus };
 export type MemberDevice = { name: string; lastSeenAt: number | null };
 export type Member = { memberId: string; name: string; email: string; role: WorkspaceRole; joinedAt: number | null; devices: MemberDevice[] };
-export type Invite = { id: string; email: string; role: WorkspaceRole; expiresAt: number; sentAt: number | null; invitedBy: string | null };
-/** One event of the audit log: `member` null is Hersir Cloud itself. `ip` isn't part of its hash (cleared after 30 days). */
+/** An invite that waits (`GET …/invites` lists no other). */
+export type Invite = { id: string; email: string; role: WorkspaceRole; expiresAt: number; createdAt: number | null; invitedBy: string | null };
+/** One event of the audit log, as Hersir Cloud sends it: `member` null is Hersir Cloud itself, `device` the computer or
+ *  browser it came from. The names aren't part of its hash, nor is the IP address, which only the export has. */
 export type AuditEvent = {
-  seq: number; at: number | string; member: { member_id: string; name: string } | null; device: string | null; kind: string;
-  target_type: string | null; target_id: string | null; details: Record<string, unknown> | null; hash: string; ip?: string | null;
-  /** `at` as Unix ms, for the page; the hash covers `at` as Hersir Cloud sent it. */
-  when: number;
+  seq: number; id: string; at: number; member: { member_id: string; name: string | null } | null;
+  device: { device_id: string; name: string | null } | null; kind: string; target_type: string | null; target_id: string | null;
+  details: Record<string, unknown>; hash: string;
 };
-/** A signed daily head of the audit log: `key` is the public key it is signed with (base64). */
-export type AuditHead = { day: string; seq: number; hash: string; sig: string; key?: string };
+/** The audit log's end of a day (UTC), signed by Hersir Cloud the night after. */
+export type AuditHead = { day: string; seq: number; hash: string; sig: string };
+/** Where the log was cut once events were over a year old: the last deleted event, which the first one left chains on from. */
+export type AuditCheckpoint = { seq: number; hash: string };
 /** The account's own plan, from its entitlement. `validUntil`: when a cancelled plan ends, or when an ended one ended. */
 export type Personal = { plan: string; status: PlanStatus; validUntil: number | null; readOnlyUntil: number | null };
 /** One of the account's devices (`GET /devices`). */
@@ -39,12 +49,10 @@ export type AccountDevice = { id: string; name: string; kind: string; online: bo
 
 const ROLES: readonly WorkspaceRole[] = ["owner", "admin", "member", "viewer"];
 const role = (r: unknown): WorkspaceRole => (ROLES.includes(r as WorkspaceRole) ? r as WorkspaceRole : "viewer");
-const status = (s: unknown): PlanStatus => {
-  if (s === "active" || s === "trialing") return "active";
-  if (s === "past_due") return "past_due";
-  if (s === "lapsed" || s === "ended" || s === "canceled" || s === "cancelled" || s === "read_only") return "lapsed";
-  return "none";
-};
+const PLAN_STATUS: readonly PlanStatus[] = ["none", "active", "past_due", "lapsed"];
+const planStatus = (s: unknown): PlanStatus => (PLAN_STATUS.includes(s as PlanStatus) ? s as PlanStatus : "none");
+const workspaceStatus = (s: unknown, seats: number): WorkspaceStatus =>
+  (s === "read_only" || s === "lapsed" ? s : s === "active" && seats > 0 ? "active" : "none");
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 /** A time as Unix ms: a number, or an ISO 8601 string. */
 export const ms = (v: unknown): number | null => {
@@ -69,25 +77,18 @@ export async function request(d: WebDevice, method: string, path: string, body?:
   try { doc = raw.trim() ? JSON.parse(raw) : null; } catch { /* not JSON */ }
   if (!r.ok) {
     const { code, message } = refusalOf(doc);
-    const e = new CloudError(message || `Hersir Cloud answered ${r.status} to ${method} ${path}.`, r.status, code);
-    (e as CloudError & { body?: unknown }).body = doc;
-    throw e;
+    throw new CloudError(message || `Hersir Cloud answered ${r.status} to ${method} ${path}.`, r.status, code);
   }
   return text ? raw : doc;
 }
-
-/** The refusal's own body (`workspace_name`, `inviter` on an invite's), when there is one. */
-export const refusalBody = (e: unknown): Record<string, unknown> => {
-  const b = (e as { body?: unknown } | null)?.body;
-  return b && typeof b === "object" ? b as Record<string, unknown> : {};
-};
 
 const ws = (id: string) => `/workspaces/${encodeURIComponent(id)}`;
 
 export function toWorkspace(x: unknown): Workspace | null {
   const o = (x ?? {}) as Record<string, unknown>;
   if (typeof o.id !== "string" || !o.id) return null;
-  return { id: o.id, name: str(o.name) || "Workspace", role: role(o.role), memberId: str(o.member_id), seats: Number(o.seats) || 0, status: status(o.status) };
+  const seats = Number(o.seats) || 0;
+  return { id: o.id, name: str(o.name) || "Workspace", role: role(o.role), memberId: str(o.member_id), seats, status: workspaceStatus(o.status, seats) };
 }
 
 export async function workspaces(d: WebDevice): Promise<Workspace[]> {
@@ -127,9 +128,8 @@ export const leave = (d: WebDevice, id: string, memberId: string) => request(d, 
 function toInvite(x: unknown): Invite | null {
   const o = (x ?? {}) as Record<string, unknown>;
   if (typeof o.id !== "string") return null;
-  const by = o.invited_by;
-  const invitedBy = typeof by === "string" ? by : by && typeof by === "object" ? str((by as Record<string, unknown>).name) || null : null;
-  return { id: o.id, email: str(o.email), role: role(o.role), expiresAt: ms(o.expires_at) ?? 0, sentAt: ms(o.sent_at), invitedBy };
+  const by = o.invited_by as { name?: unknown } | null | undefined;
+  return { id: o.id, email: str(o.email), role: role(o.role), expiresAt: ms(o.expires_at) ?? 0, createdAt: ms(o.created_at), invitedBy: str(by?.name) || null };
 }
 
 export async function invites(d: WebDevice, id: string): Promise<Invite[]> {
@@ -148,18 +148,24 @@ export async function acceptInvite(d: WebDevice, token: string): Promise<Workspa
   return w;
 }
 
-/** A page of the audit log, newest first: the events before `before` (all, from the newest, without). */
-export async function audit(d: WebDevice, id: string, before?: number): Promise<{ events: AuditEvent[]; head: AuditHead | null }> {
+/** A page of the audit log, newest first: the events before `before` (all, from the newest, without). `head`: the latest
+ *  signed one; `checkpoint`: where a log older than a year was cut. */
+export async function audit(d: WebDevice, id: string, before?: number): Promise<{ events: AuditEvent[]; head: AuditHead | null; checkpoint: AuditCheckpoint | null }> {
   const q = new URLSearchParams({ limit: "100", ...(before ? { before: String(before) } : {}) });
-  const r = (await request(d, "GET", `${ws(id)}/audit?${q}`) ?? {}) as { events?: unknown; head?: unknown };
+  const r = (await request(d, "GET", `${ws(id)}/audit?${q}`) ?? {}) as { events?: unknown; head?: unknown; checkpoint?: unknown };
   const events = Array.isArray(r.events) ? r.events.filter((e): e is AuditEvent => !!e && typeof (e as AuditEvent).seq === "number") : [];
-  return { events: events.map((e) => ({ ...e, when: ms(e.at) ?? 0 })), head: toHead(r.head) };
+  return { events, head: toHead(r.head), checkpoint: toCheckpoint(r.checkpoint) };
+}
+
+function toCheckpoint(x: unknown): AuditCheckpoint | null {
+  const o = (x ?? {}) as Record<string, unknown>;
+  return typeof o.seq === "number" && typeof o.hash === "string" ? { seq: o.seq, hash: o.hash } : null;
 }
 
 export function toHead(x: unknown): AuditHead | null {
   const o = (x ?? {}) as Record<string, unknown>;
   if (typeof o.day !== "string" || typeof o.seq !== "number" || typeof o.hash !== "string" || typeof o.sig !== "string") return null;
-  return { day: o.day, seq: o.seq, hash: o.hash, sig: o.sig, ...(typeof o.key === "string" ? { key: o.key } : {}) };
+  return { day: o.day, seq: o.seq, hash: o.hash, sig: o.sig };
 }
 
 export async function auditHeads(d: WebDevice, id: string, since?: string): Promise<AuditHead[]> {
@@ -183,19 +189,36 @@ export async function checkout(d: WebDevice, body: { workspace_id?: string; seat
   return r.url;
 }
 
-/** Stripe's portal: the account's own billing, or a workspace's (its owner). */
+/** Stripe's portal: the account's own billing, or a workspace's (the owner whose account pays for it). */
 export async function portal(d: WebDevice, workspaceId?: string): Promise<string> {
-  const r = (await request(d, "POST", "/billing/portal", workspaceId ? { workspace_id: workspaceId } : {}) ?? {}) as { url?: unknown };
+  const r = (await request(d, "POST", "/billing/portal", workspaceId ? { workspace_id: workspaceId } : undefined) ?? {}) as { url?: unknown };
   if (typeof r.url !== "string" || !/^https?:\/\//.test(r.url)) throw new Error("Hersir Cloud didn't give Stripe's page.");
   return r.url;
 }
 
-/** The account's own plan, from its entitlement's payload (the signature is the computers' to check). */
-export async function personal(d: WebDevice): Promise<Personal> {
+/** The account's entitlement, from its payload (the signature is the computers' to check): its own plan (`personal`), or
+ *  the `team` plan of a workspace it has a seat in, whatever its own is. */
+async function entitlement(d: WebDevice): Promise<Personal> {
   const r = (await request(d, "GET", "/me/entitlements") ?? {}) as { payload?: unknown };
   let p: Record<string, unknown> = {};
-  try { p = typeof r.payload === "string" ? JSON.parse(r.payload) as Record<string, unknown> : (r.payload ?? r) as Record<string, unknown>; } catch { /* none */ }
-  return { plan: str(p.plan), status: status(p.status), validUntil: ms(p.valid_until), readOnlyUntil: ms(p.read_only_until) };
+  try { p = (typeof r.payload === "string" ? JSON.parse(r.payload) ?? {} : {}) as Record<string, unknown>; } catch { /* none */ }
+  return { plan: str(p.plan), status: planStatus(p.status), validUntil: ms(p.valid_until), readOnlyUntil: ms(p.read_only_until) };
+}
+
+/** What the account has of Hersir Personal. While a seat gives it the Team plan, Hersir Cloud tells that one and not
+ *  whether the account pays for a plan of its own as well: `none` here, and Plan and billing says the seat includes it. A
+ *  seat that ended ends as Hersir Personal does (`lapsed`, its backups kept 60 days). */
+export async function personal(d: WebDevice): Promise<Personal> {
+  const e = await entitlement(d);
+  if (e.plan !== "team" || e.status === "lapsed") return e;
+  return { ...e, status: "none", validUntil: null, readOnlyUntil: null };
+}
+
+/** Whether Stripe is retrying a failed payment of the account's workspaces. `GET /workspaces` says `active` meanwhile; the
+ *  entitlement gives the best plan of all the account has, so a `team` plan that is `past_due` means every one of them is. */
+export async function teamPastDue(d: WebDevice): Promise<boolean> {
+  const e = await entitlement(d);
+  return e.plan === "team" && e.status === "past_due";
 }
 
 export async function accountDevices(d: WebDevice): Promise<AccountDevice[]> {

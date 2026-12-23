@@ -71,7 +71,7 @@ import "../styles/teams.css";
 import "./web.css";
 import "./teams/teams.css";
 import { TEAMS_ON } from "../lib/teams";
-import { webPlace, wsHref } from "./teams/route";
+import { stripeReturn, webPlace, wsHref } from "./teams/route";
 import { startTeams, teamsEvent } from "./teams/store";
 import { cloudAnswer, cloudChanged, cloudClaimChanged, cloudOwns, cloudReconnected, startCloud } from "./teams/cloud";
 import { setAnsweredHere } from "../api";
@@ -84,6 +84,8 @@ const INVITE_KEY = "hersir-invite";
 let callback: URLSearchParams | null = null;
 /** HT-178: an old pairing link (`/pair#…`) opened the app: it says pairing isn't needed any more. */
 let oldPairLink = false;
+/** HT-186: back from Stripe (Checkout or the portal): the page the person left for it. */
+const fromStripe = stripeReturn(path, location.search, TEAMS_ON);
 if (path === "/invite") {
   // HT-137 (TW31 to TW37): the token leaves the address at once; with Teams off, the chat
   const t = new URLSearchParams(location.hash.replace(/^#/, "")).get("t");
@@ -96,6 +98,8 @@ if (path === "/invite") {
 } else if (path === "/callback") {
   callback = new URLSearchParams(location.search);
   history.replaceState(null, "", "/#/chat");
+} else if (fromStripe) {
+  history.replaceState(null, "", `/${fromStripe}`);
 }
 
 markWebApp();

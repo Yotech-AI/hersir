@@ -22,12 +22,12 @@ import {
   type Personal, type Workspace,
 } from "./api";
 import { Ask, Dotw, dayOf, goTo, message } from "./parts";
-import { refreshWorkspaces, useLoad, useWorkspaces } from "./store";
+import { refreshWorkspaces, useLoad, usePlanEpoch, useWorkspaces } from "./store";
 import { accountHref, wsHref, type AccountTab } from "./route";
 import { LeaveAsk, OnlyOwnerAsk } from "./Members";
 import {
-  BILLING_TEXT, DEVICES_FOOT, PAYMENT_ON_STRIPE, PERSONAL, PERSONAL_CANCELLED, PERSONAL_FAILED, PERSONAL_NONE, PERSONAL_ON, ROLE_NAMES, SECURITY_FOOT,
-  SECURITY_HEAD, STRIPE_AFTER, UPGRADE_TITLE, personalEnded,
+  BILLING_TEXT, DEVICES_FOOT, PAYMENT_ON_STRIPE, PAY_TWICE, PERSONAL, PERSONAL_CANCELLED, PERSONAL_FAILED, PERSONAL_NONE, PERSONAL_ON, PLAN_SOON, ROLE_NAMES,
+  SECURITY_FOOT, SECURITY_HEAD, STRIPE_AFTER, UPGRADE_TITLE, personalEnded,
 } from "./words";
 
 export const TAB_NAMES: Record<AccountTab, string> = { account: "Account", devices: "Devices", plan: "Plan and billing" };
@@ -98,8 +98,8 @@ function LinkOut({ href, title, sub, end, danger = false }: { href: string; titl
 /** What your place in a workspace gives you. */
 function seatOf(w: Workspace): string {
   if (w.role === "viewer") return "free: viewers need no seat.";
-  if (w.status === "active" || w.status === "past_due") return "your seat includes Hersir Personal.";
-  return w.status === "lapsed" ? "its Hersir Team ended." : "no Hersir Team yet.";
+  if (w.status === "active") return "your seat includes Hersir Personal.";
+  return w.status === "none" ? "no Hersir Team yet." : "its Hersir Team ended.";
 }
 
 /** Hersir Personal's text when a seat includes it and your own plan is off or ended. */
@@ -271,7 +271,8 @@ export function planState(p: Personal): { kind: "ok" | "fail" | "off"; text: str
 
 function PlanTab({ model, back }: { model: AccountModel; back: string | null }) {
   const { d, phone, hosts } = model;
-  const plan = useLoad(() => personal(d), []);
+  const planEpoch = usePlanEpoch();
+  const plan = useLoad(() => personal(d), [planEpoch]);
   const teams = useWorkspaces();
   const [upgrading, setUpgrading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -281,7 +282,7 @@ function PlanTab({ model, back }: { model: AccountModel; back: string | null }) 
     setErr(null);
     portal(d).then(goTo, (e) => { setErr(message(e)); setBusy(false); });
   };
-  const seat = TEAMS_ON ? (teams.list ?? []).find((w) => w.role !== "viewer" && (w.status === "active" || w.status === "past_due")) : undefined;
+  const seat = TEAMS_ON ? (teams.list ?? []).find((w) => w.role !== "viewer" && w.status === "active") : undefined;
   const owned = TEAMS_ON ? (teams.list ?? []).filter((w) => w.role === "owner") : [];
   const p = plan.data;
   const st = p ? planState(p) : null;
@@ -294,13 +295,15 @@ function PlanTab({ model, back }: { model: AccountModel; back: string | null }) 
   return (
     <>
       {back === "checkout" && p?.status === "active" && <div className="notice tm-ok" role="status"><Dotw kind="ok">{PERSONAL_ON}</Dotw></div>}
+      {back === "checkout" && p && p.status !== "active" && !seat && <div className="notice tm-ok" role="status"><Dotw kind="off">{PLAN_SOON}</Dotw></div>}
       {plan.error && !p && <p className="error-line" role="alert">{plan.error}</p>}
       {p && st && !phone && <PlanRows p={p} st={st} hosts={hosts} seat={seat?.name ?? null} busy={busy} err={err} onManage={manage} onUpgrade={() => setUpgrading(true)} />}
       {p && st && phone && (
         <section className="web-section tm-plan" aria-labelledby="tm-personal">
           <p className="tm-state"><Dotw kind={st.kind}>{st.text}</Dotw></p>
           <h2 id="tm-personal" className="tm-plan-name">{PERSONAL}</h2>
-          {p.status === "none" && seat && <p className="web-text">{coveredBy(seat.name)}</p>}
+          {p.status === "none" && seat && <><p className="web-text">{coveredBy(seat.name)}</p>
+            <div className="tm-rows">{billingRow(PAY_TWICE)}</div></>}
           {p.status === "none" && !seat && <><p className="web-text">{PERSONAL_NONE}</p>
             <button type="button" className="btn primary web-wide" onClick={() => setUpgrading(true)}>Upgrade</button>
             <p className="web-text tm-small">{PAYMENT_ON_STRIPE}</p></>}
@@ -323,8 +326,7 @@ function PlanTab({ model, back }: { model: AccountModel; back: string | null }) 
       {seat && (
         <section className="web-section" aria-labelledby="tm-through">
           <h2 id="tm-through" className="web-group">Through {seat.name}</h2>
-          <p className="web-text">Included in your seat in {seat.name}: Cloud Backup and Hersir on your other devices.{p?.status === "active" && !p.validUntil
-            ? ` Your own plan is paid too: cancel it on Stripe's page so you don't pay twice.` : ""}</p>
+          <p className="web-text">Included in your seat in {seat.name}: Cloud Backup and Hersir on your other devices.</p>
         </section>
       )}
       {owned.length > 0 && (
@@ -350,9 +352,7 @@ function PlanTab({ model, back }: { model: AccountModel; back: string | null }) 
 function teamState(w: Workspace): string {
   const seats = `${w.seats} ${w.seats === 1 ? "seat" : "seats"}`;
   if (w.status === "active") return `Hersir Team · ${seats}`;
-  if (w.status === "past_due") return `Hersir Team · payment failed`;
-  if (w.status === "lapsed") return "Hersir Team ended";
-  return "No plan yet";
+  return w.status === "none" ? "No plan yet" : "Hersir Team ended";
 }
 
 /** Plan and billing at a computer's width (HT-132's PB1 to PB5): Hersir Personal's row with its state's dot on the end,
@@ -381,6 +381,7 @@ function PlanRows({ p, st, hosts, seat, busy, err, onManage, onUpgrade }: {
       <div className="ws-rows">
         {row(PERSONAL, sub, <Dotw kind={st.kind}>{st.text}</Dotw>)}
         {p.status === "none" && !covered && row(null, PAYMENT_ON_STRIPE, upgradeBtn)}
+        {p.status === "none" && covered && row("Billing", PAY_TWICE, manageBtn("Manage billing"))}
         {p.status === "active" && row("Billing", cancelled ? "Renew it on Stripe's page; you come back here after." : BILLING_TEXT, manageBtn("Manage billing"))}
         {p.status === "past_due" && row("Billing", "Check your card on Stripe's page; you come back here after.", manageBtn("Check your card", true))}
         {p.status === "lapsed" && <>{!covered && row(null, PAYMENT_ON_STRIPE, upgradeBtn)}{row("Invoices", "On Stripe's page.", manageBtn("Manage billing"))}</>}
