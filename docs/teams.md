@@ -14,6 +14,29 @@ writes the new hash in the same change. A new column of the database is on neith
 and a test fails until then: put it on `local`, or on `shared` in a reviewed card. `gizai_core::sharing::SharingSchema`
 reads the file; the research behind it is `docs/research/hersir-cloud-teams.md`, sections 3.1, 3.2 and 5.2.
 
+## Hersir Cloud's contract, and the fake (HT-186)
+
+`PROTOCOL.md` of hersir-cloud (*Workspaces*, *Billing*, *The entitlement*) is the contract for every Teams call, field, error
+and event. The web app and the desktop follow it, and the fake Hersir Cloud (`crates/gizai-cloud-client/src/fake_workspaces.rs`)
+answers as the server does, sentence for sentence; what it doesn't play is at the top of that file. A change of a call goes
+into `PROTOCOL.md` first, then into the client and the fake in one card.
+
+- **Refusals**: an invite that doesn't work, whatever the reason, is `404 not_found`; no free seat and a workspace whose plan
+  ended are `402 plan_required`; the last owner's role or leaving is `422 invalid`. The screens show its sentence.
+- **A workspace's plan**: `active` with 0 seats is a workspace without a plan yet, `read_only` one whose plan ended less than
+  60 days ago (read, not changed: the changes wait in the outbox), `lapsed` one after that. A failed payment stays `active`;
+  the account's entitlement says `past_due`. Stripe comes back to `/w/<id>/plan?checkout=…` and `/account?checkout=…`.
+- **The audit log's check** (`src/web/teams/audit.ts`): each event's hash is SHA-256 of the hash before it (64 zeros first)
+  and the event's canonical JSON (keys sorted, no spaces) of `seq`, `id`, `workspace_id`, `at`, `member_id`, `device_id`,
+  `kind`, `target_type`, `target_id` and `details`. After a year the server deletes the oldest events and gives a `checkpoint
+  { seq, hash }`, where the check starts then. A head `{ day, seq, hash, sig }` is signed the night after its day; it carries
+  no key: the public key is built in with `VITE_HERSIR_AUDIT_KEY` (`HERSIR_WEB_AUDIT_KEY` of the repository,
+  `docs/RELEASING.md`). Without it the page checks the chain and says the signature can't be checked here yet.
+- **Trying it on the real server**: run hersir-cloud on this computer with `HERSIR_TEAMS=true`, a key from `php artisan
+  hersir:audit-key` and one from `php artisan hersir:entitlement-key --generate`; `php artisan hersir:comp --workspace=<id>
+  --seats=3` gives a workspace its plan, `php artisan audit:sign-heads --day=<day>` signs a day. A debug build of Hersir goes
+  there with `HERSIR_CLOUD_URL`, `HERSIR_CLOUD_CLIENT_ID` and `HERSIR_CLOUD_ENTITLEMENT_KEY`.
+
 ## Sharing a project from this computer (phase 2, HT-136)
 
 On the computer a project lives on, **Share with a workspace** (the project's page) sends its board to a Hersir Cloud
@@ -41,7 +64,8 @@ workspaces with your role, and opens or closes one on this computer. Both show o
   (`POST /workspaces/{ws}/changes`), on the ring (`ws.changed` on `private-workspace.<ws>`, which the doorbell joins for
   each open workspace), soon after a write that captured something, and every 30 seconds without either. A change
   Hersir Cloud refuses stays in `outbox()` with its reason, until **Try again** (an added row goes as it is now) or
-  **Drop**. `member.removed` takes the workspace off this computer; its projects stay here, no longer shared.
+  **Drop**. While the workspace's plan has ended (`402 plan_required`) its changes wait as they are, and the other
+  workspaces' go. `member.removed` takes the workspace off this computer; its projects stay here, no longer shared.
 - **Run summaries**: a run of a shared card keeps its `run_summaries` row up to date when it starts, gets its last
   commit and ends: the agent, your member id, this computer's name, the CLI and model, the times, status and outcome, the
   first 2,000 characters of its summary, its branch, pull request and last commit. Never its log, tool calls or diff.
@@ -66,13 +90,13 @@ box. Only with `TEAMS_ON`.
   `#/ws/<id>/card/<KEY-n>`. The workspace's side, its Overview and the phone's side menu list its shared projects.
 - **The cloud adapter** (`src/web/teams/cloud.ts`, `cloudRows.ts`): while a workspace's board or card shows, the web
   build's `invoke` answers the board's and card's reads (`list_tasks`, `get_task`, `get_team`, `list_comments`,
-  `task_activity`, `list_runs`, `live_runs` …) from the workspace's rows, never from your computer, and refuses what would
-  change a card, a comment, a label, a run or a pull request. The rows come from `GET …/projects/{project_id}/rows` and stay current from `GET …/changes?after=<seq>`:
-  on `ws.changed`, every 30 seconds while Reverb can't be reached, and once at each reconnect; `410 too_old` loads the rows
-  again.
-- **Which projects a workspace shares**: `GET /workspaces/{ws}/projects` → `[{ project_id, key, shared_by }]`, read again
-  with each change (a share or a stop puts nothing in the feed). HC-c's contract doesn't name this call yet; without it
-  the board shows no projects.
+  `task_activity`, `list_runs`, `live_runs` …) from the workspace's rows, never from your computer, and refuses what
+  would change a card, a comment, a label, a run or a pull request. The rows come from `GET
+  …/projects/{project_id}/rows` and stay current from `GET …/changes?after=<seq>`: on `ws.changed`, every 30 seconds
+  while Reverb can't be reached, and once at each reconnect; `410 too_old` loads the rows again.
+- **Which projects a workspace shares**: `GET /workspaces/{ws}/projects` → `[{ project_id, key, shared_by, created_at }]`, read
+  at first, with the rows. After it the feed says it: a share is a `shared_projects` insert, a stop a `shared_projects`
+  delete. While nothing is shared the feed isn't read.
 - **The fake Hersir Cloud** answers that call. The web harness (`src-tauri/examples/web_host.rs`) plays the sharing
   computer on its control port: `/teams/share`, `/teams/change`, `/teams/unshare`, `/teams/forget`, `/teams/ring` and
   `GET /teams/feed`.
@@ -90,13 +114,18 @@ Coordinator's rules are HT-e's second half (HT-140, below).
   Rename it to open the workspace's HT here." (risk 7).
 - **Applying** (`gizai_core::cloud_copy`): Hersir Cloud's changes are read on the ring and every 30 seconds, and written
   here with capture off, on a copy and on the computer that shared the project alike. A field with a change of this
-  computer still waiting keeps this computer's value. A row's `version` becomes the seq of its last change seen here, so
-  a change made on it says what it was based on (`base_version`); Hersir Cloud's `version` in its answer is that seq too.
+  computer still waiting keeps this computer's value. A shared card's `version` is Hersir Cloud's: the one its rows give, and
+  one more with each change of the card in the feed; a write here leaves it. A change of a description or of the acceptance
+  criteria says which version it was based on (`base_version`, `cloud_share::set_bases`), every other change nothing.
   `410 too_old` loads each shared project's rows again.
+- **No longer shared**: a `shared_projects` delete in the feed takes the copy off a member's computer (their branches and
+  worktrees stay); the computer the project lives on keeps it. A `404 not_found` alone never does: the server answers it for
+  everything while Teams is off there, so the copy goes only once the workspace's list doesn't have the project either.
 - **Members are actors** (`members`, `ALLOWED`): each member is a person actor with `id = member_id` on every copy, read
   when the workspace opens, at `members.changed`, at each reconnect and daily; `isYou` marks yours. A change going up
-  names your member actor where it named you on this computer, here too, so a card's assignee is the same id
-  everywhere; the Inbox counts a card assigned to your member actor as yours.
+  names your member actor where it named you on this computer, here too, so a card's assignee is the same id everywhere;
+  an agent as assignee stays on this computer (Hersir Cloud takes members only, and gets none); the Inbox counts a card
+  assigned to your member actor as yours.
 - **Writes** go through the outbox as the sharing computer's do. A card made in a shared project, on the sharing
   computer too, is `HT-?` until Hersir Cloud gives its number (`HT-?2`, `HT-?3` while more wait on one computer), and no
   run starts on it before. A number Hersir Cloud gave raises the project's next number here, so the cards of a project
@@ -110,24 +139,17 @@ Coordinator's rules are HT-e's second half (HT-140, below).
 - **Daily**: each shared project's rows against Hersir Cloud's, row by row (the contract's rows carry no version, so
   each row's fields are compared); when they differ, the project is loaded again from Hersir Cloud's copy. The audit
   log's signed heads are kept for owners and admins (`cloud_audit_heads`).
-- **The fake Hersir Cloud** follows HC-d's rules: every member's computer writes, by the role's `write` lists of
-  `sharing-schema.json` (a member deletes only the cards they made); `409 version` for a long text another computer
-  changed after the change's base; `409 deleted` ("HT-12 was deleted by Ana."); card numbers are the server's. It
-  answers `GET /workspaces/{ws}/members` and `GET …/audit/heads`; `set_member_name`, `add_audit_head` and
-  `set_row_field` set a test up.
-- **Phase 1's calls for app.hersir.dev (HT-137)**, in the same fake: `POST /workspaces`, `PATCH` and `DELETE
-  /workspaces/{ws}`, `PATCH` and `DELETE …/members/{member_id}` (remove, or leave yourself; `409 last_owner`), `POST`,
-  `GET` and `DELETE …/invites` (`409 member`, `409 no_seat`) and `POST /invites/accept` (`410 invite_used`, `410
-  invite_expired`, `403 invite_account`, `409 no_seat`), `GET …/audit?before=&limit=` and `POST …/audit/export` (CSV),
-  and `POST /billing/checkout` and `/billing/portal` with Stripe's pages played by the fake. Admin calls need the
-  authenticator's code (`WEB_CODE`): `403 code_required` without it or with a wrong one. The audit log is a hash chain:
-  each event's hash is SHA-256 of the hash before it (64 zeros first) and the event's canonical JSON (keys sorted, no
-  spaces) of `seq`, `at`, `member`, `device`, `kind`, `target_type`, `target_id` and `details`; a head `{ day, seq,
-  hash, sig, key }` is signed with Ed25519 over the canonical JSON of `{ workspace, day, seq, hash }`, with a test key
-  (`AUDIT_TEST_SEED`) until HC-a's `hersir:audit-key`. `GET …/audit/heads` adds the signed head of the chain's end
-  unless a test gave the heads (`add_audit_head`). `add_workspace_with`, `join`, `invite`, `expire_invite`,
-  `set_workspace_plan` and `tamper_audit_event` set a test up; the web harness (`src-tauri/examples/web_host.rs`) has
-  them on its control port under `/teams/…`.
+- **The fake Hersir Cloud**: every member's computer writes, by the role's `write` lists of `sharing-schema.json` (a member
+  deletes only the cards they made); a change is refused `version` when another one changed the same long text after its
+  base, and `deleted` ("HT-12 was deleted by Ana."); card numbers are the server's. `set_member_name`, `add_audit_head`,
+  `sign_audit_head`, `prune_audit` and `set_row_field` set a test up. The log has no signed head until one of them signs it,
+  as before the server's first night.
+- **The web app's calls (HT-137)**, in the same fake: workspaces, members, invites, the audit log with its export, and
+  `POST /billing/checkout` and `/billing/portal` with Stripe's pages played by the fake. Admin calls need the authenticator's
+  code (`WEB_CODE`): `403 code_required` without it or with a wrong one, `429 slow_down` after five wrong ones. `WEB_CODE`
+  may be used again unless a test asks for the server's rule (`codes_work_once`). `add_workspace_with`, `join`, `invite`,
+  `expire_invite`, `set_workspace_plan` and `tamper_audit_event` set a test up; the web harness
+  (`src-tauri/examples/web_host.rs`) has them on its control port under `/teams/…`.
 
 ## Take and claims: only the computer that took a shared card runs it (phase 3, HT-140)
 
@@ -137,14 +159,15 @@ Chief, your Coordinator or your agents, and not assigned to another member) and 
 (`gizai_core::cloud_claims::mine`). What this computer knows of each shared card's claim is kept in the settings
 (`cloud_claims`, by card), never shared; there is no migration.
 
-- **Take** (`takeCard`, `ALLOWED` like Run): this computer claims the card on Hersir Cloud (`POST /workspaces/{ws}/claims`
-  with no run). Of two takes at once exactly one wins; the other gets "Taken by Ana on PC" ("Taken by you on PC" for your
-  own member on another computer) and its agents, Chief and Coordinator leave the card. A card someone else assigned to
-  you waits for your Take; one you assign to yourself in Hersir is taken at once, as soon as Hersir Cloud took that change
-  (`claims::after_sent`). A card the Chief or a Coordinator makes in a shared project without an assignee is assigned to
-  you. Offline or signed out, nothing is taken. **Release** (`releaseCard`, `ALLOWED`) lets it go here, and so does
-  assigning it here to another member; refused while a run of it goes here. `cardClaim` (`ALLOWED`) says whose it is as
-  this computer knows it, or null. Event: `claims-changed`, with the card's id (null for several).
+- **Take** (`takeCard`, `ALLOWED` like Run): this computer claims the card on Hersir Cloud (`POST
+  /workspaces/{ws}/claims` with no run, which hersir-cloud takes since HC-29). Of two takes at once exactly one wins;
+  the other gets "Taken by Ana on PC" ("Taken by you on PC" for your own member on another computer) and its agents,
+  Chief and Coordinator leave the card. A card someone else assigned to you waits for your Take; one you assign to
+  yourself in Hersir is taken at once, as soon as Hersir Cloud took that change (`claims::after_sent`). A card the Chief
+  or a Coordinator makes in a shared project without an assignee is assigned to you. Offline or signed out, nothing is
+  taken. **Release** (`releaseCard`, `ALLOWED`) lets it go here, and so does assigning it here to another member;
+  refused while a run of it goes here. `cardClaim` (`ALLOWED`) says whose it is as this computer knows it, or null.
+  Event: `claims-changed`, with the card's id (null for several).
 - **Another computer's Take shows here** (HT-170): this computer reads Hersir Cloud's claims of each workspace open here
   (`GET /workspaces/{ws}/claims`, every role: `[{ task_id, member_id, device_name, expires_at }]`) at start, after a
   reconnect (its channel joined again), at once after every `claim.changed` (for the cards it names) and every 5 minutes
@@ -156,12 +179,13 @@ Chief, your Coordinator or your agents, and not assigned to another member) and 
   released, or a Take never run), another computer's listed claim replaces it. A card let go here that nobody holds stays
   let go. A listed claim is this computer's when it names your member and this computer's name. When the list can't be
   read after a `claim.changed`, another computer's claim of that card is forgotten, as before.
-- **A claim before every run**: a shared card starts (Run, Continue, the queue, the Chief) only when it is this computer's
-  and Hersir Cloud gives the claim now, before its worktree is made; the run's id goes with the claim once the run is
-  recorded. Offline: "HT-12 doesn't start: Hersir Cloud can't be reached, and a shared card starts only once Hersir Cloud
-  gives this computer its claim." The claim of a live run is renewed every 5 minutes (HC-d's lease is 30), and at once
-  after a reconnect or a `claim.changed` for it; it is released when the run ends, and the card stays taken here, so its
-  next column's agent claims it again. A release that couldn't go is tried again at the next renewal.
+- **A claim before every run**: a shared card starts (Run, Continue, the queue, the Chief) only when it is this
+  computer's and Hersir Cloud gives the claim now, before its worktree is made; the run's id goes with the claim once
+  the run is recorded. A claim that still names a run that ended here (its release couldn't go) is released first.
+  Offline: "HT-12 doesn't start: Hersir Cloud can't be reached, and a shared card starts only once Hersir Cloud gives
+  this computer its claim." The claim of a live run is renewed every 5 minutes (HC-d's lease is 30), and at once after a
+  reconnect or a `claim.changed` for it; it is released when the run ends, and the card stays taken here, so its next
+  column's agent claims it again. A release that couldn't go is tried again at the next renewal.
 - **Offline**: a run already going goes on. When Hersir Cloud says another computer holds the card now (its claim lapsed
   while this one was offline), the run stops if it still goes, its worktree and branch stay, and it says so: "Your run
   on HT-12 went on while you were offline, but Ben took the card. Its branch is kept."
@@ -172,9 +196,9 @@ Chief, your Coordinator or your agents, and not assigned to another member) and 
   workspace's; whether a column starts its cards by itself, and which agents work it, stay each computer's own.
 - **The fake Hersir Cloud** keeps claims with their 30-minute lease: `409 claimed` with `{ member_id, device_name,
   expires_at }`, renew and release for the claim's computer, `GET …/claims` with the live claims of the cards shared there
-  (HT-170), `claim.changed { task_id }` and the audit events `claim.taken`, `claim.released` and `claim.lapsed`;
-  `lapse_claim` (no `claim.changed`: a lapse shows at the next read), `take_as`, `claim_of` and `workspace_claim_events`
-  set a test up.
+  (HT-170), `claim.changed { task_id }` and the audit events `claim.taken`, `claim.released` and `claim.expired` (when the
+  server's `claims:expire` finds it: `expire_claims`); `lapse_claim` (no `claim.changed`: a lapse shows at the next read),
+  `take_as`, `claim_of` and `workspace_claim_events` set a test up.
 
 ## Teams on screen (phase 3, HT-142)
 
@@ -205,8 +229,8 @@ that writes, on either.
 - **Loading**: the store (`lib/useTeams.ts`) and the texts (`lib/teams.ts`) are in the start files; the sidebar's parts
   and Waiting for you's blocks load with `import()` once they show, so the start stays under `src/startChunks.test.ts`'s
   limit.
-- **A description someone changed while you wrote** (`components/teams/Conflict.tsx`): Hersir Cloud refused yours (`409
-  version`); `cardConflict` (`ALLOWED`) gives the refused change and your text. Above the text: Hersir Cloud's sentence,
+- **A description someone changed while you wrote** (`components/teams/Conflict.tsx`): Hersir Cloud refused yours
+  (`version`); `cardConflict` (`ALLOWED`) gives the refused change and your text. Above the text: Hersir Cloud's sentence,
   both versions side by side, **Keep Ana's** (the refused change is dropped) and **Use mine** (your text is saved again on
   the version the card has now, and the refused change is dropped).
 - **Settings → Hersir Cloud → Workspaces** and **Share with a workspace** in HT-134's final look: Open and Close on this
@@ -215,7 +239,7 @@ that writes, on either.
 - **app.hersir.dev, writable for members** (`src/web/teams/cloud.ts`, `SharedBoard.tsx`): cards drag between columns, Add a
   card makes one at the bottom of a column (Hersir Cloud numbers it), and the card page edits the title, description,
   acceptance criteria, priority and assignee (with Assign to me) and takes comments. Each is a change of `POST
-  /workspaces/{ws}/changes` with the web app's device id; a long text's `base_version` is the feed's place the tab has, so
+  /workspaces/{ws}/changes` with the web app's device id; a long text's `base_version` is the card's version the tab has, so
   a text someone changed meanwhile is refused rather than lost. After it the feed is read, and the computers hear
   `ws.changed`. Labels, Builds on, runs, files and archiving stay on the computers. A viewer's board keeps "You can only
   view Yotech's projects." under it.
@@ -300,8 +324,8 @@ HT-134's design notes are in `design/teams/` (its `README.md` names every frame 
 - **Assigned to you by** (TD21): a card that waits for your Take says who assigned it ("Assigned to you by Ana Ruiz"), from
   the card's activity; "Assigned to you" when that isn't known or you did it yourself.
 - **The notices** (TC02, TC05, TC06, TC07): the outbox sends each item's refusal code, workspace, card, table, row and your
-  text (`OutboxEntry`; HT-136's `OutboxItem` stays as it was). A card deleted on Hersir Cloud while you wrote (`409
-  deleted`) says so on its page with your text and Copy my text (Hersir Cloud has no call yet to restore a card, so
+  text (`OutboxEntry`; HT-136's `OutboxItem` stays as it was). A card deleted on Hersir Cloud while you wrote
+  (`deleted`) says so on its page with your text and Copy my text (Hersir Cloud has no call yet to restore a card, so
   there's no Restore). A comment the secret check held back says so under the comment, with Keep it here (its change is
   dropped; the comment stays here). Above the page, once: "You were removed from Yotech" (the `workspace-removed` event,
   with the workspace's name) and "You can only view Yotech's projects now" (your role went to Viewer), with Waiting to be
