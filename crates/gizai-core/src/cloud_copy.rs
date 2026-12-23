@@ -461,8 +461,8 @@ fn put_row(c: &Connection, table: &str, t: &SharedTable, row: &Map<String, Value
 }
 
 /// Deletes the row here, capture off: gone when nothing of this computer points at it, else marked deleted
-/// (`deleted_at`) and, with `blank`, its shared texts emptied. A table without `deleted_at` keeps a row that is still
-/// pointed at.
+/// (`deleted_at`) and, with `blank`, its shared texts emptied (HT-186: not a project's status, which can't be empty). A
+/// table without `deleted_at` keeps a row that is still pointed at.
 fn drop_row(c: &Connection, table: &str, t: &SharedTable, row_id: &str, blank: bool) -> Result<bool> {
     let keys = key_values(t, row_id);
     if !row_exists(c, table, t, &keys)? {
@@ -485,7 +485,7 @@ fn drop_row(c: &Connection, table: &str, t: &SharedTable, row_id: &str, blank: b
             if blank {
                 for f in &t.fields {
                     let Some((_, ty, not_null, _)) = cols.iter().find(|c| &c.0 == f) else { continue };
-                    let keep = f.ends_with("_id") || ["identifier", "key", "state_category", "sort_key", "category", "deleted_at"].contains(&f.as_str());
+                    let keep = f.ends_with("_id") || ["identifier", "key", "status", "state_category", "sort_key", "category", "deleted_at"].contains(&f.as_str());
                     if ty.contains("TEXT") && !keep {
                         sets.push(format!("{} = {}", q(f), if *not_null { "''" } else { "NULL" }));
                     }

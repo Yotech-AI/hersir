@@ -229,7 +229,7 @@ pub fn take(st: &AppState, task_id: &str) -> Result<CardClaim, String> {
             Err(crate::workspaces::NOT_A_MEMBER.into())
         }
         Err(e) if offline(&e) => Err(take_offline(&c.identifier)),
-        Err(e) => Err(crate::cloud::refused(st, e)),
+        Err(e) => Err(crate::workspaces::refused(st, e)),
     }
 }
 
@@ -249,7 +249,7 @@ pub fn release(st: &AppState, task_id: &str) -> Result<(), String> {
                 return Ok(());
             }
             Err(e) if offline(&e) || matches!(e, CloudError::NotFound { .. }) => {}
-            Err(e) => return Err(crate::cloud::refused(st, e)),
+            Err(e) => return Err(crate::workspaces::refused(st, e)),
         }
     }
     match theirs {
@@ -302,7 +302,7 @@ pub fn before_run(st: &AppState, task_id: &str) -> Result<Option<SharedCard>, St
             Err(crate::workspaces::NOT_A_MEMBER.into())
         }
         Err(e) if offline(&e) => Err(start_offline(&c.identifier)),
-        Err(e) => Err(crate::cloud::refused(st, e)),
+        Err(e) => Err(crate::workspaces::refused(st, e)),
     }
 }
 
@@ -440,7 +440,7 @@ pub fn read(st: &AppState, ws: &str, only: Option<&[String]>) -> Result<(), Stri
             crate::workspaces::removed(st, ws);
             return Ok(());
         }
-        Err(e) => return Err(crate::cloud::refused(st, e)),
+        Err(e) => return Err(crate::workspaces::refused(st, e)),
     };
     let listed: Vec<Listed> = listed.into_iter()
         .map(|c| Listed { task_id: c.task_id, member_id: c.member_id, device_name: c.device_name, expires_at: c.expires_at })

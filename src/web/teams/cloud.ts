@@ -459,7 +459,15 @@ export function cloudAnswer(cmd: string, args: Record<string, unknown>): Promise
 /** A change going up (the contract with HC-d). */
 type Out = { id: string; tbl: string; row_id: string; op: "insert" | "update" | "delete"; cols: R.Row | null; base_version: number | null };
 
-const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
+/** A new row's or change's id: a random UUID, which Hersir Cloud asks for, also in a browser without `randomUUID`. */
+const newId = (): string => {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const hex = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+};
 
 /** The card's fields a patch changes, by the shared column they are. What isn't shared (Testing, Screenshots) isn't. */
 const FIELDS: Record<string, string> = {

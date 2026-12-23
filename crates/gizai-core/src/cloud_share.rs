@@ -52,12 +52,13 @@ pub const KEEP_SENT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const LONG_TEXTS: [&str; 2] = ["description_md", "acceptance_md"];
 
 /// HT-186: a shared card's `version` is Hersir Cloud's: a write here, which adds one to it as to any row's, leaves it as it
-/// is. A card made in a shared project has none there until Hersir Cloud took it: 0.
+/// is. A card made in a shared project has none there until Hersir Cloud took it: 0, which the second trigger writes and the
+/// first leaves (any other write here adds one, so it never gives 0).
 const VERSION_TRIGGER: &str = "
 DROP TRIGGER IF EXISTS temp.cloud_version_update;
 DROP TRIGGER IF EXISTS temp.cloud_version_insert;
 CREATE TEMP TRIGGER cloud_version_update AFTER UPDATE ON main.tasks
-WHEN NEW.version IS NOT OLD.version AND NOT EXISTS (SELECT 1 FROM temp.cloud_capture_off)
+WHEN NEW.version IS NOT OLD.version AND NEW.version <> 0 AND NOT EXISTS (SELECT 1 FROM temp.cloud_capture_off)
      AND EXISTS (SELECT 1 FROM cloud_projects WHERE project_id = NEW.project_id) BEGIN
   UPDATE tasks SET version = OLD.version WHERE id = NEW.id;
 END;
