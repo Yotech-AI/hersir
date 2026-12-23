@@ -523,6 +523,7 @@ const CLIENT = "8b3aae4b-0f6e-451d-a356-a4917dd4094f";
 const VAPID = "BPT1f0rzkCJZauiDkE6AzNEnGHz0mHiXwEjvXXC0xWWmEUPwjEpTcGxDZGWgj1SfYSkvYJHPpHh9QK9Wqc1dZmc";
 const CLIENT_STEP = "Hersir Cloud's client id for the PWA (HERSIR_WEB_CLIENT_ID)";
 const VAPID_STEP = "Hersir Cloud's VAPID public key (HERSIR_WEB_VAPID_PUBLIC_KEY)";
+const AUDIT_STEP = "Hersir Cloud's audit key (HERSIR_WEB_AUDIT_KEY)";
 const WHERE = "(Settings → Secrets and variables → Actions → Variables)";
 
 // A stand-in build as npm run build:web leaves it with both: the page's script holds both, the service worker the key.
@@ -649,6 +650,7 @@ describe("Release builds: the job build web's client id and VAPID key (GA-422)",
       "Hersir Cloud's R2 endpoint (HERSIR_WEB_R2)",
       CLIENT_STEP,
       VAPID_STEP,
+      AUDIT_STEP,
       "Build (npm run build:web)",
       "Pack hersir-web-X.Y.Z.zip",
     ]);
@@ -663,6 +665,7 @@ describe("Release builds: the job build web's client id and VAPID key (GA-422)",
       HERSIR_WEB_R2: "${{ steps.r2.outputs.r2 }}",
       VITE_HERSIR_WEB_CLIENT_ID: "${{ steps.client.outputs.id }}",
       VITE_VAPID_PUBLIC_KEY: "${{ steps.vapid.outputs.key }}",
+      VITE_HERSIR_AUDIT_KEY: "${{ steps.audit.outputs.key }}",
     });
     for (const name of ["vars.HERSIR_WEB_CLIENT_ID", "vars.HERSIR_WEB_VAPID_PUBLIC_KEY"]) expect(workflow.split(name), name).toHaveLength(2);
     expect(workflow).not.toMatch(/secrets\.HERSIR_WEB/);
@@ -682,6 +685,53 @@ describe("Release builds: the job build web's client id and VAPID key (GA-422)",
     const header = workflow.split("\non:")[0];
     for (const name of ["HERSIR_WEB_R2", "HERSIR_WEB_CLIENT_ID", "HERSIR_WEB_VAPID_PUBLIC_KEY"]) expect(header).toContain(name);
     expect(header).toContain("A release stops without\n# any of the three.");
+  });
+
+  // HT-186: the audit log's public key is Teams', which is off in a release: without it a release goes on
+  describe.runIf(unix)("the audit log's public key (HT-186)", () => {
+    const script = stepRun(workflow, AUDIT_STEP);
+    const step = (value) => runStep(script, folder("audit"), { GITHUB_EVENT_NAME: "release", AUDIT: value });
+    const audit = () => generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("base64");
+
+    it("comes from the variable, and the PWA reads it by the name the build gives it", () => {
+      expect(stepEnv(workflow, AUDIT_STEP)).toEqual({ AUDIT: "${{ vars.HERSIR_WEB_AUDIT_KEY }}" });
+      expect(script).not.toContain("${{");
+      expect(web).toContain("        id: audit\n");
+      expect(read("src/web/teams/audit.ts")).toContain("import.meta.env?.VITE_HERSIR_AUDIT_KEY");
+    });
+
+    it("a real Ed25519 public key goes to the build, and is never printed: the private seed has the same form", () => {
+      for (let i = 0; i < 5; i++) {
+        const key = audit();
+        const r = step(key);
+        expect(r.status, r.out).toBe(0);
+        expect(r.outputs).toEqual({ key });
+        expect(r.out).not.toContain(key);
+      }
+    });
+
+    it("without it the build goes on, with a warning that names it", () => {
+      const r = step("");
+      expect(r.status, r.out).toBe(0);
+      expect(r.outputs).toEqual({});
+      expect(r.out).toMatch(/^::warning::The repository has no variable HERSIR_WEB_AUDIT_KEY, /);
+    });
+
+    it("another form stops the build, without printing it", () => {
+      const key = audit();
+      for (const bad of [key.slice(0, 43), `${key}=`, ` ${key}`, `${key}\n`, key.replace("=", ""), `HERSIR_AUDIT_KEY=${key}`, Buffer.alloc(64, 7).toString("base64")]) {
+        const r = step(bad);
+        expect(r.status, JSON.stringify(bad)).toBe(1);
+        expect(r.outputs).toEqual({});
+        expect(r.out).toMatch(/^HERSIR_WEB_AUDIT_KEY isn't /);
+        expect(r.out).not.toContain(bad.trim());
+      }
+    });
+  });
+
+  it("Teams stays off in every build GitHub makes: no workflow turns VITE_HERSIR_TEAMS on (HT-186)", () => {
+    const dir = new URL("../.github/workflows/", import.meta.url);
+    for (const f of readdirSync(dir)) expect(readFileSync(new URL(f, dir), "utf8"), f).not.toContain("VITE_HERSIR_TEAMS");
   });
 
   // Both steps, run with bash as GitHub runs them, for each event.

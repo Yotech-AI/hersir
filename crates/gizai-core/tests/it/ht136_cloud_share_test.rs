@@ -102,9 +102,13 @@ fn a_share_sends_only_the_projects_rows_and_only_the_listed_fields() {
     let schema = SharingSchema::load().unwrap();
     for (tbl, rows) in &start.rows {
         for row in rows {
-            assert_listed(&schema, tbl, row);
+            // a row's version may go beside its fields (HT-186, PROTOCOL.md: "only the schema's fields (and `version`)")
+            let mut row = row.clone();
+            row.as_object_mut().unwrap().remove("version");
+            assert_listed(&schema, tbl, &row);
         }
     }
+    // a row's version may go along, which isn't one of its fields (HT-186)
     let text = serde_json::to_string(&start.rows).unwrap();
     assert_nothing_local(&text);
     assert!(!text.contains(&s.other) && !text.contains(&theirs) && !text.contains("Not shared") && !text.contains("Stays here"), "{text}");
@@ -245,6 +249,14 @@ fn the_secret_check_finds_well_known_secret_shapes() {
         made("ghp", "_Zx8Kq2Lm9Vb4Nc7Hd1Gf6Js3Pw5Rt0Ye8Ua2I"),
         made("AKIA", "QAQAQAQA7TESTONL"),
         made("sk_li", "ve_Qq8Zx2Lm9Vb4Nc7Hd1Gf6Jt"),
+        // HT-186: every shape Hersir Cloud refuses, so none leaves this computer to be refused there
+        made("rk_te", "st_Qq8Zx2Lm9Vb4Nc7Hd1Gf6Jt"),
+        made("sk-pr", "oj-Zx8Kq2Lm9Vb4Nc7Hd1Gf6"),
+        made("glp", "at-Zx8Kq2Lm9Vb4Nc7Hd1Gf6"),
+        made("np", "m_Zx8Kq2Lm9Vb4Nc7Hd1Gf6Js3Pw5Rt0Ye8Ua2"),
+        made("AI", "zaZx8Kq2Lm9Vb4Nc7Hd1Gf6Js3Pw5Rt0Ye8Ua"),
+        made("xox", "b-1234567890-Zx8Kq2Lm9Vb4"),
+        made("AS", "IAQAQAQAQA7TESTONL"),
         "ANTHROPIC_API_KEY=Zx8Kq2Lm9Vb4Nc7Hd1Gf6Js3Pw5".to_string(),
         "export DATABASE_PASSWORD=\"x9Kq2Lm8Vb4Nc7Hd1Gf6Js3P\"".to_string(),
     ] {
@@ -260,6 +272,10 @@ fn the_secret_check_leaves_ordinary_text_alone() {
         "Commit 1de1782a9f3c4b2e8d7f6a5b4c3d2e1f0a9b8c7d is on main",
         "Card id 123e4567-e89b-12d3-a456-426614174000",
         "NODE_ENV=production",
+        // HT-186: as Hersir Cloud, a `.env` line with a commit, a branch or a link isn't one
+        "COMMIT=1de1782a9f3c4b2e8d7f6a5b4c3d2e1f0a9b8c7d",
+        "BRANCH=hersir/ht-186-teams-follows-the-real-hersir-cloud",
+        "APP_URL=https://app.hersir.dev/w/0197a3c2/plan",
         "The task-description-for-the-sign-in-page",
         "sk-ant-",
         "Ask the risk-assessment team about it",

@@ -2,7 +2,7 @@
 // cloud.test.ts (HT-138) reads it. For a member and up (HC-d) each write is one change of `POST /workspaces/{ws}/changes`
 // `{ device_id, sharing_version, changes: [{ id, tbl, row_id, op, cols, base_version }] }`: the card's title, description,
 // acceptance criteria, priority and assignee (Assign to me too), a move, a comment and Add a card; a description's or
-// acceptance criteria's `base_version` is the tab's place in the feed; then the feed is read, so the change shows here as
+// acceptance criteria's `base_version` is the card's version on Hersir Cloud (HT-186); then the feed is read, so the change shows here as
 // on every computer. A refusal rejects with Hersir Cloud's sentence, as it is. A viewer, or a tab that doesn't know its
 // role, writes nothing: every write rejects with READ_ONLY and nothing is sent. What only a computer has (labels, runs,
 // files, archive) stays READ_ONLY for a member too. Every column sent is on the sharing schema's list.
@@ -38,8 +38,8 @@ function rows(): Record<string, Record<string, unknown>[]> {
     ],
     tasks: [
       { id: "t-1", project_id: P, identifier: "KADE-1", title: "Sign-in page", description_md: "Old text", state_id: "s-todo", sort_key: "a0", priority: 2,
-        assignee_actor_id: "m-ben" },
-      { id: "t-2", project_id: P, identifier: "KADE-2", title: "Board on the web", state_id: "s-todo", sort_key: "a1", priority: 2 },
+        assignee_actor_id: "m-ben", version: 7 },
+      { id: "t-2", project_id: P, identifier: "KADE-2", title: "Board on the web", state_id: "s-todo", sort_key: "a1", priority: 2, version: 1 },
     ],
     comments: [],
   };
@@ -55,8 +55,10 @@ function take(c: Change) {
   f.feed.push({ seq: f.seq, id: c.id, member_id: "m-you", agent: null, tbl: c.tbl, row_id: c.row_id, op: c.op, cols });
   const list = (f.rows[c.tbl] ??= []);
   const row = list.find((r) => r.id === c.row_id);
-  if (row) Object.assign(row, cols); else list.push({ id: c.row_id, ...cols });
-  return { id: c.id, seq: f.seq, version: f.seq, ...(cols.identifier ? { identifier: cols.identifier } : {}) };
+  // each row counts its own versions (HT-186); the feed doesn't say them
+  const version = (Number(row?.version) || 0) + 1;
+  if (row) Object.assign(row, cols, { version }); else list.push({ id: c.row_id, ...cols, version });
+  return { id: c.id, seq: f.seq, version, ...(cols.identifier ? { identifier: cols.identifier } : {}) };
 }
 
 function serve(url: string, init?: RequestInit): Response {
@@ -128,14 +130,22 @@ describe("a member writes on the board and the card", () => {
     expect((await card("t-1")).title).toBe("Sign-in page, with Google");
   });
 
-  it("a description and acceptance criteria carry the tab's place in the feed as base_version; priority doesn't", async () => {
+  it("a description and acceptance criteria carry the card's own version as base_version, one more with each change of it; priority doesn't", async () => {
     await asMember();
     await read("update_task", { id: "t-1", patch: { descriptionMd: "New text" } });
-    expect(last()).toMatchObject({ cols: { description_md: "New text" }, base_version: 3 });
+    expect(last()).toMatchObject({ cols: { description_md: "New text" }, base_version: 7 });
     await read("update_task", { id: "t-1", patch: { acceptanceMd: "- [ ] Works" } });
-    expect(last()).toMatchObject({ cols: { acceptance_md: "- [ ] Works" }, base_version: 4 });
+    expect(last()).toMatchObject({ cols: { acceptance_md: "- [ ] Works" }, base_version: 8 });
     await read("update_task", { id: "t-1", patch: { priority: 1 } });
     expect(last()).toMatchObject({ cols: { priority: 1 }, base_version: null });
+    // someone else's change of this card counts, another card's doesn't
+    take({ id: "x1", tbl: "tasks", row_id: "t-1", op: "update", cols: { title: "Renamed" }, base_version: null });
+    take({ id: "x2", tbl: "tasks", row_id: "t-2", op: "update", cols: { title: "Another" }, base_version: null });
+    cloud.cloudChanged(WS, { seq: f.seq });
+    await vi.waitFor(async () => expect((await card("t-1")).title).toBe("Renamed"));
+    await read("update_task", { id: "t-1", patch: { acceptanceMd: "- [x] Works" } });
+    expect(last()).toMatchObject({ base_version: 11 });
+    await read("update_task", { id: "t-1", patch: { acceptanceMd: "- [ ] Works" } });
     const t = await card("t-1");
     expect([t.descriptionMd, t.acceptanceMd, t.priority]).toEqual(["New text", "- [ ] Works", 1]);
   });
@@ -248,6 +258,39 @@ describe("a viewer writes nothing (criterion 4, on the web)", () => {
     await expect(addCard(WS, P, "s-todo", "Nope")).rejects.toThrow(READ_ONLY);
     expect(f.posts).toEqual([]);
     expect(f.calls.filter((c) => c.startsWith("POST"))).toEqual([]);
+  });
+});
+
+describe("a workspace whose plan ended (HT-186)", () => {
+  it("is read, not written: every write rejects and nothing is sent, for its owner too", async () => {
+    startCloud({ device, relayUp: () => true, relay: () => {} });
+    setCloudRole(WS, "owner", "m-you", true);
+    setCloudScope(WS);
+    await read("list_tasks", { filter: { projectId: P } });
+    expect(cloudWrites(WS)).toBe(false);
+    await expect(read("update_task", { id: "t-1", patch: { title: "X" } })).rejects.toThrow(READ_ONLY);
+    await expect(addCard(WS, P, "s-todo", "Nope")).rejects.toThrow(READ_ONLY);
+    expect(f.posts).toEqual([]);
+    expect((await card("t-1")).title).toBe("Sign-in page");
+  });
+});
+
+describe("a share and a stop in the feed (HT-186)", () => {
+  it("a shared_projects entry is no row, and a project shared again loads its new rows", async () => {
+    await asMember();
+    f.rows.tasks![0]!.title = "Shared again";
+    f.seq += 2;
+    f.feed.push({ seq: f.seq - 1, id: "s1", member_id: "m-ben", agent: null, tbl: "shared_projects", row_id: P, op: "delete", cols: null });
+    f.feed.push({ seq: f.seq, id: "s2", member_id: "m-ben", agent: null, tbl: "shared_projects", row_id: P, op: "insert", cols: { key: "KADE" } });
+    cloud.cloudChanged(WS, { seq: f.seq });
+    await vi.waitFor(async () => expect((await card("t-1")).title).toBe("Shared again"));
+    const rowsReads = f.calls.filter((c) => c.endsWith("/rows")).length;
+    expect(rowsReads).toBe(2);
+    // read once: it doesn't load again with each change after
+    take({ id: "x3", tbl: "tasks", row_id: "t-1", op: "update", cols: { title: "Then renamed" }, base_version: null });
+    cloud.cloudChanged(WS, { seq: f.seq });
+    await vi.waitFor(async () => expect((await card("t-1")).title).toBe("Then renamed"));
+    expect(f.calls.filter((c) => c.endsWith("/rows")).length).toBe(rowsReads);
   });
 });
 

@@ -29,6 +29,11 @@ fn project(id: &str, key: &str) -> NewSharedProject {
     NewSharedProject { project_id: id.into(), key: key.into(), sharing_version: version(), rows }
 }
 
+/// A change's id, which Hersir Cloud takes only as a UUID (HT-186).
+fn cid(n: u32) -> String {
+    format!("00000000-0000-4000-8000-{n:012}")
+}
+
 fn change(id: &str, tbl: &str, row_id: &str, op: &str, cols: Value) -> ChangeOut {
     ChangeOut { id: id.into(), tbl: tbl.into(), row_id: row_id.into(), op: op.into(), cols: if cols.is_null() { None } else { Some(cols) }, base_version: None }
 }
@@ -75,22 +80,24 @@ fn changes_are_accepted_in_order_or_refused_with_the_contracts_errors() {
     c.api.share_project(&w.id, &project("p1", "KADE")).unwrap();
 
     let a = send(&c.api, &c.device_id, &w.id, vec![
-        change("c1", "tasks", "t2", "insert", json!({ "project_id": "p1", "identifier": "KADE-2", "title": "Profile" })),
-        change("c2", "tasks", "t1", "update", json!({ "title": "Sign-in page, round 2" })),
-        change("c3", "comments", "k1", "insert", json!({ "task_id": "t1", "body_md": concat!("sk-ant", "-api03-Zx8Kq2Lm9Vb4Nc7Hd1Gf6Js3Pw5Rt0Ye8Ua2Io4") })),
-        change("c4", "tasks", "t1", "update", json!({ "worktree_setup": "npm ci" })),
+        change(&cid(1), "tasks", "t2", "insert", json!({ "project_id": "p1", "identifier": "KADE-2", "title": "Profile" })),
+        change(&cid(2), "tasks", "t1", "update", json!({ "title": "Sign-in page, round 2" })),
+        change(&cid(3), "comments", "k1", "insert", json!({ "task_id": "t1", "body_md": concat!("sk-ant", "-api03-Zx8Kq2Lm9Vb4Nc7Hd1Gf6Js3Pw5Rt0Ye8Ua2Io4") })),
+        change(&cid(4), "tasks", "t1", "update", json!({ "worktree_setup": "npm ci" })),
     ]).unwrap();
-    assert_eq!(a.accepted.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["c1", "c2"]);
+    assert_eq!(a.accepted.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), [cid(1), cid(2)]);
     assert!(a.accepted[0].seq < a.accepted[1].seq, "in order");
-    let why: BTreeMap<_, _> = a.refused.iter().map(|r| (r.id.as_str(), r.error.as_str())).collect();
-    assert_eq!(why, BTreeMap::from([("c3", "looks_secret"), ("c4", "invalid")]));
+    let why: BTreeMap<_, _> = a.refused.iter().map(|r| (r.id.clone(), r.error.as_str())).collect();
+    assert_eq!(why, BTreeMap::from([(cid(3), "looks_secret"), (cid(4), "invalid")]));
     // the same change again gets its first answer
-    let again = send(&c.api, &c.device_id, &w.id, vec![change("c1", "tasks", "t2", "insert", json!({ "project_id": "p1", "title": "Profile" }))]).unwrap();
+    let again = send(&c.api, &c.device_id, &w.id, vec![change(&cid(1), "tasks", "t2", "insert", json!({ "project_id": "p1", "title": "Profile" }))]).unwrap();
     assert_eq!(again.accepted[0].seq, a.accepted[0].seq);
 
     // the feed, and 410 too_old once it forgot
     let feed = c.api.changes(&w.id, 0, 500).unwrap();
-    assert_eq!(feed.changes.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), ["c1", "c2"]);
+    // the share itself is in it too, as `shared_projects` (HT-186)
+    assert_eq!((feed.changes[0].tbl.as_str(), feed.changes[0].row_id.as_str(), feed.changes[0].op.as_str()), ("shared_projects", "p1", "insert"));
+    assert_eq!(feed.changes[1..].iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), [cid(1), cid(2)]);
     assert_eq!(feed.last_seq, a.accepted[1].seq);
     c.fake.forget_changes(&w.id, a.accepted[1].seq);
     let e = c.api.changes(&w.id, 0, 500).unwrap_err();
@@ -98,25 +105,25 @@ fn changes_are_accepted_in_order_or_refused_with_the_contracts_errors() {
     assert!(c.api.changes(&w.id, a.accepted[1].seq, 500).is_ok());
 
     // deleted, then changed: 409 deleted
-    send(&c.api, &c.device_id, &w.id, vec![change("c5", "tasks", "t2", "delete", Value::Null)]).unwrap();
-    let a = send(&c.api, &c.device_id, &w.id, vec![change("c6", "tasks", "t2", "update", json!({ "title": "x" }))]).unwrap();
+    send(&c.api, &c.device_id, &w.id, vec![change(&cid(5), "tasks", "t2", "delete", Value::Null)]).unwrap();
+    let a = send(&c.api, &c.device_id, &w.id, vec![change(&cid(6), "tasks", "t2", "update", json!({ "title": "x" }))]).unwrap();
     assert_eq!(a.refused[0].error, "deleted");
 
     // HT-139 (HC-d, phase 3): every member's computer writes, another computer of the same account too
     let (laptop, laptop_id) = computer(&c, &c.account_id());
-    let a = send(&laptop, &laptop_id, &w.id, vec![change("c7", "tasks", "t1", "update", json!({ "title": "from the laptop" }))]).unwrap();
+    let a = send(&laptop, &laptop_id, &w.id, vec![change(&cid(7), "tasks", "t1", "update", json!({ "title": "from the laptop" }))]).unwrap();
     assert_eq!((a.accepted.len(), a.refused.len()), (1, 0), "{:?}", a.refused);
 
     // a viewer: 403 role, with the contract's sentence
     c.fake.set_role(&w.id, &c.account_id(), "viewer");
-    let e = send(&c.api, &c.device_id, &w.id, vec![change("c8", "tasks", "t1", "update", json!({ "title": "y" }))]).unwrap_err();
+    let e = send(&c.api, &c.device_id, &w.id, vec![change(&cid(8), "tasks", "t1", "update", json!({ "title": "y" }))]).unwrap_err();
     assert!(ws::is(&e, "role") && e.status() == Some(403), "{e:?}");
-    assert!(e.to_string().contains("Your role in Yotech can't do this."), "{e}");
+    assert!(e.to_string().contains("You can only view Yotech's projects now."), "{e}");
     c.fake.set_role(&w.id, &c.account_id(), "owner");
 
     // an older sharing version than Hersir Cloud takes: 426 update_hersir
     c.fake.set_sharing_versions(version() + 1, version() + 1);
-    let e = send(&c.api, &c.device_id, &w.id, vec![change("c9", "tasks", "t1", "update", json!({ "title": "z" }))]).unwrap_err();
+    let e = send(&c.api, &c.device_id, &w.id, vec![change(&cid(9), "tasks", "t1", "update", json!({ "title": "z" }))]).unwrap_err();
     assert!(ws::is(&e, "update_hersir") && e.status() == Some(426), "{e:?}");
 
     // removed from the workspace: 403 not_member

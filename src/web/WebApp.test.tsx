@@ -40,7 +40,7 @@ vi.mock("../components/phone/PhoneChat", async (importOriginal) => {
 // (`teamsList.now`: the list a test gives)
 const teamsList: { now: unknown[] | null } = { now: null };
 vi.mock("./teams/store", async (orig) => ({ ...(await orig<Record<string, unknown>>()), useWorkspaces: () => ({ list: teamsList.now, error: null }),
-  useMembersEpoch: () => 0 }));
+  useMembersEpoch: () => 0, usePlanEpoch: () => 0 }));
 
 // HT-146: what waits for you, as the Places bar and the Waiting for you placeholder read it
 const waitList: { now: unknown[] | null } = { now: null };
