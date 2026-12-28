@@ -1022,22 +1022,6 @@ describe("the corner: a row per block, the one you are at open", () => {
     expect(folds).toBe(0);
   });
 
-  it("it is as wide as the room beside the chat's column, 300 to 360, and starts folded with less", () => {
-    // the column is 808 wide with 24 of padding; the corner is 16 from the edge
-    expect(w8.cornerWidth(1600, 808)).toBe(360);
-    expect(w8.cornerWidth(1520, 808)).toBe(356);
-    // a 1710 wide Mac with the side bar open: 1462 beside it
-    expect(w8.cornerWidth(1462, 806)).toBe(328);
-    expect(w8.cornerWidth(1408, 808)).toBe(300);
-    expect(w8.cornerWidth(1406, 808)).toBeNull();
-    expect(w8.cornerWidth(900, 852)).toBeNull();
-    // it never comes nearer than 8 to the column's text, whose right edge is 24 inside the column
-    for (const [pane, col] of [[1600, 808], [1520, 808], [1462, 806], [1408, 808]]) {
-      const left = pane - 16 - w8.cornerWidth(pane, col)!, text = (pane + col) / 2 - 24;
-      expect(left - text, `${pane}`).toBeGreaterThanOrEqual(8);
-    }
-  });
-
   it("a question whether a tool may run that holds up an answer (the Chief's, a Coordinator's) has no card; an agent run's has", () => {
     const ask = (o: Partial<Waiting>): Waiting => ({ id: "permission:r1:q1", kind: "permission", title: "The Chief asks to use Read", since: 1, links: [], ...o });
     expect(w8.holdsAnswer(ask({}))).toBe(true);

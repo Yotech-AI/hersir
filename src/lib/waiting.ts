@@ -100,14 +100,6 @@ export const isChiefItem = (w: Pick<Waiting, "id" | "kind">): boolean => (w.kind
 /** The pill above the text box: "3 waiting for you". */
 export const waitingCount = (n: number): string => `${n} waiting for you`;
 
-/** Jeffrey's boss: on a computer what waits floats in the chat's bottom right corner, 16 from the edge. Its width: the room
- *  beside the chat's column (`col` wide, in a pane `pane` wide), which keeps it 8 from the column's text (24 inside the
- *  column), up to 360. Null below 300: it starts folded to its head, and covers the chat once you open it. */
-export const cornerWidth = (pane: number, col: number): number | null => {
-  const room = Math.floor((pane - col) / 2);
-  return room >= 300 ? Math.min(360, room) : null;
-};
-
 /** HT-17: a question whether a tool may run that holds up an answer of the Chief's or a Coordinator's ("Waiting for your OK
  *  below"): the sheet above the text box takes it before any ask. An agent run's is about its card. */
 export const holdsAnswer = (w: Pick<Waiting, "kind" | "card">): boolean => w.kind === "permission" && !w.card;

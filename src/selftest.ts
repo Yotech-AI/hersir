@@ -1544,12 +1544,12 @@ export async function chatArchiveProbe() {
 /** HT-62, against prep_chats' data, where the Chief's question "Which database?" waits in the main chat (Chat 1), and (HT-83)
  * the demo data's GFW-2, in Review, waits for your review. The question waits in the sheet above the text box, which the pill
  * doesn't count: it says "1 waiting for you", so the block to hide is GFW-2's Ready for review. Phase a:
- * Hide for later in its block's head takes the block out of Waiting for you (on a computer in the chat's corner); the pill still says "1 waiting for you"
+ * Hide for later in its block's head takes the block out of Waiting for you (on a computer above the text box, opened); the pill still says "1 waiting for you"
  * and has Show 1 hidden, and localStorage (hersir.waiting.hidden) keeps it. Phase b, a restart on the same WebKit storage:
  * the block is still hidden, with the same pill; Show 1 hidden brings it back, marked current and in view, the button goes
  * and nothing is kept any more. */
-/** Jeffrey's boss: on a computer Waiting for you floats in the chat's corner, folded when the window leaves it no room beside
- *  the chat (the cage's 1280 does): open it, as its button does. */
+/** Jeffrey (2026-12-22): on a computer Waiting for you is the pill above the text box, closed at first: open it, as its button
+ *  does. */
 function openWaitingCorner() { q<HTMLButtonElement>(".waiting-corner.folded .wf-fold")?.click(); }
 
 export async function waitingHideProbe(phase: "a" | "b") {
@@ -8161,7 +8161,7 @@ export async function boardSummaryProbe() {
 }
 
 /** HT-84: the cards to review, against prep_review_block's SHOP-1 (#88, mergeable) and SHOP-2 (#91, conflicts) in Review,
- *  their pull requests from its fake gh: one block under Waiting for you (on a computer in the chat's corner, opened), "Ready for review" with "2 cards", a row
+ *  their pull requests from its fake gh: one block under Waiting for you (on a computer above the text box, opened), "Ready for review" with "2 cards", a row
  *  per card with its title, #number and GitHub's icon, the identifier and "branch → base", QA passed, the lines and files;
  *  SHOP-2's "Conflicts" in the failed colour and its Merge off with why, SHOP-1's Merge on; the pill counts 2 and steps to
  *  the block once ("1 of 1"). In dark and in light the block follows the theme, and a still of each goes to GZ_SHOTS

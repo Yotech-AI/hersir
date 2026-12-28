@@ -11,7 +11,7 @@ import type { ChatItem, Member, Waiting } from "../../types";
 
 const h = vi.hoisted(() => ({ calls: [] as [string, unknown[]][], items: [] as unknown[] | null, waits: [] as unknown[], set: [] as boolean[],
   files: [] as string[], cleared: 0, typed: "", enter: null as null | ((md: string) => void), working: false,
-  bar: null as null | { onAnswer: (t: string) => void }, section: null as null | { onAnswer: (item: string, text: string) => Promise<void> } }));
+  bar: null as null | { onAnswer: (t: string) => void }, sheet: null as null | { onAnswer: (item: string, text: string) => Promise<void> } }));
 vi.mock("react", async (orig) => {
   const R = await orig<typeof import("react")>();
   // the composer's text, as the thread reaches it; its files are the composer's own (HT-85: from its draft, see `thread`).
@@ -50,7 +50,7 @@ vi.mock("./Answering", async (orig) => {
 });
 vi.mock("./WaitingForYou", async (orig) => {
   const real = await orig<typeof import("./WaitingForYou")>();
-  return { ...real, WaitingForYou: (p: Parameters<typeof real.WaitingForYou>[0]) => { h.section = p; return real.WaitingForYou(p); } };
+  return { ...real, WaitingAsk: (p: Parameters<typeof real.WaitingAsk>[0]) => { h.sheet = p; return real.WaitingAsk(p); } };
 });
 
 const { ChatThread } = await import("./ChatThread");
@@ -80,7 +80,7 @@ beforeEach(() => {
   resetDrafts();
   stopCleared();
   stopCleared = onDraftCleared("c1", () => { h.cleared++; });
-  Object.assign(h, { calls: [], items: [], waits: [asks()], set: [], files: [], cleared: 0, typed: "", enter: null, working: false, bar: null, section: null });
+  Object.assign(h, { calls: [], items: [], waits: [asks()], set: [], files: [], cleared: 0, typed: "", enter: null, working: false, bar: null, sheet: null });
 });
 
 describe("Answer on HT's Coordinator's question, in the main chat", () => {
@@ -129,24 +129,21 @@ describe("Answer on HT's Coordinator's question, in the main chat", () => {
   });
 });
 
-// the ask waits in the sheet above the text box; a card on hold beside it keeps Waiting for you, with its blocks' answers, on
-// the page (on a computer it is drawn in the corner only when something is in it)
-const HELD: Waiting = { id: "hold:t9", kind: "hold", title: "Hersir trimmed has a card on hold", text: "Why", since: 1, links: [] };
-
-describe("a ready answer on a block under Waiting for you", () => {
+// the ask waits in the sheet above the text box, whose ready answers go as Waiting for you's blocks' do
+describe("a ready answer in the sheet above the text box", () => {
   it("for HT's Coordinator's question goes as its answer, and the main chat doesn't show itself answering", async () => {
-    h.waits = [HELD, asks({ answers: ["CSV", "JSON"] })];
+    h.waits = [asks({ answers: ["CSV", "JSON"] })];
     thread();
-    await h.section!.onAnswer("q1", "CSV");
+    await h.sheet!.onAnswer("q1", "CSV");
     expect(h.calls).toEqual([["sendChat", ["c1", "CSV", null, [], "q1"]]]);
     expect(h.set).toEqual([]);
   });
 
   it("for what the Chief asked, the main chat shows itself answering, as before", async () => {
     h.items = [chiefAsks()];
-    h.waits = [HELD, asks({ id: "m1", title: "The Chief asks", answers: ["CSV"] })];
+    h.waits = [asks({ id: "m1", title: "The Chief asks", answers: ["CSV"] })];
     thread();
-    await h.section!.onAnswer("m1", "CSV");
+    await h.sheet!.onAnswer("m1", "CSV");
     expect(h.calls).toEqual([["sendChat", ["c1", "CSV", null, [], "m1"]]]);
     expect(h.set).toEqual([true]);
   });
