@@ -330,6 +330,26 @@ async fn a_hand_over_that_comes_while_an_answer_is_written_waits_for_that_answer
     assert_eq!(t.jobs(&thread), ["ci"]);
 }
 
+/// HT-188: what the status bar's chips, the Projects tab and the Coordinators on screen read: a Coordinator at work while it
+/// answers, and idle once its answer is done, also while the job it started goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_coordinator_that_only_waits_for_its_job_is_idle_on_every_screen() {
+    let t = setup().await;
+    let says = || {
+        let c = gizai_lib::coordinator::states(&t.st).unwrap().into_iter().find(|c| c.project_id == t.ht).unwrap();
+        let bar = serde_json::to_value(gizai_lib::status_bar::status_bar(&t.st).unwrap()).unwrap();
+        let chip = bar.as_array().unwrap().iter().find(|s| s["project"]["id"] == t.ht.as_str()).unwrap()["state"].as_str().unwrap().to_string();
+        (c.state, c.working, chip)
+    };
+    t.hand("JOB ci SLOW 2").await;
+    t.until("it to be at work", || says() == ("working".to_string(), true, "working".to_string())).await;
+    t.within(SOON, "its answer", || t.from_ht().len() == 1).await;
+    let thread = t.thread();
+    t.until("its thread to be free", || !t.live(&thread)).await;
+    assert_eq!(t.jobs(&thread), ["ci"], "the job goes on");
+    assert_eq!(says(), ("idle".to_string(), false, "idle".to_string()));
+}
+
 // ---- the next message ----
 
 async fn the_next_message_goes_into_the_same_session(held: &str) {

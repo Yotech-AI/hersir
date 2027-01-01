@@ -252,7 +252,14 @@ describe("background jobs (HT-187)", () => {
 - when your message can't go into that session (you changed Runs on, say, or it doesn't react within 10 seconds), Hersir stops the job and answers in a resumed session. The chat says "The background job was stopped to answer your message.";
 - a job can run for at most 4 hours after the last answer. Then Hersir stops it, and the chat says so.
 
+While a job runs, a quiet row at the end of its conversation says what it is and for how long, like "Background job: Watch CI · 12 min", with **Stop job**, which ends that job. With more than three jobs, "and 2 more" opens the rest. A Coordinator's conversation shows its own jobs, and the rows are on your phone and at app.hersir.dev too.
+
 Stop during an answer also ends the jobs that answer's session runs. Quitting Hersir ends them too.`);
+  });
+
+  it("the row it describes is the one on screen (HT-188)", () => {
+    const rows = read("src/components/chat/ChatJobs.tsx");
+    for (const words of ["Background job: ${job.what}", ">Stop job</BusyButton>", "and ${more} more", "const SHOWN = 3;"]) expect(rows).toContain(words);
   });
 
   it("the line it quotes is the one the chat gets", () => {
