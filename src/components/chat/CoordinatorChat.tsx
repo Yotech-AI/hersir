@@ -15,6 +15,7 @@
 // - HT-71: the Chief chat's view: a line with the day starts each day, it follows what comes in (HT-60: your scroll up stops
 //   it, and Jump to the latest shows), and it has one scroll bar, the conversation's. Waiting for you, its pill, the bar
 //   for what the Chief asked and the Coordinators' pill stay the Chief chat's own.
+// - HT-188: the background jobs of its own thread, as a quiet row each at the conversation's end, with Stop job (ChatJobs).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { messageCoordinator, runsOnDefaults, setCoordinatorRunsOn, stopChat, threadRunsOn } from "../../api";
@@ -32,6 +33,7 @@ import type { EditorHandle } from "../MarkdownEditor";
 import { MarkdownView } from "../MarkdownView";
 import { MessageGroup, RESUME, endsStopped } from "./ChatMessage";
 import { ChatQueue } from "./ChatQueue";
+import { ChatJobs } from "./ChatJobs";
 import { Composer, coordinatorWords, useFileCheck, type ChatButtons, type ComposerText } from "./Composer";
 import { RunsOnPill } from "./RunsOnPill";
 import { useChat } from "./useChat";
@@ -208,6 +210,7 @@ export function CoordinatorChatBody({ projectKey }: { projectKey: string }) {
             <MessageGroup g={{ side: "agent", key: "live", at: Date.now(), author: name, items: [] }} live={liveBits} />
           )}
           {threadId && <ChatQueue queue={queue} threadId={threadId} working={working} pending={pending} onError={setSendError} />}
+          <ChatJobs threadId={threadId} onError={fail} />
         </div>
       </div>
       {list && (
