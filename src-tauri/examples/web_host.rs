@@ -41,7 +41,7 @@
 //! <w>", after the chat you write in is kept) and `/item?word=<w>[&thread=<id>]` has the Chief ask "Question <w>" in a chat
 //! (the one you write in by default), an item that waits for you; `/settle` dismisses every item that waits.
 //! HT-188: `/jobs?on=true` puts PC's chats on the fake whose answers leave background jobs running
-//! (`crates/gizai-agents/tests/fake-claude-jobs.py`: `JOB <id>` in a message starts one), `on=false` on the usual one again, and
+//! (`crates/gizai-agents/tests/fake-claude-jobs.py`: `JOB <id>` in a message starts one), `on=false[&since=<on=true's since>]` on the usual one again, without the main chat's messages since then, and
 //! `/end-job?id=<id>[&wake=<words>]` ends a job; with `wake` the chat then gets an answer of its own about it.
 //!
 //! HT-137, Teams on app.hersir.dev (values percent-decoded): `POST /teams/workspace?name=<n>[&status=none|active|past_due|
@@ -390,12 +390,21 @@ mod harness {
                 Ok(json!({ "id": added.item.id, "thread": thread }))
             }
             // HT-188 QA: PC's chats run on the fake whose answers leave background jobs (`JOB <id>` in a message starts one),
-            // or on the usual one again (`on=false`, once no job runs: the jobs' process ends with the last one).
+            // or on the usual one again (`on=false`, once no job runs: the jobs' process ends with the last one). `on=true`
+            // answers with the time; given back as `since`, the main chat's messages from then on go, so the specs that
+            // share that chat find it as it was.
             "/jobs" => {
                 let on = query.get("on").map(String::as_str) != Some("false");
                 let bin = if on { FAKE_JOBS } else { FAKE_CHAT };
                 gizai_core::settings::set(&pc.db, "claude_bin", &bin.to_string()).map_err(|e| e.to_string())?;
-                Ok(json!({ "on": on }))
+                if let Some(since) = query.get("since").and_then(|s| s.parse::<i64>().ok()).filter(|_| !on) {
+                    let main = gizai_lib::chat::main_chat(pc)?.id;
+                    pc.db.write(None, |w| {
+                        w.conn().execute("DELETE FROM chat_messages WHERE thread_id = ?1 AND created_at >= ?2", (&main, since))?;
+                        Ok(())
+                    }).map_err(|e| e.to_string())?;
+                }
+                Ok(json!({ "on": on, "since": gizai_core::ids::now_ms() }))
             }
             // HT-188 QA: the job `id` ends; with `wake`, the chat then gets an answer of its own about it, which does what
             // those words say ("SLOW 3", percent-decoded).

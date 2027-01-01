@@ -18,17 +18,20 @@ const SIZES = [
   { name: "a computer's width", phone: false, use: { viewport: { width: 1100, height: 800 } } },
 ] as const;
 
-async function post(request: APIRequestContext, path: string) {
+async function post(request: APIRequestContext, path: string): Promise<{ since: number }> {
   const r = await request.post(`${CONTROL}${path}`);
   expect(r.ok(), `POST ${path}: ${r.status()} ${await r.text()}`).toBe(true);
+  return (await r.json()) as { since: number };
 }
 const endJob = (page: Page, id: string, wake?: string) => post(page.request, `/end-job?id=${id}${wake === undefined ? "" : `&wake=${encodeURIComponent(wake)}`}`);
 /** A job's id no other test has. */
 const unique = (what: string) => `${what}${randomBytes(4).toString("hex")}`;
 
 const problems = new WeakMap<Page, string[]>();
-test.beforeAll(async ({ request }) => { await post(request, "/jobs?on=true"); });
-test.afterAll(async ({ request }) => { await post(request, "/jobs?on=false"); });
+// the specs share PC's one chat: what was written here goes again, as the others count on how long it is
+let since = 0;
+test.beforeAll(async ({ request }) => { since = (await post(request, "/jobs?on=true")).since; });
+test.afterAll(async ({ request }) => { await post(request, `/jobs?on=false&since=${since}`); });
 test.beforeEach(async ({ page }) => {
   const seen: string[] = [];
   problems.set(page, seen);
