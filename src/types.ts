@@ -1032,6 +1032,10 @@ export type ChatStep = "starting" | "thinking" | "writing" | "tool" | "compactin
  *  "asking". A change comes as a "step" ChatEvent. */
 export type ChatStatus = { threadId: string; runId: string; draft: string; tool?: string | null; seq: number;
   startedAt: number; step: ChatStep; stepSince: number; stepTool?: string };
+/** HT-187: a command that runs in the background in a chat, started by an answer there; the answer itself may be done. `jobId`: its
+ *  id for stop_chat_job; `what`: its description, else the first line of its command, at most 200 characters; `startedAt`: ms since
+ *  1970. */
+export type ChatJob = { threadId: string; jobId: string; what: string; startedAt: number };
 /** A message sent while the Team Lead answers; `held`: it waits for Send now instead of going when the answer is done. */
 export type QueuedMessage = { id: string; threadId: string; bodyMd: string; createdAt: number; updatedAt: number; held: boolean;
   /** The files added to it; they go with it. */

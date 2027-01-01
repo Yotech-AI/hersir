@@ -1130,6 +1130,17 @@ pub async fn stop_chat(st: State<'_, AppState>, thread_id: String) -> R<()> {
 /// Chat answers being written right now, with their text so far. Memory only: on the async runtime.
 #[tauri::command]
 pub async fn chat_live(st: State<'_, AppState>) -> R<Vec<chat::ChatStatus>> { Ok(chat::live(&st)) }
+
+/// HT-187: the commands a chat's Claude Code runs in the background now, in every chat, the oldest first. Each change of the list
+/// comes as `chat-changed`.
+#[tauri::command]
+pub async fn chat_jobs(st: State<'_, AppState>) -> R<Vec<chat::ChatJob>> { Ok(chat::jobs(&st)) }
+
+/// HT-187: Stop on one of them: only that one ends. No error when it has ended already.
+#[tauri::command]
+pub async fn stop_chat_job(st: State<'_, AppState>, thread_id: String, job_id: String) -> R<()> {
+    chat::stop_job(&st, &thread_id, &job_id).await
+}
 /// The agent that answers on the Chat page, if any.
 #[tauri::command]
 pub async fn chat_agent(st: State<'_, AppState>) -> R<Option<team::Member>> {

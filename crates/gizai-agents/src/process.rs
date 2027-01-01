@@ -270,6 +270,11 @@ impl Answers {
         self.said.lock().unwrap_or_else(|e| e.into_inner()).resting = false;
     }
 
+    /// HT-187: whether a line can still go in: its CLI reads stdin, which isn't closed.
+    pub fn reads(&self) -> bool {
+        self.tx.is_some() && !self.said.lock().unwrap_or_else(|e| e.into_inner()).closed
+    }
+
     /// HT-187: nothing more goes in: stdin closes, so a CLI that has nothing left to do ends.
     pub fn finish(&self) {
         self.close();
@@ -366,8 +371,9 @@ impl Pace {
         });
     }
 
-    /// The process only waits for a background job: no time counts until `go_on`.
-    fn rest(&self) {
+    /// The process only waits for a background job: no time counts until `go_on`. The reader says so as the turn ends; whoever
+    /// reads the events does too, as `begin` may have come after that.
+    pub fn rest(&self) {
         self.clock.send_if_modified(|c| match c.since.take() {
             Some(t) => { c.used += t.elapsed(); true }
             None => false,

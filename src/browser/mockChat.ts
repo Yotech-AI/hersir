@@ -193,6 +193,9 @@ const ANSWERS: Record<string, (args: Row) => unknown> = {
   pending_actions: () => structuredClone(state.pending),
   send_chat: send,
   chat_live: live,
+  // HT-187: the demo's answers run nothing in the background
+  chat_jobs: () => [],
+  stop_chat_job: () => null,
   editor_folders: () => [structuredClone(KADE_FOLDER)],
   editor_versions: ({ folder, paths }) => (paths as string[]).map((p) => (folder === KADE_FOLDER.id && p in FILES ? "demo" : "")),
   editor_read: opened,

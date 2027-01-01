@@ -94,6 +94,17 @@ pub fn verify(db: &Db, token: &str) -> Result<Option<TokenGrant>> {
     })
 }
 
+/// HT-187: a valid token stays valid for at least `ttl_ms` from now: a chat's Claude Code that stayed for a background job gives
+/// another answer, or waits for that job. Never shorter than it was, and nothing for a lasting, revoked or expired one.
+pub fn extend(db: &Db, token: &str, ttl_ms: i64) -> Result<()> {
+    let now = ids::now_ms();
+    db.write(None, |w| {
+        w.conn().execute("UPDATE api_tokens SET expires_at=max(expires_at, ?2) WHERE token_sha256=?1 AND revoked_at IS NULL AND expires_at > ?3",
+                         rusqlite::params![hash(token), now.saturating_add(ttl_ms), now])?;
+        Ok(())
+    })
+}
+
 pub fn revoke(db: &Db, token: &str) -> Result<()> {
     db.write(None, |w| {
         w.conn().execute("UPDATE api_tokens SET revoked_at=?2 WHERE token_sha256=?1 AND revoked_at IS NULL", rusqlite::params![hash(token), ids::now_ms()])?;

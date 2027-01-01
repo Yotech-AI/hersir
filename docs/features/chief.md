@@ -331,7 +331,18 @@ When a project's linked folder has dependencies behind main (`vendor/` or `node_
 
 Each of the Chief's answers has a time and a tool-call limit, and so do each Coordinator's answers, its board checks and its looks at an agent's question. Set them in Settings → Runs: Minutes and Tool calls per chat answer, 15 and 60 unless you change them (5 to 240 minutes, 20 to 500 tool calls).
 
-A change counts from the next answer, and an answer that stops at a limit says which one.
+A change counts from the next answer, and an answer that stops at a limit says which one. Time that only waits for a background job doesn't count.
+
+## Background jobs
+
+On Claude Code, the Chief and the Coordinators can start a command that goes on in the background, such as a long build. Their answer is done when its text is done, also while that job still runs:
+
+- your next message, or a request the Chief hands on, goes into the same session right away, as a new answer with its own time and tool calls, and the job goes on;
+- when the job ends, they may write a new answer about it. A Coordinator's goes to the main chat too when the job came from a request the Chief handed on;
+- when your message can't go into that session (you changed Runs on, say, or it doesn't react within 10 seconds), Hersir stops the job and answers in a resumed session. The chat says "The background job was stopped to answer your message.";
+- a job can run for at most 4 hours after the last answer. Then Hersir stops it, and the chat says so.
+
+Stop during an answer also ends the jobs that answer's session runs. Quitting Hersir ends them too.
 
 ## Cards beside the chat
 

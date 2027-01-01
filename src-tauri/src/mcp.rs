@@ -189,9 +189,30 @@ async fn pipe_connection(st: AppState, pipe: NamedPipeServer, me: Arc<gizai_mcp:
 pub struct Turns {
     /// Run → its tree; None while its Claude Code is starting.
     trees: Mutex<HashMap<String, Option<Tree>>>,
-    /// Wakes the connections waiting for a tree (`admits`).
+    /// HT-187: by the run its token names, what a Claude Code that stayed after its answer for a background job does now. None
+    /// for every other turn: its calls are its own run's.
+    now: Mutex<HashMap<String, Now>>,
+    /// Wakes the connections waiting for a tree (`admits`), HT-187: and the calls waiting for an answer (`run_now`).
     changed: tokio::sync::Notify,
 }
+
+/// HT-187: what a chat's Claude Code that gives more than one answer does (`Turns::now`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Now {
+    /// It writes an answer, recorded as this run: its calls are this run's.
+    Answers(String),
+    /// Its next answer is about to start: a call waits for it.
+    Starts,
+    /// Between two answers, while a background job runs: nothing it calls may change anything.
+    Rests,
+}
+
+/// HT-187: how long a call that acts waits for an answer to start, between two answers (`Now::Rests`): Claude Code can make a
+/// call before Hersir has read that its next turn began.
+const ANSWER_WAIT: Duration = Duration::from_secs(5);
+
+/// HT-187: why a tool that acts isn't run between two answers.
+const BETWEEN_ANSWERS: &str = "This wasn't run: no answer of yours is under way in the chat now, so nothing changed. Call it again in your next answer.";
 
 /// How long a connection waits for its turn's tree: Claude Code starts the shim only after Gizai started Claude Code, so
 /// this is only ever a moment.
@@ -225,6 +246,37 @@ impl Turns {
             }
         }
     }
+
+    /// HT-187: the run a call belongs to, for a token whose scope names `run`: that one, or the answer its Claude Code writes now
+    /// when it stayed after that one for a background job. A call that `acts` between two answers waits for the next to start, a
+    /// moment when none is about to, and is refused when none does.
+    pub(crate) async fn run_now(&self, run: &str, acts: bool) -> Result<String, String> {
+        let until = tokio::time::Instant::now() + ANSWER_WAIT;
+        let mut waited = false;
+        loop {
+            let changed = self.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            let now = self.now.lock().unwrap().get(run).cloned();
+            match now {
+                // the process ended while the call waited for an answer
+                None if waited => return Err(BETWEEN_ANSWERS.into()),
+                None => return Ok(run.to_string()),
+                Some(Now::Answers(r)) => return Ok(r),
+                // what only reads changes nothing, so it needs no answer
+                Some(_) if !acts => return Ok(run.to_string()),
+                Some(Now::Starts) => changed.await,
+                Some(Now::Rests) => if tokio::time::timeout_at(until, changed).await.is_err() { return Err(BETWEEN_ANSWERS.into()) },
+            }
+            waited = true;
+        }
+    }
+}
+
+/// HT-187: what the Claude Code of `run`'s turn does now, when it stays after that turn for a background job.
+pub(crate) fn turn_now(st: &AppState, run: &str, now: Now) {
+    st.chat.turns.now.lock().unwrap().insert(run.to_string(), now);
+    st.chat.turns.changed.notify_waiters();
 }
 
 /// GA-266: the turn of `run` is about to give its token out: from now on the token works only for a process in the
@@ -242,6 +294,7 @@ pub fn bind_turn(st: &AppState, run: &str, tree: Tree) {
 /// On Windows this lets go of the turn's job.
 pub fn end_turn(st: &AppState, run: &str) {
     st.chat.turns.trees.lock().unwrap().remove(run);
+    st.chat.turns.now.lock().unwrap().remove(run);
     st.chat.turns.changed.notify_waiters();
 }
 
