@@ -376,6 +376,9 @@ remote_commands! {
     read chat_clis = commands::chat_clis [st] ();
     write stop_chat = commands::stop_chat [st] (thread_id: String) @ Chat(thread_id);
     read chat_live = commands::chat_live [st] ();
+    // HT-187: the commands a chat runs in the background, and Stop on one of them
+    read chat_jobs = commands::chat_jobs [st] ();
+    write stop_chat_job = commands::stop_chat_job [st] (thread_id: String, job_id: String) @ Chat(thread_id);
     read chat_agent = commands::chat_agent [st] ();
     write dismiss_chat = commands::dismiss_chat [app st] (thread_id: String) @ Chat(thread_id);
     read pending_actions = commands::pending_actions [st] (thread_id: String);

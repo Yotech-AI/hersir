@@ -1,7 +1,10 @@
 //! Claude Code `stream-json` lines with `--include-partial-messages` → what the Chat page needs: text as it is
 //! written (deltas), finished text blocks, tool calls with their id and full input, tool results, the end. HT-61: also
 //! what the answer does now (`Step`, kept by `Steps`): a thinking block or a tool call that starts, Claude Code compacting
-//! the conversation, and a call the API refused that it tries again.
+//! the conversation, and a call the API refused that it tries again. HT-187: and the commands it runs in the background, which
+//! may go on after its turn (`Jobs`), with where a turn ends and the next one starts in one process (`TurnLines`).
+use std::collections::{HashMap, HashSet};
+
 use serde::Serialize;
 use serde_json::Value;
 
@@ -44,7 +47,35 @@ pub enum ChatEvent {
     /// HT-63: Claude Code took in a user line from stdin and echoes it (`--replay-user-messages`: a `user` line with `isReplay`
     /// true): the line's `uuid` when it gave one, and its text. The prompt's own line comes back so too, without a uuid.
     Replayed { uuid: Option<String>, text: String },
+    /// HT-187: every background job that runs now (`{"type":"system","subtype":"background_tasks_changed"}`), each time that
+    /// changes: it replaces the list before it. Those Claude Code calls `ambient` are left out.
+    Jobs { jobs: Vec<JobLine> },
+    /// HT-187: a task started (`task_started`): the tool use it came from, what it is in words, and whether it runs in the
+    /// background (None: the line doesn't say). Not an `ambient` one.
+    JobStarted { id: String, tool_use_id: Option<String>, what: String, task_type: String, background: Option<bool> },
+    /// HT-187: a task changed (`task_updated`): it moved to the background, or (`ended`) it runs no more.
+    JobUpdated { id: String, background: Option<bool>, ended: bool },
+    /// HT-187: a task ended (`task_notification`).
+    JobEnded { id: String },
+    /// HT-187 (`TurnLines`): a turn starts in a process whose last one was over: a message it took in, or a background job that
+    /// ended and woke it.
+    TurnStart,
+    /// HT-187 (`TurnLines`): the turn's last message is in (the model ended its turn). Its result line may still come, or be held
+    /// back while a background job runs.
+    TurnEnd,
+    /// HT-187 (`TurnLines`): what one call to the model used, as its last stream event says; `input_tokens` counts cache reads
+    /// and writes too.
+    Usage { input_tokens: i64, output_tokens: i64 },
+    /// HT-187 (`TurnLines`): just before a `Result`: the uuids of the user lines its turn answered, when the line names them.
+    ResultOf { uuids: Vec<String> },
     Other { raw_type: String },
+}
+
+/// HT-187: a background job as Claude Code's list has it (`ChatEvent::Jobs`): its id, and what it is in words (may be empty).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct JobLine {
+    pub id: String,
+    pub what: String,
 }
 
 fn s(v: &Value) -> String {
@@ -82,6 +113,7 @@ pub fn parse_line(line: &str) -> Vec<ChatEvent> {
             Some("status") if v.get("status").and_then(Value::as_str) == Some("compacting") => vec![ChatEvent::Compacting],
             Some("status") | Some("compact_boundary") => vec![ChatEvent::Compacted],
             Some("api_retry") => vec![ChatEvent::Retrying],
+            Some(sub) if let Some(ev) = job_event(sub, &v) => vec![ev],
             _ => vec![ChatEvent::Other { raw_type: "system".into() }],
         },
         "stream_event" => {
@@ -154,6 +186,227 @@ pub fn parse_line(line: &str) -> Vec<ChatEvent> {
     }
 }
 
+/// HT-187: what Claude Code's line `subtype` (a `system` line, `v`) says of its background jobs. None for any other line, one
+/// without a task's id, and a task that is no activity (`ambient`).
+fn job_event(subtype: &str, v: &Value) -> Option<ChatEvent> {
+    let ambient = |t: &Value| ["ambient", "skip_transcript"].iter().any(|k| t.get(*k).and_then(Value::as_bool) == Some(true));
+    if subtype == "background_tasks_changed" {
+        let jobs = v.get("tasks")?.as_array()?.iter().filter(|t| !ambient(t))
+            .map(|t| JobLine { id: s(&t["task_id"]), what: s(&t["description"]).trim().to_string() })
+            .filter(|j| !j.id.is_empty()).collect();
+        return Some(ChatEvent::Jobs { jobs });
+    }
+    let id = v.get("task_id").and_then(Value::as_str).filter(|i| !i.is_empty())?.to_string();
+    match subtype {
+        "task_started" if !ambient(v) => Some(ChatEvent::JobStarted {
+            id, tool_use_id: v.get("tool_use_id").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string),
+            what: s(&v["description"]).trim().to_string(), task_type: s(&v["task_type"]), background: v.get("is_backgrounded").and_then(Value::as_bool),
+        }),
+        "task_updated" => Some(ChatEvent::JobUpdated {
+            id, background: v.pointer("/patch/is_backgrounded").and_then(Value::as_bool),
+            ended: matches!(v.pointer("/patch/status").and_then(Value::as_str), Some("completed" | "failed" | "killed")),
+        }),
+        "task_notification" => Some(ChatEvent::JobEnded { id }),
+        _ => None,
+    }
+}
+
+/// HT-187: a background job that runs now: its id in Claude Code, what it is (its description, else the first line of its
+/// command; empty when neither is known) and since when Hersir knows it (ms since 1970).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Job {
+    pub id: String,
+    pub what: String,
+    pub since: i64,
+}
+
+/// HT-187: the background jobs of one Claude Code process, from its stream's events (`see`). It says nothing of them as it
+/// starts, so the list starts empty. Its own list (`ChatEvent::Jobs`) replaces this one each time; a Claude Code that sends no
+/// such list is followed by its tasks' starts and ends instead.
+#[derive(Debug, Clone, Default)]
+pub struct Jobs {
+    running: Vec<Job>,
+    /// Claude Code sends the whole list, so a single task's start or end says nothing more.
+    listed: bool,
+    /// A job ran at some time in this process.
+    ever: bool,
+    /// Tasks that run in the foreground, which may still move to the background: what each is.
+    foreground: HashMap<String, String>,
+    /// The tool use each task came from.
+    from: HashMap<String, String>,
+    /// The first line of each command a tool use runs, by the tool use's id.
+    commands: HashMap<String, String>,
+    /// The tool uses that asked to run in the background.
+    asked: HashSet<String>,
+}
+
+impl Jobs {
+    /// The jobs that run now, the oldest first.
+    pub fn running(&self) -> &[Job] {
+        &self.running
+    }
+
+    /// Whether a job runs now.
+    pub fn any(&self) -> bool {
+        !self.running.is_empty()
+    }
+
+    /// Whether a job runs now or ran before in this process.
+    pub fn ever(&self) -> bool {
+        self.ever
+    }
+
+    /// The stream had `ev` at `now` (ms). True when the list of jobs changed.
+    pub fn see(&mut self, ev: &ChatEvent, now: i64) -> bool {
+        let before = self.running.clone();
+        match ev {
+            ChatEvent::ToolUse { id, input, .. } => {
+                if let Some(command) = input.get("command").and_then(Value::as_str) {
+                    self.commands.insert(id.clone(), crate::redact::first_line(command).to_string());
+                }
+                if input.get("run_in_background").and_then(Value::as_bool) == Some(true) {
+                    self.asked.insert(id.clone());
+                }
+            }
+            ChatEvent::Jobs { jobs } => {
+                self.listed = true;
+                self.running = jobs.iter().map(|j| {
+                    let since = before.iter().find(|b| b.id == j.id).map_or(now, |b| b.since);
+                    Job { id: j.id.clone(), what: self.named(&j.id, &j.what), since }
+                }).collect();
+                self.running.sort_by_key(|j| j.since);
+            }
+            ChatEvent::JobStarted { id, tool_use_id, what, task_type, background } => {
+                if let Some(t) = tool_use_id {
+                    self.from.insert(id.clone(), t.clone());
+                }
+                let what = self.named(id, what);
+                if let Some(job) = self.running.iter_mut().find(|j| j.id == *id) {
+                    // the list came first, perhaps without what it is
+                    if job.what.is_empty() {
+                        job.what = what;
+                    }
+                } else if !self.listed {
+                    // Claude Code says it for a shell command and a subagent; a task of another kind is always in the background
+                    let background = background.unwrap_or_else(|| {
+                        tool_use_id.as_ref().is_some_and(|t| self.asked.contains(t)) || !matches!(task_type.as_str(), "" | "local_bash" | "local_agent")
+                    });
+                    if background {
+                        self.running.push(Job { id: id.clone(), what, since: now });
+                    } else {
+                        self.foreground.insert(id.clone(), what);
+                    }
+                }
+            }
+            ChatEvent::JobUpdated { id, background, ended } if !self.listed => {
+                if *ended {
+                    self.gone(id);
+                } else if *background == Some(true) && let Some(what) = self.foreground.remove(id) {
+                    self.running.push(Job { id: id.clone(), what, since: now });
+                }
+            }
+            ChatEvent::JobEnded { id } if !self.listed => self.gone(id),
+            _ => {}
+        }
+        self.ever |= self.any();
+        self.running != before
+    }
+
+    /// What the task `id` is: `what`, else the first line of the command of the tool use it came from.
+    fn named(&self, id: &str, what: &str) -> String {
+        if !what.is_empty() {
+            return what.to_string();
+        }
+        self.from.get(id).and_then(|t| self.commands.get(t)).cloned().unwrap_or_default()
+    }
+
+    fn gone(&mut self, id: &str) {
+        self.running.retain(|j| j.id != id);
+        self.foreground.remove(id);
+    }
+}
+
+/// HT-187: where the turns of one Claude Code process end and start, from its raw lines: a process that stays for a background
+/// job takes more than one turn. `add` puts `TurnStart`, `TurnEnd`, `Usage` and `ResultOf` among the events `parse_line` gives
+/// for a line, in their place. A subagent's lines (`parent_tool_use_id`) are no turn of the process's own.
+#[derive(Debug, Clone, Default)]
+pub struct TurnLines {
+    /// The last turn is over: its last message or its result is in, and nothing of a next one came.
+    over: bool,
+    /// The message being streamed has no `assistant` line yet. One that comes after the message's end still belongs to it.
+    unwritten: bool,
+    /// The input tokens of the call to the model under way, as its first stream event gives them.
+    input: i64,
+}
+
+impl TurnLines {
+    pub fn add(&mut self, line: &str, events: Vec<ChatEvent>) -> Vec<ChatEvent> {
+        // most lines are pieces of text inside a turn, which say nothing here
+        if !self.over && !["message_start", "content_block_start", "message_delta", "end_turn", "\"result\"", "\"assistant\""].iter().any(|w| line.contains(w)) {
+            return events;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { return events };
+        if v.get("parent_tool_use_id").is_some_and(|p| !p.is_null()) {
+            return events;
+        }
+        let count = |u: &Value, keys: &[&str]| keys.iter().filter_map(|k| u.get(*k).and_then(Value::as_i64)).sum::<i64>();
+        const INPUT: [&str; 3] = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"];
+        let (mut before, mut after) = (vec![], vec![]);
+        match v.get("type").and_then(Value::as_str) {
+            Some("stream_event") => match v.pointer("/event/type").and_then(Value::as_str) {
+                Some(kind @ ("message_start" | "content_block_start" | "content_block_delta")) => {
+                    if self.over {
+                        self.over = false;
+                        before.push(ChatEvent::TurnStart);
+                    }
+                    self.unwritten |= kind != "content_block_delta";
+                    if kind == "message_start" {
+                        self.input = count(&v["event"]["message"]["usage"], &INPUT);
+                    }
+                }
+                Some("message_delta") => {
+                    let used = &v["event"]["usage"];
+                    let (input, output) = (count(used, &INPUT).max(self.input), count(used, &["output_tokens"]));
+                    if input + output > 0 {
+                        after.push(ChatEvent::Usage { input_tokens: input, output_tokens: output });
+                    }
+                    self.input = 0;
+                    if v.pointer("/event/delta/stop_reason").and_then(Value::as_str) == Some("end_turn") && !self.over {
+                        self.over = true;
+                        after.push(ChatEvent::TurnEnd);
+                    }
+                }
+                _ => {}
+            },
+            Some("assistant") => {
+                let same = std::mem::take(&mut self.unwritten);
+                if self.over && !same {
+                    self.over = false;
+                    before.push(ChatEvent::TurnStart);
+                }
+                if v.pointer("/message/stop_reason").and_then(Value::as_str) == Some("end_turn") && !self.over {
+                    self.over = true;
+                    after.push(ChatEvent::TurnEnd);
+                }
+            }
+            Some("result") => {
+                self.over = true;
+                self.unwritten = false;
+                let mut uuids: Vec<String> = v.get("user_message_uuids").and_then(Value::as_array)
+                    .map(|l| l.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+                if let Some(one) = v.get("user_message_uuid").and_then(Value::as_str) && !uuids.iter().any(|u| u == one) {
+                    uuids.push(one.to_string());
+                }
+                if !uuids.is_empty() {
+                    before.push(ChatEvent::ResultOf { uuids });
+                }
+            }
+            _ => {}
+        }
+        before.into_iter().chain(events).chain(after).collect()
+    }
+}
+
 /// HT-61: what an answer of the Chief or a Coordinator does now, as the chat's working line says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -216,6 +469,8 @@ impl Steps {
                 self.running.clear();
                 self.step = Step::Thinking;
             }
+            // HT-187: a later turn of the same process, which may have no init line
+            ChatEvent::TurnStart if self.step == Step::Starting => self.step = Step::Thinking,
             ChatEvent::ThinkingStart if self.running.is_empty() => self.step = Step::Thinking,
             ChatEvent::BlockStart if self.running.is_empty() => self.step = Step::Writing,
             ChatEvent::Delta { .. } | ChatEvent::Text { .. } if special && self.running.is_empty() => self.step = Step::Writing,

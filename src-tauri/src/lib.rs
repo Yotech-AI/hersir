@@ -442,6 +442,8 @@ fn open_data(dir: PathBuf, notify: Arc<dyn Fn(runs::Note) + Send + Sync>, defaul
     // and release their cards. GA-322: first, Hersir's git in each project's card worktrees gets its git folders from
     // the project's repository, never from files in the worktree (`worktree::card_folder`).
     card_folders(&db, &dir);
+    // HT-187: and a chat's Claude Code that stayed for a command in the background, whose run has ended
+    chat::end_left_behind(&dir);
     for r in gizai_core::runs::active(&db).unwrap_or_default() {
         if let (Some(pid), Some(wt)) = (r.pid, r.worktree_path.as_deref()) {
             gizai_agents::process::end_orphan_group(pid as u32, std::path::Path::new(wt));
@@ -1061,7 +1063,7 @@ pub fn run(background: bool) {
             commands::list_runs, commands::run_events, commands::run_commits, commands::live_runs, commands::suggest_agent, commands::get_agent, commands::claude_models, commands::list_clis, commands::save_clis, commands::find_clis, commands::agent_stats, commands::agent_runs, commands::agent_next_task,
             commands::usage_summary, commands::you_id, commands::user_shell, commands::project_time, commands::subscription_limits,
             commands::list_chat_threads, commands::get_chat_thread, commands::main_chat,
-            commands::search_chat_threads, commands::search, commands::chat_messages, commands::chat_messages_page, commands::send_chat, commands::waiting_items, commands::chat_item, commands::waiting, commands::waiting_done, commands::answer_permission, commands::dismiss_item, commands::status_bar, commands::coordinators, commands::message_coordinator, commands::merge_card, commands::work_between, commands::stop_chat, commands::chat_live, commands::chat_agent,
+            commands::search_chat_threads, commands::search, commands::chat_messages, commands::chat_messages_page, commands::send_chat, commands::waiting_items, commands::chat_item, commands::waiting, commands::waiting_done, commands::answer_permission, commands::dismiss_item, commands::status_bar, commands::coordinators, commands::message_coordinator, commands::merge_card, commands::work_between, commands::stop_chat, commands::chat_live, commands::chat_jobs, commands::stop_chat_job, commands::chat_agent,
             commands::dismiss_chat, commands::chat_queue, commands::edit_queued_chat, commands::remove_queued_chat, commands::send_chat_queue,
             commands::check_files, commands::item_id, pasted::paste_clipboard_image,
             commands::set_chat_cli, commands::answer_chat_on, commands::chat_clis,

@@ -155,7 +155,12 @@ impl gizai_mcp::Tools for GizaiTools {
             return Err(IN_A_QUESTION.replace("{tool}", name));
         }
         // The answer's stream shows the tool use each call comes from, with the id Claude Code gives the call.
-        let from = Stream { run: self.run.as_deref().unwrap_or_default(), tool_use: meta.get("claudecode/toolUseId").and_then(Value::as_str) };
+        // HT-187: a later answer of a Claude Code that stayed for a background job has a run of its own
+        let run = match &self.run {
+            Some(r) => self.st.chat.turns.run_now(r, !reads_only(name)).await?,
+            None => String::new(),
+        };
+        let from = Stream { run: &run, tool_use: meta.get("claudecode/toolUseId").and_then(Value::as_str) };
         if self.desktop() {
             return call_desktop(&self.st, &self.actor, from, name, args).await;
         }

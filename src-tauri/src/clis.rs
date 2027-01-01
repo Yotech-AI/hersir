@@ -436,6 +436,7 @@ pub fn spec(st: &AppState, cli: &Cli, bin_override: Option<String>) -> Result<Cl
 /// What a run on `cli` starts (`spec`), and for an account that is the command you type, that command with the shell it
 /// runs in, to set as the run's `Exec::typed` (`ClaudeArgs::typed`). With `bin_override` (tests) the program starts
 /// directly, as before.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
     pub spec: CliSpec,
     pub typed: Option<Typed>,

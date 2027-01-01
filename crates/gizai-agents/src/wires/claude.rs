@@ -4,6 +4,7 @@
 //! (`answer_line`), a message during an answer is a user line (`claude::user_line`). It reads task runs' `RunEvent`s and chat
 //! turns' `ChatEvent`s alike (`process::StreamEvent::parse`).
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Value, json};
 
@@ -20,6 +21,13 @@ pub fn answer_line(request_id: &str, input: &Value, answer: Answer) -> String {
         Answer::Deny { message } => json!({"behavior": "deny", "message": message}),
     };
     format!("{}\n", json!({"type": "control_response", "response": {"subtype": "success", "request_id": request_id, "response": response}}))
+}
+
+/// HT-187: the line on a chat answer's stdin that stops its background job `id` (Claude Code's `stop_task` control request).
+pub fn stop_job_line(id: &str) -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let request_id = format!("hersir-stop-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    format!("{}\n", json!({"type": "control_request", "request_id": request_id, "request": {"subtype": "stop_task", "task_id": id}}))
 }
 
 /// The questions a Claude Code run asked that wait for their answer, by request id, each with the input its tool asked for,
@@ -75,6 +83,10 @@ impl<E: StreamEvent> Wire<E> for ClaudeWire {
 
     fn say(&mut self, uuid: &str, text: &str) -> Option<String> {
         Some(crate::claude::user_line(uuid, text))
+    }
+
+    fn stop_job(&mut self, id: &str) -> Option<String> {
+        Some(stop_job_line(id))
     }
 
     fn stop(&mut self) -> Vec<String> {

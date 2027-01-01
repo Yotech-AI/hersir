@@ -132,6 +132,7 @@ mod ht155_site_flow_test;
 mod ht169_shared_labels_flow_test;
 mod ht176_same_account_flow_test;
 mod ht177_sent_from_flow_test;
+mod ht187_background_jobs_test;
 mod lead_merge_test;
 mod limits_flow_test;
 mod login_path_other_systems_test;

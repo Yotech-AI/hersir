@@ -10,8 +10,11 @@
 //! board check) lands in the main chat too, where it waits for you (HT-7). HT-47: a project's board check and its look at an
 //! agent's question run in that project's Coordinator's own thread (`start_check`, `question_once`), as runs nobody watches
 //! (`watch`). HT-72: so does a turn of the Chief's heartbeat, in no chat (`start_heartbeat`), whose answer comes into the main chat
-//! only when it handed something on or has something for you. Usable without Tauri (tests): the UI hears everything through
+//! only when it handed something on or has something for you. HT-187: an answer is done when its text is; its Claude Code may stay
+//! after it for a command it runs in the background (`kept`). Usable without Tauri (tests): the UI hears everything through
 //! `AppState::notify`.
+mod kept;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -19,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use gizai_agents::agents_md::{self, AgentsMd};
-use gizai_agents::chat_stream::{self, ChatEvent, Step, Steps, UsageLimit};
+use gizai_agents::chat_stream::{self, ChatEvent, Step, Steps, TurnLines, UsageLimit};
 use gizai_agents::kinds::ChatRun;
 use gizai_agents::process::{self, Caps, StopHandle, StreamEvent};
 use gizai_agents::wire::{Asks, McpServer, Out, Turn, Wire};
@@ -35,6 +38,8 @@ use serde_json::json;
 use crate::AppState;
 use crate::runs::Note;
 use crate::stream::Draft;
+use kept::{Got, Proc};
+pub use kept::{ChatJob, JOB_NOTE, JOB_STOPPED, JOB_TOO_LONG, end_left_behind, jobs, stop_job};
 
 /// The limits of an answer of the Chief that starts now (Settings → Runs, Minutes and Tool calls per chat answer): a
 /// chat answer, a board check, its look at an agent's question. Each answer reads them once as it starts and keeps them
@@ -61,9 +66,10 @@ fn start(st: &AppState, bin: &crate::clis::Launch, turn: &Turn, session: &str, m
 
 /// GA-289: a chat answer's output, read by its CLI's wire, that also keeps the tools the CLI's init line lists for the session
 /// (`TurnTools::listed`, Claude Code's `tools`). They are kept before the answer hears that line, so every tool use after it is
-/// checked against them.
+/// checked against them. HT-187: for Claude Code also where its turns start and end (`TurnLines`).
 struct AnswerLines {
     listed: std::sync::Arc<Mutex<Vec<String>>>,
+    turns: Option<TurnLines>,
     wire: Box<dyn Wire>,
 }
 
@@ -73,7 +79,10 @@ impl Wire for AnswerLines {
     }
 
     fn line(&mut self, line: &str) -> Out {
-        let out = self.wire.line(line);
+        let mut out = self.wire.line(line);
+        if let Some(turns) = &mut self.turns {
+            out.events = turns.add(line, out.events);
+        }
         if out.events.iter().any(|e| matches!(e, ChatEvent::Init { .. })) && let Ok(mut listed) = self.listed.lock() {
             listed.extend(init_line_tools(line));
         }
@@ -86,6 +95,10 @@ impl Wire for AnswerLines {
 
     fn say(&mut self, uuid: &str, text: &str) -> Option<String> {
         self.wire.say(uuid, text)
+    }
+
+    fn stop_job(&mut self, id: &str) -> Option<String> {
+        self.wire.stop_job(id)
     }
 
     fn stop(&mut self) -> Vec<String> {
@@ -245,6 +258,11 @@ pub struct ChatManager {
     /// HT-17: what the CLI of a live answer (the Chief's or a Coordinator's) asks before a tool runs, waiting for you
     /// (`asks`). Public for tests (`Asks::set_wait`).
     pub asks: crate::asks::Asks,
+    /// HT-187: thread id → its Claude Code that has, or had, a command running in the background (`kept`): also while it answers
+    /// no more, when the thread isn't in `live`.
+    kept: Mutex<HashMap<String, kept::Kept>>,
+    /// HT-187: tests: how long such a command may keep it (`set_job_max`).
+    job_max: Mutex<Option<Duration>>,
 }
 
 /// A use of one of Gizai's tools that an answer's stream showed.
@@ -543,7 +561,8 @@ pub fn stop(st: &AppState, thread_id: &str) {
     }
 }
 
-/// Quitting: stop every turn and wait until they have ended (at most `wait`).
+/// Quitting: stop every turn and wait until they have ended (at most `wait`). HT-187: a Claude Code that only waits for a command
+/// in the background ends too, without a wait for that command.
 pub async fn stop_all(st: &AppState, wait: Duration) -> usize {
     crate::runs::mark_closing(st);
     let threads: Vec<String> = st.chat.live.lock().unwrap().keys().cloned().collect();
@@ -560,16 +579,19 @@ pub async fn stop_all(st: &AppState, wait: Duration) -> usize {
     for h in &questions {
         h.stop();
     }
+    let waiting = kept::terminate_all(st);
+    kept::end_rest(st).await;
     let t0 = Instant::now();
     while (!st.chat.live.lock().unwrap().is_empty() || checking(st) || !st.chat.questions.lock().unwrap().is_empty()) && t0.elapsed() < wait {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    threads.len() + checks.len() + questions.len()
+    threads.len() + checks.len() + questions.len() + waiting
 }
 
 /// Gizai exits with answers still being written: ends their Claude Code at once (SIGKILL to its process group), and
 /// one that is only starting stops as soon as it has. Each is recorded as stopped because Gizai quit as soon as it has
-/// ended. Returns how many there were.
+/// ended. HT-187: one that only waits for a command in the background gets a second to end it (`kept::end_all_now`). Returns how
+/// many there were.
 pub fn kill_all(st: &AppState) -> usize {
     crate::runs::mark_closing(st);
     let live: Vec<(String, Option<StopHandle>)> = st.chat.live.lock().unwrap().iter().map(|(t, l)| (t.clone(), l.stop.clone())).collect();
@@ -587,7 +609,7 @@ pub fn kill_all(st: &AppState) -> usize {
     for h in &questions {
         h.kill();
     }
-    live.len() + checks.len() + questions.len()
+    live.len() + checks.len() + questions.len() + kept::end_all_now(st)
 }
 
 /// Queues the event for the window (`stream`): it goes with the chat's next batch.
@@ -716,6 +738,7 @@ pub(crate) fn live_threads(st: &AppState) -> Vec<(String, String)> {
 
 /// What a turn runs with: the Chief, the coding CLI the chat runs on now, its program, and the MCP helper. HT-44: in a
 /// Coordinator's own thread, the Coordinator and its project.
+#[derive(Clone)]
 pub(crate) struct Plan {
     pub(crate) agent: Member,
     pub(crate) cli: Cli,
@@ -879,6 +902,10 @@ fn say_now(st: &AppState, msg: &ChatMessage, input: &process::Answers, copies: &
     (st.notify)(Note::ChatChanged);
     st.chat.changed.notify_waiters();
     let text = with_files(&joined_text(st, std::slice::from_ref(msg)), &files_text(st, &msg.files, copies, chief));
+    // HT-187: that answer's end has sent it on already (copying its files took long), and the next one runs in the same Claude Code
+    if !st.chat.live.lock().unwrap().get(&msg.thread_id).is_some_and(|l| l.said.contains(&msg.id)) {
+        return;
+    }
     // an error: the answer is done or has ended, and its end sends the message on
     let _ = input.say(&msg.id, &text);
 }
@@ -1609,7 +1636,7 @@ async fn chain(st: &AppState, thread_id: &str, mut plan: Plan, mut new: NewTurn,
     loop {
         // HT-61: each answer's time counts from its own start
         begin_answer(st, thread_id);
-        let summary = turn(st, thread_id, &plan, &new).await;
+        let summary = turn(st, thread_id, &plan, &new, bin_override.as_deref()).await;
         let next = next_turn(st, thread_id, &summary, bin_override.clone());
         (st.notify)(Note::ChatChanged);
         (st.notify)(Note::RowsChanged("runs"));
@@ -1782,11 +1809,12 @@ fn told_lines(state: &chat::SessionState, told: &Told, memory: &str, rules: &str
 /// conversation. HT-11 (A11): a session whose last answer is more than 12 hours old, or filled more than 60% of the model's
 /// context, is renewed too: a new session with a short hand-over (`renew_prompt`), and a quiet line in the chat
 /// (`STARTED_FRESH`). A session that can't be resumed for another reason gets one more try in a new session with the same
-/// hand-over. The thread's session is only replaced by one that started.
-async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> TurnSummary {
+/// hand-over. The thread's session is only replaced by one that started. HT-187: while the session's Claude Code stays for a
+/// command in the background, the turn goes in there instead, when it can (`kept::answer_in`).
+async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn, bin_override: Option<&str>) -> TurnSummary {
     // The answer's limits as Settings has them now: a change made while it runs is for the next answer.
     let caps = caps(st);
-    let Ok(thread) = chat::get_thread(&st.db, thread_id) else {
+    let Ok(mut thread) = chat::get_thread(&st.db, thread_id) else {
         return TurnSummary { run_id: String::new(), status: "failed".into(), error: Some("the chat was deleted".into()) };
     };
     // GA-102: what you decided since on its calls that waited for you; the prompt starts with it.
@@ -1891,37 +1919,77 @@ async fn turn(st: &AppState, thread_id: &str, plan: &Plan, new: &NewTurn) -> Tur
         note(st, thread_id, STARTED_FRESH, json!({"kind": FRESH_NOTE}));
     }
     let dirs: Vec<String> = code.dirs.iter().chain(&file_dirs).cloned().collect();
-    // HT-45: who couldn't answer, in the notes below: the Chief, or a project's Coordinator in its own thread
-    let who = if plan.project.is_some() { plan.agent.name.clone() } else { "The Chief".to_string() };
+    // HT-187: the session's Claude Code stayed after the last answer, for a command it runs in the background: the messages go in
+    // there, as they would resume the session, when it runs what this turn would (`Proc::fits`). Else it ends, and they do.
+    if let Some(p) = kept::take(st, thread_id).await {
+        let fits = resumable && !answers_desktop && p.fits(plan, &thread, &Some(instructions(st, plan)), &turn_dirs(st, plan, &dirs));
+        let next = kept::Next { ids: &new.ids, prompt: &prompt, told: &told, carried: carried.as_deref(), caps, handed };
+        match kept::answer_in(st, &thread, p, fits, next).await {
+            kept::In::Answered(p, a, for_main) => return answered(st, plan, thread_id, &new.ids, &decided.ids, handed || for_main, a, Some(p)).await,
+            kept::In::Stopped(a) => {
+                if handed {
+                    hand_back(st, thread_id, plan, &a);
+                }
+                return a.summary;
+            }
+            // what it cost may have come in only now
+            kept::In::Ended => if let Ok(t) = chat::get_thread(&st.db, thread_id) { thread = t },
+        }
+    }
     for attempt in 0..2 {
         let fresh = attempt == 1 || !resumable;
-        let a = attempt_once(st, &thread, plan, &prompt, fresh, &dirs, caps, answers_desktop, &told, carried.as_deref()).await;
-        if !fresh && !a.saw_init && a.summary.status == "failed" {
+        let (a, p) = attempt_once(st, &thread, plan, &prompt, fresh, &dirs, caps, answers_desktop, &told, carried.as_deref(), handed, bin_override).await;
+        if !fresh && !a.saw_init && a.summary.status == "failed" && p.is_none() {
             // The session can't be resumed (its file is gone, or Claude Code refused to start): try once in a new
             // session that knows the conversation. The old session stays recorded until a new one starts.
             prompt = with_line(handover_prompt(st, &earlier, &new.text,
                                                "This chat's earlier session could not be resumed, so this is a new one.", chief), true);
             continue;
         }
-        // The answer started with your decisions: the next one doesn't hear them again.
-        if a.saw_init {
-            crate::pending::told(st, &decided.ids);
-        }
-        match a.summary.status.as_str() {
-            "cancelled" if crate::runs::is_closing(st) => system(st, thread_id, crate::runs::STOPPED_BY_QUIT),
-            "cancelled" => system(st, thread_id, "Stopped."),
-            "succeeded" => {}
-            _ => match &a.limit {
-                Some(limit) => limit_note(st, thread_id, plan, limit, &new.ids),
-                None => system(st, thread_id, &format!("{who} couldn't answer: {}", a.summary.error.clone().unwrap_or_else(|| "unknown error".into()))),
-            },
-        }
-        if handed {
-            hand_back(st, thread_id, plan, &a);
-        }
-        return a.summary;
+        return answered(st, plan, thread_id, &new.ids, &decided.ids, handed, a, p).await;
     }
     unreachable!("the second attempt is always fresh, so it returns")
+}
+
+/// A turn's answer `a` has ended: what the chat says of it, and where it goes (`handed`: to the main chat too). HT-187: and its
+/// Claude Code `p`, when it still runs, stays for its command in the background.
+#[allow(clippy::too_many_arguments)]
+async fn answered(st: &AppState, plan: &Plan, thread_id: &str, ids: &[String], decided: &[String], handed: bool, a: Attempt, p: Option<Box<Proc>>)
+    -> TurnSummary {
+    // The answer started with your decisions: the next one doesn't hear them again.
+    if a.saw_init {
+        crate::pending::told(st, decided);
+    }
+    say_how_it_ended(st, thread_id, plan, &a, ids);
+    if handed {
+        hand_back(st, thread_id, plan, &a);
+    }
+    if let Some(p) = p {
+        kept::stays(st, thread_id, p).await;
+    }
+    a.summary
+}
+
+/// The chat's note on an answer `a` that was stopped or failed; none for one that ended well. `ids`: the messages it answers, which
+/// can go again on another account after a usage limit (none: HT-187: an answer to no message, so the note offers that not).
+fn say_how_it_ended(st: &AppState, thread_id: &str, plan: &Plan, a: &Attempt, ids: &[String]) {
+    // HT-45: who couldn't answer: the Chief, or a project's Coordinator in its own thread
+    let who = if plan.project.is_some() { plan.agent.name.as_str() } else { "The Chief" };
+    match a.summary.status.as_str() {
+        "cancelled" if crate::runs::is_closing(st) => system(st, thread_id, crate::runs::STOPPED_BY_QUIT),
+        "cancelled" => system(st, thread_id, "Stopped."),
+        "succeeded" => {}
+        _ => match &a.limit {
+            Some(limit) if !ids.is_empty() => limit_note(st, thread_id, plan, limit, ids),
+            _ => system(st, thread_id, &format!("{who} couldn't answer: {}", a.summary.error.clone().unwrap_or_else(|| "unknown error".into()))),
+        },
+    }
+}
+
+/// HT-187: whether the run `run_id` left something to read in the chat: a text, or something it asked you.
+fn said_something(st: &AppState, thread_id: &str, run_id: &str) -> bool {
+    chat::run_messages(&st.db, thread_id, run_id).unwrap_or_default().iter()
+        .any(|m| m.role == "agent" && (m.item.is_some() || m.body_md.as_deref().is_some_and(|b| !b.trim().is_empty())))
 }
 
 /// HT-45: what the meta of a Coordinator's message in the main chat says it is about (`kind`), with its project's key and its
@@ -2193,6 +2261,13 @@ struct Attempt {
     limit: Option<UsageLimit>,
 }
 
+impl Attempt {
+    /// It couldn't start, or couldn't be recorded, for `why`.
+    fn failed(run_id: &str, why: String) -> Attempt {
+        Attempt { summary: TurnSummary { run_id: run_id.into(), status: "failed".into(), error: Some(why) }, saw_init: false, limit: None }
+    }
+}
+
 /// How the Chief's prompts start: "You are the Chief" when it is named Chief (a new install's), else "You are Ada, the
 /// Chief".
 fn you_are(name: &str) -> String {
@@ -2419,8 +2494,7 @@ fn hersir_server(st: &AppState, shim: &Path, token: &str) -> McpServer {
 fn own_setup(st: &AppState, agent: &Member, prompt: &str, instructions: &str, cwd: &Path, dirs: Vec<String>, shim: &Path, token: &str) -> Turn {
     Turn {
         prompt: prompt.to_string(), session: None,
-        // HT-17: your own MCP servers and web tools may be among its tools: what they return is data
-        instructions: Some(format!("{instructions}\n\n{}", gizai_agents::mcp_run::UNTRUSTED)),
+        instructions: Some(with_untrusted(instructions)),
         model: agent.model.clone(), effort: agent.effort.clone(), cwd: cwd.to_path_buf(), dirs,
         // HT-17: only Hersir's own server: the other MCP servers are your CLI's own settings', which it loads itself
         mcp: vec![hersir_server(st, shim, token)],
@@ -2428,17 +2502,77 @@ fn own_setup(st: &AppState, agent: &Member, prompt: &str, instructions: &str, cw
     }
 }
 
+/// HT-17: a session's instructions: your own MCP servers and web tools may be among its tools, so they end with the line that
+/// what those return is data.
+fn with_untrusted(instructions: &str) -> String {
+    format!("{instructions}\n\n{}", gizai_agents::mcp_run::UNTRUSTED)
+}
+
+/// The instructions of a chat answer's session (`own_setup`). HT-44: a Coordinator's name its project.
+fn instructions(st: &AppState, plan: &Plan) -> String {
+    with_untrusted(&match &plan.project {
+        Some(p) => crate::coordinator::system_prompt(st, &plan.agent, p),
+        None => system_prompt(st, &plan.agent),
+    })
+}
+
+/// HT-187: an answer as its CLI writes it (`under_way`, `read_answer`, `finish_answer`), the first of its process or a later one.
+struct Answering<'a> {
+    thread: &'a ChatThread,
+    run_id: String,
+    /// The limits it started with.
+    caps: Caps,
+    /// When it started, for the deadline of its questions (HT-17).
+    started: tokio::time::Instant,
+    /// What its prompt told the session, or that it knew (HT-11); None for one nobody wrote a message for.
+    told: Option<&'a Told>,
+    /// The messages it answers that were written as lines of their own, by id.
+    ids: Vec<String>,
+    /// How many lines its CLI had taken in before it (`process::Answers::taken`).
+    taken_before: usize,
+    /// A message (its id and text) written while this answer was about to start: it is for the next one, unless this one takes it
+    /// in (`Read::took_next`).
+    next: Option<(String, String)>,
+}
+
+/// What an answer's stream gave (`read_answer`).
+#[derive(Default)]
+struct Read {
+    result: Option<ChatEvent>,
+    capped: Option<String>,
+    /// GA-221: whether Gizai ended Claude Code because it stayed quiet once the answer was done, and whether a text said
+    /// so (a HERSIR_RESULT line), which counts when no result line came
+    after_result: bool,
+    done_text: bool,
+    /// Text that was being written when it ended.
+    draft: String,
+    /// HT-11: how full the session's context was at the answer's last call to the model
+    context: Option<i64>,
+    /// HT-187: the answer is done while its Claude Code runs on, for a command in the background.
+    over: bool,
+    /// HT-187: its tokens, by its calls to the model: what is known of them when its result line is held back.
+    used: (i64, i64),
+    /// HT-187: its last text, which its result line repeats.
+    last_text: String,
+    /// HT-187: the messages written into it that it took in, by id.
+    taken: Vec<String>,
+    /// HT-187: it took in the message meant for the next answer (`Answering::next`).
+    took_next: bool,
+}
+
 /// One `claude -p` run for a turn on the plan's CLI: resuming the thread's session, or `fresh` in a new one. `add_dirs`:
 /// the folders a Coordinator reads (its copy of the code, its messages' files); its own folders are added here, and HT-46: the Chief gets none (`turn_dirs`).
 /// `caps`: the limits the answer started with. `answers_desktop` (GA-351): the turn answers a message from Claude Desktop,
 /// so its token says so (`tools::ANSWERS`) and its calls of Hersir's tools have Claude Desktop's limits. `told` (HT-11):
 /// the date and Memory the prompt told the session, or that it knew; kept with how full its context is once it has started.
+/// HT-187: with the answer comes its Claude Code, when it runs on for a command in the background. `handed`: the answer goes to the
+/// main chat (HT-45), and so does one such a command wakes it for; `bin_override` (tests): the program the next one runs.
 #[allow(clippy::too_many_arguments)]
 async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &str, fresh: bool, add_dirs: &[String], caps: Caps,
-                      answers_desktop: bool, told: &Told, carried: Option<&str>) -> Attempt {
+                      answers_desktop: bool, told: &Told, carried: Option<&str>, handed: bool, bin_override: Option<&str>)
+    -> (Attempt, Option<Box<Proc>>) {
     let (agent, bin, shim) = (&plan.agent, &plan.bin, plan.shim.as_path());
-    let fail = |run_id: &str, msg: String| Attempt { summary: TurnSummary { run_id: run_id.into(), status: "failed".into(), error: Some(msg) },
-                                                     saw_init: false, limit: None };
+    let fail = |run_id: &str, msg: String| (Attempt::failed(run_id, msg), None);
     let chat_dir = st.data_dir.join("chat");
     // HT-44: a Coordinator works in a folder of its own, so its sessions are its own
     let cwd = match &plan.project {
@@ -2479,17 +2613,13 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
         crate::mcp::end_turn(st, &run_id);
         let _ = std::fs::remove_file(&config_path);
     };
-    // HT-44: a Coordinator's prompt names its project
-    let instructions = match &plan.project {
-        Some(p) => crate::coordinator::system_prompt(st, agent, p),
-        None => system_prompt(st, agent),
-    };
     let setup = Turn {
         session: resume.then(|| session.clone()),
         // HT-17: its questions wait under Waiting for you; HT-63: a message written into the answer goes in it (`save_in_answer`)
         asks: Asks::Chat,
+        instructions: Some(instructions(st, plan)),
         ephemeral: gizai_agents::env::var("HERSIR_CHAT_NO_PERSIST").is_some_and(|v| v == "1"),
-        ..own_setup(st, agent, prompt, &instructions, &cwd, turn_dirs(st, plan, add_dirs), shim, &token)
+        ..own_setup(st, agent, prompt, "", &cwd, turn_dirs(st, plan, add_dirs), shim, &token)
     };
     let (exec, wire) = match start(st, bin, &setup, &session, &config_path) {
         Ok(s) => s,
@@ -2502,10 +2632,9 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     // GA-289: what this turn has, so a tool use Claude Code refuses marks nothing. HT-17: on your CLI's own setup that is
     // what its init line lists (Read, Glob and Grep are always there).
     let tools: Vec<String> = ["Read", "Glob", "Grep"].iter().map(|s| s.to_string()).collect();
-    let mut turn = TurnTools::of(&tools);
     // HT-101: a CLI on ACP's wire lists no tools as it starts, and its wire gives a tool's use only once the call runs or has
     // ended (`wires::acp`): each tool from outside Hersir it uses marks the answer
-    let lists_tools = bin.spec.kind == gizai_agents::cli::Kind::ClaudeCode;
+    let claude = bin.spec.kind == gizai_agents::cli::Kind::ClaudeCode;
     let listed = std::sync::Arc::new(Mutex::new(Vec::new()));
     // HT-18: the Chief handed this work on from an answer that used a tool from outside Hersir: this answer starts marked with
     // it, before its Claude Code can make a call. Not earlier, so an answer that fails before it starts leaves no mark behind.
@@ -2515,7 +2644,11 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     let showing = Showing::open(st, &run_id);
     // HT-17: when the answer's CLI starts, for the deadline of its questions
     let started = tokio::time::Instant::now();
-    let mut handle = match process::spawn_exec(&exec, &setup.cwd, &log_path, caps, AnswerLines { listed: listed.clone(), wire }) {
+    let lines = AnswerLines { listed: listed.clone(), turns: claude.then(TurnLines::default), wire };
+    // HT-187: only Claude Code may stay after its answer
+    let spawned = if claude { process::spawn_kept(&exec, &setup.cwd, &log_path, caps, lines) }
+        else { process::spawn_exec(&exec, &setup.cwd, &log_path, caps, lines) };
+    let handle = match spawned {
         Ok(h) => h,
         Err(e) => {
             answer_ended(st, &run_id);
@@ -2525,52 +2658,122 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
         }
     };
     crate::mcp::bind_turn(st, &run_id, handle.stop.tree());
-    let _ = core_runs::set_running(&st.db, &run_id, handle.pid);
+    let mut p = Box::new(Proc {
+        handle, first_run: run_id.clone(), token: token.clone(), config_path: config_path.clone(), log_path, cwd: cwd.clone(), plan: plan.clone(),
+        instructions: setup.instructions.clone(), dirs: setup.dirs.clone(), desktop: answers_desktop,
+        says: gizai_agents::kinds::row(bin.spec.kind).can.says, claude, tools: TurnTools::of(&tools), listed, session, model: String::new(),
+        saw_init: false, totals: prev, answers: 0, jobs: Default::default(), handed, job_handed: HashMap::new(), ended_jobs: vec![],
+        ahead: Default::default(), result_of: vec![], held: vec![], last_run: run_id.clone(), asking: vec![], exit: String::new(), ended: false,
+        unread: false, bin_override: bin_override.map(str::to_string), marker: None, cleaned: false,
+    });
+    let a = Answering { thread, run_id, caps, started, told: Some(told), ids: vec![], taken_before: 0, next: None };
+    under_way(st, &mut p, &a);
+    let read = read_answer(st, &mut p, &a, &showing).await;
+    let attempt = finish_answer(st, &mut p, &a, read, showing);
+    (attempt, (!p.ended).then_some(p))
+}
+
+/// The answer `a` is under way in `p`, whose CLI has started: its run runs, its questions can come in, Stop ends it, and the window
+/// hears it.
+fn under_way(st: &AppState, p: &mut Proc, a: &Answering<'_>) {
+    let (thread, run_id) = (a.thread, &a.run_id);
+    let _ = core_runs::set_running(&st.db, run_id, p.handle.pid);
+    p.last_run = run_id.clone();
     // HT-17: its questions wait under Waiting for you, the Coordinator's with its project
-    crate::asks::begin(st, &run_id, &thread.id, plan.project.as_ref().map(crate::asks::AskProject::of), handle.answers.clone());
+    crate::asks::begin(st, run_id, &thread.id, p.plan.project.as_ref().map(crate::asks::AskProject::of), p.handle.answers.clone());
+    p.asking.push(run_id.clone());
     let stopped_early = st.chat.stopped.lock().unwrap().contains(&thread.id);
     // HT-63: from now on a message sent in the chat goes into this answer (`save_in_answer`). Not into one that answers Claude
     // Desktop: its token has Claude Desktop's limits (GA-351), so your message waits in the queue and gets the normal rules.
-    // HT-101: nor into one whose CLI takes no message during an answer (ACP's, `Abilities::says`): it waits in the queue.
-    let input = (!answers_desktop && gizai_agents::kinds::row(bin.spec.kind).can.says).then(|| handle.answers.clone());
-    set_live(st, &thread.id, |l| { l.run_id = run_id.clone(); l.stop = Some(handle.stop.clone()); l.tool = None; l.input = input; });
+    // HT-101: nor into one whose CLI takes no message during an answer (ACP's, `Abilities::says`): it waits in the queue. HT-187:
+    // nor while a message waits for the answer after this one.
+    let input = (!p.desktop && p.says && a.next.is_none()).then(|| p.handle.answers.clone());
+    set_live(st, &thread.id, |l| { l.run_id = run_id.clone(); l.stop = Some(p.handle.stop.clone()); l.tool = None; l.input = input; });
     crate::stream::chat_draft(st, &thread.id, Draft::Block);
     if stopped_early {
-        handle.stop.stop();
+        p.handle.stop.stop();
     }
     (st.notify)(Note::ChatChanged);
     (st.notify)(Note::RowsChanged("runs"));
+}
 
-    let mut saw_init = false;
-    let mut session_seen = session.clone();
-    // HT-11: the model the session runs on, and how full its context was at the answer's last call to it
-    let (mut model_seen, mut context) = (String::new(), None::<i64>);
-    let mut result: Option<ChatEvent> = None;
-    let mut capped: Option<String> = None;
-    let mut exit = String::new();
-    // GA-221: whether Gizai ended Claude Code because it stayed quiet once the answer was done, and whether a text said
-    // so (a HERSIR_RESULT line), which counts when no result line came
-    let (mut after_result, mut done_text) = (false, false);
+/// HT-187: where an answer stands whose turn is over, in a Claude Code that had a job: since when, and whether its result line said so.
+struct Over {
+    at: tokio::time::Instant,
+    result: bool,
+}
+
+impl Over {
+    /// Until when the answer still waits for what may belong to it; None: until its CLI says more, or has ended. While a job runs:
+    /// not at all, or a moment for a result line that is held back (`HELD_BACK`); with a message of yours on its way in, for its
+    /// echo. Without one only for that message, as stdin closes then.
+    fn until(&self, p: &Proc, a: &Answering<'_>) -> Option<tokio::time::Instant> {
+        let waits = a.next.is_none() && p.handle.answers.lines_waiting();
+        match (p.jobs.any(), self.result) {
+            (true, _) if waits => Some(self.at + kept::ECHO_LIMIT),
+            (true, true) => Some(self.at),
+            (true, false) => Some(self.at + kept::HELD_BACK),
+            (false, true) if p.jobs.ever() && p.handle.answers.reads() => Some(if waits { self.at + process::ECHO_WAIT } else { self.at }),
+            (false, _) => None,
+        }
+    }
+}
+
+/// Reads the answer `a` from its CLI `p`, until that has ended, HT-187: or until the answer is done while a command it started goes
+/// on in the background: everything it says is saved, shown and counted meanwhile.
+async fn read_answer(st: &AppState, p: &mut Proc, a: &Answering<'_>, showing: &Showing<'_>) -> Read {
+    let (thread, run_id, agent) = (a.thread, &a.run_id, p.plan.agent.actor_id.clone());
+    let mut r = Read::default();
     let mut draft = String::new();
     let mut tool_msgs: HashMap<String, String> = HashMap::new();
-    let base = |role: &str| NewMessage { thread_id: thread.id.clone(), role: role.into(), author_id: Some(agent.actor_id.clone()), run_id: Some(run_id.clone()), ..Default::default() };
-    while let Some(ev) = handle.events.recv().await {
+    // HT-187: its turn is over, and it wrote something
+    let mut over: Option<Over> = None;
+    let mut began = false;
+    let taken = |p: &Proc| p.handle.answers.taken().split_off(a.taken_before);
+    let base = |role: &str| NewMessage { thread_id: thread.id.clone(), role: role.into(), author_id: Some(agent.clone()), run_id: Some(run_id.clone()), ..Default::default() };
+    loop {
+        let until = over.as_ref().and_then(|o| o.until(p, a));
+        let ev = match p.next(until).await {
+            Got::Event(ev) => ev,
+            Got::Ended => {
+                // its turn was over, though no result line came before Hersir ended it for being quiet
+                r.done_text |= over.is_some();
+                break;
+            }
+            Got::Time if p.jobs.any() => {
+                // a message written just now still waits for its echo
+                p.unread = a.next.is_none() && p.handle.answers.lines_waiting();
+                if p.unread || a.next.is_some() {
+                    p.handle.answers.rest_anyway();
+                } else if !p.handle.answers.rest() {
+                    continue;
+                }
+                // its result line is still to come, also when one came before for a part of it (a message it took in after that)
+                if over.is_some_and(|o| !o.result) {
+                    r.result = None;
+                }
+                r.over = true;
+                break;
+            }
+            // no command in the background any more: it ends now, as an answer without one
+            Got::Time => {
+                p.handle.answers.finish();
+                over = None;
+                continue;
+            }
+        };
         let done = ev.is_result();
         // HT-61: what the answer does now, for the working line
-        step(st, &thread.id, &run_id, |s, now| s.see(&ev, now));
+        step(st, &thread.id, run_id, |s, now| s.see(&ev, now));
+        // HT-187: its commands in the background
+        kept::see_jobs(st, &thread.id, p, &ev);
         match ev {
             ChatEvent::Init { session_id, mcp_status, model } => {
-                saw_init = true;
-                if !session_id.is_empty() {
-                    session_seen = session_id;
-                }
-                model_seen = model;
-                if let Some(s) = mcp_status.filter(|s| s != "connected") {
+                let first = !p.saw_init;
+                p.init(session_id, model);
+                // HT-187: Claude Code writes this line before each turn: only the first says it
+                if let Some(s) = mcp_status.filter(|s| first && s != "connected") {
                     system(st, &thread.id, &format!("Hersir's tools didn't connect ({s}), so the Chief can't look anything up or change anything in this answer."));
-                }
-                // The tools this line lists, kept by `AnswerLines` before it was sent on.
-                if let Ok(mut l) = listed.lock() {
-                    turn.listed.append(&mut l);
                 }
             }
             ChatEvent::BlockStart => {
@@ -2582,8 +2785,10 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
                 crate::stream::chat_draft(st, &thread.id, Draft::Delta(text));
             }
             ChatEvent::Text { text } => {
-                done_text |= done;
+                began = true;
+                r.done_text |= done;
                 draft.clear();
+                r.last_text = text.clone();
                 if !text.trim().is_empty() {
                     save(st, NewMessage { body_md: Some(text.trim().to_string()), ..base("agent") });
                 }
@@ -2591,6 +2796,7 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
                 crate::stream::chat_draft(st, &thread.id, Draft::Block);
             }
             ChatEvent::ToolUse { id, name, input } => {
+                began = true;
                 if let Some(tool) = gizai_agents::mcp_run::hersir_tool(&name) {
                     showing.saw(&id, tool, &input);
                 }
@@ -2602,8 +2808,8 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
                 // HT-18: the answer is marked before the stream is read on, so every call of Hersir's tools after it in this
                 // answer sees the mark (`wait_shown`). GA-289: a tool the turn doesn't have, which Claude Code refuses
                 // without running it, marks nothing; a tool the turn has after it still marks.
-                if turn.marks(&name) || (!lists_tools && marks_answer(&name)) {
-                    mark_answer(st, &run_id, &name);
+                if p.tools.marks(&name) || (!p.claude && marks_answer(&name)) {
+                    mark_answer(st, run_id, &name);
                 }
             }
             ChatEvent::ToolResult { tool_use_id, is_error, text } => {
@@ -2615,32 +2821,79 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
                     }
                 }
             }
-            ChatEvent::Result { .. } => result = Some(ev),
-            ChatEvent::Context { tokens } => context = Some(tokens),
+            ChatEvent::Result { is_error, ref text, .. } => {
+                let uuids = std::mem::take(&mut p.result_of);
+                let mine: Vec<String> = a.ids.iter().cloned().chain(taken(p)).collect();
+                // HT-187: the result line an answer before this one ended without
+                if p.of_held(&uuids, text, is_error, &mine, began, &r.last_text) {
+                    kept::settle(st, &thread.id, p, &uuids, &ev);
+                } else {
+                    r.result = Some(ev);
+                    over = Some(Over { at: tokio::time::Instant::now(), result: true });
+                }
+            }
+            ChatEvent::ResultOf { uuids } => p.result_of = uuids,
+            // HT-187: its turn is over, and goes on when more of it comes after all
+            ChatEvent::TurnEnd => over = Some(Over { at: tokio::time::Instant::now(), result: false }),
+            ChatEvent::TurnStart => {
+                began = true;
+                over = None;
+            }
+            ChatEvent::Usage { input_tokens, output_tokens } => r.used = (r.used.0 + input_tokens, r.used.1 + output_tokens),
+            ChatEvent::Jobs { .. } | ChatEvent::JobStarted { .. } | ChatEvent::JobUpdated { .. } | ChatEvent::JobEnded { .. } => {}
+            ChatEvent::Context { tokens } => r.context = Some(tokens),
             // What Claude Code heard of the account's limits: kept for the CLI this turn ran on (Usage → Subscription).
             // HT-102: what Codex's app server reported, as Codex's
-            ChatEvent::Limits { info } => crate::limits::from_chat(st, &run_id, &info),
+            ChatEvent::Limits { info } => crate::limits::from_chat(st, run_id, &info),
             // A cap, or Gizai's end once the answer was done: whichever came first says how the turn ended.
-            ChatEvent::Other { raw_type } if raw_type.starts_with("cap_exceeded") && capped.is_none() && !after_result => capped = Some(raw_type),
-            ChatEvent::Other { raw_type } if raw_type == process::ENDED_AFTER_RESULT && capped.is_none() => after_result = true,
-            ChatEvent::Other { raw_type } if raw_type.starts_with("exit:") => exit = raw_type,
+            ChatEvent::Other { raw_type } if raw_type.starts_with("cap_exceeded") && r.capped.is_none() && !r.after_result => r.capped = Some(raw_type),
+            ChatEvent::Other { raw_type } if raw_type == process::ENDED_AFTER_RESULT && r.capped.is_none() => r.after_result = true,
+            ChatEvent::Other { raw_type } if raw_type.starts_with("exit:") => p.exit = raw_type,
             ChatEvent::Other { .. } => {}
             // HT-61: only what the answer does (above)
             ChatEvent::ThinkingStart | ChatEvent::ToolStart { .. } | ChatEvent::Compacting | ChatEvent::Compacted | ChatEvent::Retrying => {}
-            // HT-63: its echo of a message written into it, which `process::Answers` keeps (`taken`, below)
-            ChatEvent::Replayed { .. } => {}
+            // HT-187: the message for the next answer: that one starts here when this one is done, else this one has it now
+            ChatEvent::Replayed { .. } if !r.took_next && a.next.as_ref().is_some_and(|(id, text)| kept::echoes(&ev, id, text)) => {
+                if over.is_some() {
+                    p.ahead.push_front(ev);
+                    r.over = true;
+                    break;
+                }
+                r.took_next = true;
+            }
+            // HT-63: its echo of a message written into it, which `process::Answers` keeps (`taken`, below). HT-187: one it takes in
+            // after its turn goes on in this answer.
+            ChatEvent::Replayed { .. } => over = None,
             // HT-17: your CLI asks whether a tool its rules don't allow may run: it waits under Waiting for you until you
             // answer, or until shortly before the answer's time limit ("No answer in time": denied).
             ChatEvent::PermissionAsk { request_id, tool, input, suggestions } => {
                 let ask = crate::asks::Ask { request_id, tool, input, suggestions, since: ids::now_ms() };
-                crate::asks::asked(st, &run_id, ask, st.chat.asks.deadline(started, caps.max_time));
+                crate::asks::asked(st, run_id, ask, st.chat.asks.deadline(a.started, a.caps.max_time));
             }
         }
     }
-    // HT-17: no question of its waits any more
-    crate::asks::end(st, &run_id);
+    r.draft = draft;
+    r.taken = taken(p);
+    r
+}
+
+/// The answer `a` has ended, as its stream gave it (`read_answer`): its run is recorded, with its status, tokens and cost, and the
+/// session for the next one. HT-187: its CLI `p` has ended with it, unless it runs on for a command in the background: then what its
+/// result line says comes later when it was held back (`Proc::hold`), and `p` stays as it is for the next answer.
+fn finish_answer(st: &AppState, p: &mut Proc, a: &Answering<'_>, r: Read, showing: Showing<'_>) -> Attempt {
+    let (thread, run_id, caps) = (a.thread, a.run_id.clone(), a.caps);
+    let Read { result, capped, after_result, done_text, draft, context, over, used, last_text, taken: its_own, .. } = r;
+    if p.ended {
+        // HT-17: no question of its waits any more
+        for run in std::mem::take(&mut p.asking) {
+            crate::asks::end(st, &run);
+        }
+    } else {
+        p.handle.pace.rest();
+        crate::mcp::turn_now(st, &p.first_run, crate::mcp::Now::Rests);
+    }
     // HT-63: it takes no more messages; of those written into it, only those it didn't take in stay for its end (`next_turn`)
-    let taken = handle.answers.taken();
+    let taken = p.handle.answers.taken();
     set_live(st, &thread.id, |l| {
         l.input = None;
         l.said.retain(|id| !taken.contains(id));
@@ -2651,23 +2904,32 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     answer_ended(st, &run_id);
     // Text that was being written when the turn ended (stopped, crashed) is kept as it stands.
     if !draft.trim().is_empty() {
-        save(st, NewMessage { body_md: Some(draft.trim().to_string()), ..base("agent") });
+        save(st, NewMessage { thread_id: thread.id.clone(), role: "agent".into(), author_id: Some(p.plan.agent.actor_id.clone()), run_id: Some(run_id.clone()),
+                               body_md: Some(draft.trim().to_string()), ..Default::default() });
     }
-    cleanup(&token);
+    if p.ended {
+        p.clean_up(st, &thread.id);
+    }
     let stopped = st.chat.stopped.lock().unwrap().contains(&thread.id);
     let (now_totals, ok) = match &result {
         Some(ChatEvent::Result { cost_usd, input_tokens, output_tokens, is_error, .. }) => (
-            Totals { cost_usd_micros: (cost_usd.unwrap_or(0.0) * 1_000_000.0).round() as i64, input_tokens: *input_tokens, output_tokens: *output_tokens },
-            !is_error),
-        // GA-221: Gizai ended Claude Code after a text with its HERSIR_RESULT line, and no result line came.
-        _ => (Totals::default(), after_result && done_text),
+            totals_of(*cost_usd, *input_tokens, *output_tokens), !is_error),
+        // GA-221: Gizai ended Claude Code after a text with its HERSIR_RESULT line, and no result line came. HT-187: or its turn is
+        // over and the line is held back.
+        _ => (Totals::default(), over || (after_result && done_text)),
     };
     // HT-101: Claude Code reports the session's totals so far; a CLI that speaks ACP the answer's own tokens. HT-117: every
     // kind on ACP's wire, not only an Other that speaks ACP. HT-102: Codex's wire gives the answer's own too
-    let (own, after) = if bin.spec.kind.counts_own_tokens() { chat::acp_turn_cost(prev, now_totals) }
-        else { (chat::turn_cost(prev, now_totals), now_totals.at_least(prev)) };
+    // HT-187: a later answer of the same Claude Code its own too (`Proc::cost`); without its result line, what its calls used, until
+    // that line comes
+    let (own, after) = match &result {
+        None if over => (Totals { cost_usd_micros: 0, input_tokens: used.0, output_tokens: used.1 }, p.totals),
+        _ => p.cost(now_totals, p.answers == 0),
+    };
+    let prev = p.totals;
     // GA-221: an answer whose Claude Code Gizai ended once it was done has finished, as one whose Claude Code exited.
-    let finished = ok && (exit == "exit:0" || after_result);
+    // HT-187: so has one that is done while its Claude Code runs on.
+    let finished = ok && (p.exit == "exit:0" || after_result || over);
     // An answer that finished is done, also when Stop was pressed (or Gizai began quitting) just as it ended: Stop
     // came too late for it, and the messages queued meanwhile go.
     // While Gizai quits, an answer that didn't finish was stopped by the quit, also when Claude Code ended first:
@@ -2675,7 +2937,7 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     let quit = crate::runs::is_closing(st) && !finished;
     let status = if finished && capped.is_none() { "succeeded" } else if stopped || quit { "cancelled" } else if capped.is_some() { "timed_out" } else { "failed" };
     // HT-101: the CLI by its kind for Claude Code, as before; any other by its name in Settings → Coding CLIs
-    let cli_name = if core_clis::kind_as_read(&plan.cli.kind).trim() == "claude_code" { "Claude Code" } else { plan.cli.name.as_str() };
+    let cli_name = if core_clis::kind_as_read(&p.plan.cli.kind).trim() == "claude_code" { "Claude Code" } else { p.plan.cli.name.as_str() };
     let error = match status {
         "cancelled" => Some(if quit { crate::runs::STOPPED_BY_QUIT } else { "stopped" }.to_string()),
         "timed_out" => capped.as_deref().map(|c| limit_error(c, caps)),
@@ -2683,8 +2945,8 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
             Some(ChatEvent::Result { text, .. }) if !text.trim().is_empty() => format!("{cli_name}: {}", cut(text.trim(), 300)),
             Some(ChatEvent::Result { subtype, .. }) => format!("{cli_name} ended with {subtype}"),
             _ => {
-                let tail = stderr_tail(&log_path);
-                format!("{cli_name} exited without an answer ({}){}", exit.trim_start_matches("exit:"), if tail.is_empty() { String::new() } else { format!(": {tail}") })
+                let tail = stderr_tail(&p.log_path);
+                format!("{cli_name} exited without an answer ({}){}", p.exit.trim_start_matches("exit:"), if tail.is_empty() { String::new() } else { format!(": {tail}") })
             }
         }),
         _ => None,
@@ -2697,9 +2959,9 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
     // Any run that got as far as starting its session is the thread's session now, on this CLI's account, stopped or
     // failed included, so the next message continues it. Its cumulative totals move on when it reported them (a total
     // it left out keeps the earlier one).
-    if saw_init {
-        let totals = if result.is_some() { after } else { prev };
-        let _ = chat::record_session_on(&st.db, &thread.id, &session_seen, &plan.cli.id, totals);
+    let totals = if result.is_some() { after } else { prev };
+    if p.saw_init {
+        let _ = chat::record_session_on(&st.db, &thread.id, &p.session, &p.plan.cli.id, totals);
         // HT-11 (A11): when this answer ended, how full the session's context is now (its last call to the model; without
         // one, its result's tokens) and how much room the model has; and that it knows today's date and the Memory as told.
         let (context, window) = match &result {
@@ -2707,21 +2969,40 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
                 (context.or(Some(input_tokens + output_tokens).filter(|n| *n > 0)), *context_window),
             _ => (context, None),
         };
-        let state = chat::SessionState { at: Some(ids::now_ms()), context_tokens: context, window: Some(window.unwrap_or_else(|| context_window(&model_seen))),
-                                         told_day: Some(told.day.clone()), told_memory: Some(told.memory.clone()),
-                                         told_agents_md: told.agents_md.clone(), told_team_rules: Some(told.team_rules.clone()) };
+        // HT-187: an answer to no message told it nothing: it knows what it knew
+        let before = chat::session_state(&st.db, &thread.id).unwrap_or_default();
+        let state = chat::SessionState { at: Some(ids::now_ms()), context_tokens: context.or(before.context_tokens.filter(|_| a.told.is_none())),
+                                         window: Some(window.unwrap_or_else(|| context_window(&p.model))), ..before };
+        let state = match a.told {
+            Some(told) => chat::SessionState { told_day: Some(told.day.clone()), told_memory: Some(told.memory.clone()),
+                                               told_agents_md: told.agents_md.clone(), told_team_rules: Some(told.team_rules.clone()), ..state },
+            None => state,
+        };
         let _ = chat::record_session_state(&st.db, &thread.id, &state);
     }
+    // HT-187: what the next answer of this Claude Code counts from. A result line counts all before it that was held back too.
+    p.totals = totals;
+    if result.is_some() {
+        p.held.clear();
+    } else if over {
+        p.hold(&run_id, a.ids.iter().cloned().chain(its_own).collect(), last_text, used);
+    }
+    p.answers += 1;
     // Claude Code says so when the account hit its usage limit: in its result, else on stderr.
     let limit = (status == "failed").then(|| match &result {
         Some(ChatEvent::Result { text, .. }) => chat_stream::usage_limit(text),
         _ => None,
-    }.or_else(|| chat_stream::usage_limit(&stderr_tail(&log_path)))).flatten();
+    }.or_else(|| chat_stream::usage_limit(&stderr_tail(&p.log_path)))).flatten();
     // A limit hit is a reading of that limit too.
     if let Some(l) = &limit {
         crate::limits::hit(st, &run_id, l);
     }
-    Attempt { summary: TurnSummary { run_id, status: status.into(), error }, saw_init, limit }
+    Attempt { summary: TurnSummary { run_id, status: status.into(), error }, saw_init: p.saw_init, limit }
+}
+
+/// The totals a result line gives: its cost in dollars, and its tokens.
+fn totals_of(cost_usd: Option<f64>, input_tokens: i64, output_tokens: i64) -> Totals {
+    Totals { cost_usd_micros: (cost_usd.unwrap_or(0.0) * 1_000_000.0).round() as i64, input_tokens, output_tokens }
 }
 
 /// HT-11: how many tokens a model has room for when Claude Code's result doesn't say (`modelUsage`'s `contextWindow`): a

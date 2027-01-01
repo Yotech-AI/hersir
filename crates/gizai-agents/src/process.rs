@@ -13,6 +13,8 @@
 //! HT-100: what a run reads and writes is its CLI's wire (`wire::Wire`): `spawn_exec` writes the wire's `open` lines, after each
 //! line of output what the wire's `Out` says, and on Stop its `stop` lines before the signals; `Answers` asks it for the line
 //! of an answer and of a message. Claude Code's stream is `wires::claude::ClaudeWire` (`ClaudeLines`).
+//! HT-187: a chat answer's Claude Code may stay after its turn for a background job (`spawn_kept`): while a job runs, stdin stays
+//! open and it isn't ended for being quiet, and each turn has its own time and tool calls (`Pace`).
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -25,7 +27,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio::time::Instant;
 
 use crate::AgentError;
-use crate::chat_stream::ChatEvent;
+use crate::chat_stream::{ChatEvent, Jobs};
 use crate::claude::ClaudeArgs;
 use crate::cli;
 use crate::os::{self, End, Tree};
@@ -104,6 +106,7 @@ pub struct Answers {
 trait Writes: Send + Sync {
     fn answer(&self, request_id: &str, answer: Answer) -> Option<String>;
     fn say(&self, uuid: &str, text: &str) -> Option<String>;
+    fn stop_job(&self, id: &str) -> Option<String>;
 }
 
 /// A run's wire, shared by its reader, its waiter (Stop) and its `Answers`.
@@ -123,6 +126,10 @@ impl<E: 'static, W: Wire<E>> Writes for Shared<W, E> {
     fn say(&self, uuid: &str, text: &str) -> Option<String> {
         self.lock().say(uuid, text)
     }
+
+    fn stop_job(&self, id: &str) -> Option<String> {
+        self.lock().stop_job(id)
+    }
 }
 
 /// HT-63: how long stdin stays open after a result line while a user line written during the answer (`Answers::say`) waits for
@@ -135,6 +142,8 @@ pub const ECHO_WAIT: Duration = Duration::from_secs(3);
 struct Said {
     /// stdin is closed, or closes: no line goes in any more.
     closed: bool,
+    /// HT-187: the answer is over and its CLI stays for a background job: no line goes in with `say` until the next answer.
+    resting: bool,
     /// The lines written that the CLI hasn't echoed yet: their uuid and text.
     waiting: Vec<(String, String)>,
     /// The uuids of the lines the CLI echoed, so took in.
@@ -196,9 +205,18 @@ impl Answers {
     /// message's id), which Claude Code takes in at its next step and echoes (`ClaudeArgs::replay_user_messages`, `taken`). An
     /// error when the run reads no stdin (it doesn't ask), or its stdin is closed: its answer is done, or it has ended.
     pub fn say(&self, uuid: &str, text: &str) -> Result<(), AgentError> {
+        self.say_line(uuid, text, false)
+    }
+
+    /// HT-187: `say` for the message the next answer of a CLI that stayed after its last one (`rest`) is to answer.
+    pub fn say_next(&self, uuid: &str, text: &str) -> Result<(), AgentError> {
+        self.say_line(uuid, text, true)
+    }
+
+    fn say_line(&self, uuid: &str, text: &str, next: bool) -> Result<(), AgentError> {
         let Some(tx) = &self.tx else { return Err(AgentError::Answer("this run takes no messages while it answers".into())) };
         let mut said = self.said.lock().unwrap_or_else(|e| e.into_inner());
-        if said.closed {
+        if said.closed || (said.resting && !next) {
             return Err(AgentError::Answer("the answer is done: it takes no more messages".into()));
         }
         // HT-100: the run's wire writes the line (Claude Code: `claude::user_line`); one that takes none leaves it in the queue
@@ -216,20 +234,63 @@ impl Answers {
     }
 
     /// HT-63: the CLI echoed a user line (`StreamEvent::replayed`): the line written with that uuid, else (an echo without it, or
-    /// with a uuid of the CLI's own) the first with that text, is taken in. The prompt's own echo matches none.
-    fn echoed(&self, uuid: Option<&str>, text: &str) {
-        let Ok(mut s) = self.said.lock() else { return };
+    /// with a uuid of the CLI's own) the first with that text, is taken in. The prompt's own echo matches none. HT-187: whether
+    /// it was one of those lines.
+    fn echoed(&self, uuid: Option<&str>, text: &str) -> bool {
+        let Ok(mut s) = self.said.lock() else { return false };
         let at = uuid.and_then(|u| s.waiting.iter().position(|(id, _)| id == u))
             .or_else(|| s.waiting.iter().position(|(_, t)| t == text));
         if let Some(i) = at {
             let (id, _) = s.waiting.remove(i);
             s.taken.push(id);
         }
+        at.is_some()
     }
 
     /// HT-63: whether a line written with `say` waits for its echo.
-    fn lines_waiting(&self) -> bool {
+    pub fn lines_waiting(&self) -> bool {
         self.said.lock().is_ok_and(|s| !s.waiting.is_empty())
+    }
+
+    /// HT-187: the answer is over while its CLI stays for a background job: no line goes in with `say` any more, until
+    /// `go_on`. False, and lines still go in, when one waits for its echo.
+    pub fn rest(&self) -> bool {
+        let mut said = self.said.lock().unwrap_or_else(|e| e.into_inner());
+        said.resting = said.waiting.is_empty();
+        said.resting
+    }
+
+    /// HT-187: `rest`, also when a line waits for its echo.
+    pub fn rest_anyway(&self) {
+        self.said.lock().unwrap_or_else(|e| e.into_inner()).resting = true;
+    }
+
+    /// HT-187: the next answer of this CLI is under way: lines go in again.
+    pub fn go_on(&self) {
+        self.said.lock().unwrap_or_else(|e| e.into_inner()).resting = false;
+    }
+
+    /// HT-187: whether a line can still go in: its CLI reads stdin, which isn't closed.
+    pub fn reads(&self) -> bool {
+        self.tx.is_some() && !self.said.lock().unwrap_or_else(|e| e.into_inner()).closed
+    }
+
+    /// HT-187: nothing more goes in: stdin closes, so a CLI that has nothing left to do ends.
+    pub fn finish(&self) {
+        self.close();
+    }
+
+    /// HT-187: asks the CLI to stop its background job `id`, without touching its answer or its other jobs. An error when its
+    /// stdin is closed, or it is a CLI that can't.
+    pub fn stop_job(&self, id: &str) -> Result<(), AgentError> {
+        let cant = || AgentError::Answer("this run's background jobs can't be stopped one by one".into());
+        let tx = self.tx.as_ref().ok_or_else(cant)?;
+        let said = self.said.lock().unwrap_or_else(|e| e.into_inner());
+        if said.closed {
+            return Err(AgentError::Answer("the run takes no more lines".into()));
+        }
+        let line = self.wire.as_ref().and_then(|w| w.stop_job(id)).ok_or_else(cant)?;
+        tx.send(ToStdin::Line(line)).map_err(|_| AgentError::Answer("the run has ended".into()))
     }
 }
 
@@ -259,6 +320,78 @@ pub struct Caps {
     /// Stop does, with an `ENDED_AFTER_RESULT` marker. Something the agent left running in the background (a server, a
     /// watcher) can keep a CLI from exiting. `AFTER_RESULT` for task runs and chat turns.
     pub after_result: Duration,
+}
+
+/// HT-187: the limits of the answer a process gives, with what it used of them. A process gives one answer, whose time counts
+/// from its start; one that stays for a background job (`spawn_kept`) may give more, each from zero (`begin`), and while it
+/// only waits for the job no time counts.
+#[derive(Clone)]
+pub struct Pace {
+    caps: Arc<std::sync::Mutex<Caps>>,
+    /// The answer's tool calls so far.
+    calls: Arc<std::sync::atomic::AtomicU32>,
+    clock: Arc<tokio::sync::watch::Sender<Clock>>,
+}
+
+/// The time an answer used up to `since`, from when it counts again; None: it doesn't count now.
+#[derive(Clone, Copy)]
+struct Clock {
+    used: Duration,
+    since: Option<Instant>,
+}
+
+impl Pace {
+    fn new(caps: Caps) -> Pace {
+        let clock = Clock { used: Duration::ZERO, since: Some(Instant::now()) };
+        Pace { caps: Arc::new(std::sync::Mutex::new(caps)), calls: Arc::default(), clock: Arc::new(tokio::sync::watch::Sender::new(clock)) }
+    }
+
+    /// A next answer of this process starts now, with these limits: its time and its tool calls count from zero.
+    pub fn begin(&self, caps: Caps) {
+        *self.caps.lock().unwrap_or_else(|e| e.into_inner()) = caps;
+        self.calls.store(0, std::sync::atomic::Ordering::Relaxed);
+        self.clock.send_replace(Clock { used: Duration::ZERO, since: Some(Instant::now()) });
+    }
+
+    fn caps(&self) -> Caps {
+        *self.caps.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// `n` more tool calls: whether the answer is past its limit.
+    fn called(&self, n: u32) -> bool {
+        self.calls.fetch_add(n, std::sync::atomic::Ordering::Relaxed).saturating_add(n) > self.caps().max_tool_calls
+    }
+
+    /// Time counts again.
+    fn go_on(&self) {
+        self.clock.send_if_modified(|c| {
+            let stood = c.since.is_none();
+            c.since.get_or_insert_with(Instant::now);
+            stood
+        });
+    }
+
+    /// The process only waits for a background job: no time counts until `go_on`. The reader says so as the turn ends; whoever
+    /// reads the events does too, as `begin` may have come after that.
+    pub fn rest(&self) {
+        self.clock.send_if_modified(|c| match c.since.take() {
+            Some(t) => { c.used += t.elapsed(); true }
+            None => false,
+        });
+    }
+
+    /// Resolves once the answer has used its time.
+    async fn time_is_up(&self) {
+        let mut clock = self.clock.subscribe();
+        loop {
+            let Clock { used, since } = *clock.borrow_and_update();
+            let left = self.caps().max_time.saturating_sub(used);
+            tokio::select! {
+                _ = async { match since { Some(t) => sleep_after(t, left).await, None => std::future::pending().await } } => return,
+                _ = clock.changed() => {}
+            }
+        }
+    }
 }
 
 /// `Caps::after_result` for task runs and chat turns.
@@ -291,8 +424,19 @@ impl StopHandle {
     /// SIGINT to the run's process group, SIGTERM after 5 s, SIGKILL after 10 s. On Windows the run's job ends at once
     /// (Windows has no signal Gizai can send a CLI, see `os::End`).
     pub fn stop(&self) {
-        let _ = self.why.set(WHY_STOPPED);
+        self.stop_for(WHY_STOPPED);
+    }
+
+    /// HT-187: `stop`, with why in Hersir's log.
+    pub fn stop_for(&self, why: &'static str) {
+        let _ = self.why.set(why);
         self.notify.notify_one();
+    }
+
+    /// HT-187: SIGTERM to the run's process group at once (on Windows its job ends): Hersir is exiting, and what runs is only a
+    /// background job, which its CLI ends with itself. `kill` follows for one that is still there a moment later.
+    pub fn terminate(&self) {
+        self.tree.end_for(End::Terminate, "Hersir is exiting, and only a background job of its run still ran");
     }
 
     /// SIGKILL to the run's process group at once (on Windows its job ends), and in the slice to everything in the run's
@@ -370,6 +514,17 @@ pub trait StreamEvent: Clone + Send + 'static {
     fn replayed(&self) -> Option<(Option<&str>, &str)> {
         None
     }
+    /// HT-187: what the event says of the run's background jobs goes in `jobs`. Nothing for the events of a run that doesn't
+    /// stay for them.
+    fn track(&self, _jobs: &mut Jobs) {}
+    /// HT-187: a next turn starts in a process whose last one was over (`ChatEvent::TurnStart`).
+    fn turn_starts(&self) -> bool {
+        false
+    }
+    /// HT-187: the turn's last message is in (`ChatEvent::TurnEnd`), before its result line or without one.
+    fn turn_ends(&self) -> bool {
+        false
+    }
 }
 
 impl StreamEvent for RunEvent {
@@ -390,6 +545,11 @@ impl StreamEvent for RunEvent {
 }
 
 impl StreamEvent for ChatEvent {
+    fn track(&self, jobs: &mut Jobs) {
+        jobs.see(self, 0);
+    }
+    fn turn_starts(&self) -> bool { matches!(self, ChatEvent::TurnStart) }
+    fn turn_ends(&self) -> bool { matches!(self, ChatEvent::TurnEnd) }
     fn replayed(&self) -> Option<(Option<&str>, &str)> {
         match self {
             ChatEvent::Replayed { uuid, text } => Some((uuid.as_deref(), text)),
@@ -416,6 +576,12 @@ impl StreamEvent for ChatEvent {
 /// it that it went on.
 fn done_after<E: StreamEvent>(done: bool, evs: &[E]) -> bool {
     evs.iter().fold(done, |d, e| if e.is_tool_call() { false } else if e.is_result() { true } else { d })
+}
+
+/// HT-187: `done_after` for a process that stays for background jobs: its turns say where they end and start. What a subagent in
+/// the background does between them is no turn.
+fn over_after<E: StreamEvent>(over: bool, evs: &[E]) -> bool {
+    evs.iter().fold(over, |o, e| if e.turn_starts() { false } else { o || e.turn_ends() || e.is_result_line() })
 }
 
 /// GA-221: resolves once the agent is done and its CLI has been quiet for `after`. `quiet` says since when it has been
@@ -476,6 +642,8 @@ pub struct RunHandle<E = RunEvent> {
     pub stop: StopHandle,
     /// HT-16: answers the run's questions whether a tool may run (`PermissionAsk` events), when it asks (`Exec::answers`).
     pub answers: Answers,
+    /// HT-187: the limits of its answer: for a process that stays for a background job, each next one begins here.
+    pub pace: Pace,
 }
 
 impl<E> RunHandle<E> {
@@ -573,7 +741,21 @@ pub fn spawn<E: StreamEvent>(args: &ClaudeArgs, cwd: &Path, log_path: &Path, cap
 /// `LEFTOVER` marker. GA-266: it gets Gizai's environment without the variables with a secret's name, but for its
 /// CLI's own and those `exec.env` sets (`run_env::left_out`); its MCP config (`exec.mcp_config`) is deleted once its
 /// init line is in, and in any case when it has ended, or now when it can't be started.
-pub fn spawn_exec<E: StreamEvent, W: Wire<E>>(exec: &Exec, cwd: &Path, log_path: &Path, caps: Caps, mut wire: W)
+pub fn spawn_exec<E: StreamEvent, W: Wire<E>>(exec: &Exec, cwd: &Path, log_path: &Path, caps: Caps, wire: W)
+    -> Result<RunHandle<E>, AgentError> {
+    spawn_with(exec, cwd, log_path, caps, wire, false)
+}
+
+/// HT-187: `spawn_exec` for a chat answer whose CLI may stay after its turn for a background job (Claude Code's Bash in the
+/// background), and give more answers meanwhile. Until a first job runs all is as with `spawn_exec`. From then on stdin stays
+/// open after a result line until `Answers::finish`, the CLI isn't ended for being quiet (`Caps::after_result`) while a job
+/// runs, and each turn has its own time and tool calls (`Pace`).
+pub fn spawn_kept<E: StreamEvent, W: Wire<E>>(exec: &Exec, cwd: &Path, log_path: &Path, caps: Caps, wire: W)
+    -> Result<RunHandle<E>, AgentError> {
+    spawn_with(exec, cwd, log_path, caps, wire, true)
+}
+
+fn spawn_with<E: StreamEvent, W: Wire<E>>(exec: &Exec, cwd: &Path, log_path: &Path, caps: Caps, mut wire: W, keep: bool)
     -> Result<RunHandle<E>, AgentError> {
     // HT-15: an account that is the command you type starts through your shell
     let wrapped = exec.typed.as_ref().map(|t| t.wrap(exec.clone()));
@@ -637,6 +819,7 @@ pub fn spawn_exec<E: StreamEvent, W: Wire<E>>(exec: &Exec, cwd: &Path, log_path:
     let why: Arc<std::sync::OnceLock<&'static str>> = Arc::default();
     // GA-221: since when the CLI has been quiet while the agent is done, from the reader to the waiter.
     let (quiet, quiet_rx) = tokio::sync::watch::channel::<Option<Instant>>(None);
+    let pace = Pace::new(caps);
 
     // Linux, in the slice: each process Linux ends in the run's scope at a memory limit, as it happens, and which.
     let watch = slice.map(|s| {
@@ -656,9 +839,11 @@ pub fn spawn_exec<E: StreamEvent, W: Wire<E>>(exec: &Exec, cwd: &Path, log_path:
         let config = config.clone();
         let answers = answers.clone();
         let wire = wire.clone();
+        let pace = pace.clone();
         tokio::spawn(async move {
             let mut lines = BufReader::new(stdout).lines();
-            let mut calls = 0u32;
+            // HT-187: the CLI's background jobs, for one that may stay for them (`keep`)
+            let mut jobs = Jobs::default();
             let mut capped = false;
             let mut done = false;
             while let Ok(Some(line)) = lines.next_line().await {
@@ -673,9 +858,15 @@ pub fn spawn_exec<E: StreamEvent, W: Wire<E>>(exec: &Exec, cwd: &Path, log_path:
                 for (id, _) in evs.iter().filter_map(E::permission_ask) {
                     answers.asked(id);
                 }
+                if keep {
+                    evs.iter().for_each(|e| e.track(&mut jobs));
+                }
+                // HT-187: once a job ran, the process may take more turns, and the one who reads the events closes stdin
+                let kept = jobs.ever();
                 // HT-63: a user line written during the answer that the CLI echoed is taken in
+                let mut took = false;
                 for (uuid, text) in evs.iter().filter_map(E::replayed) {
-                    answers.echoed(uuid, text);
+                    took |= answers.echoed(uuid, text);
                 }
                 // HT-100: what the wire writes after this line (the next request of its conversation, say), before stdin may
                 // close below
@@ -683,7 +874,7 @@ pub fn spawn_exec<E: StreamEvent, W: Wire<E>>(exec: &Exec, cwd: &Path, log_path:
                 if close {
                     answers.close();
                 }
-                if evs.iter().any(E::is_result_line) {
+                if evs.iter().any(E::is_result_line) && !kept {
                     if answers.lines_waiting() {
                         // HT-63: Claude Code may take a line written late in a turn of its own after this result: stdin stays
                         // open for it, so that turn's questions can be answered too, and closes at the next result line, or
@@ -699,17 +890,31 @@ pub fn spawn_exec<E: StreamEvent, W: Wire<E>>(exec: &Exec, cwd: &Path, log_path:
                         answers.close();
                     }
                 }
-                calls += evs.iter().filter(|e| E::is_tool_call(e)).count() as u32;
                 let was = done;
-                done = done_after(done, &evs);
+                if kept {
+                    // HT-187: a turn starts: the message the CLI takes in after its last one, or a job that ended and woke it.
+                    // Time counts from here (`Pace::begin` says when it is a next answer's) until the turn is over. Then no time
+                    // counts: it waits for a job, or, without one, ends or is ended for being quiet.
+                    if evs.iter().any(E::turn_starts) || (took && done) {
+                        pace.go_on();
+                    }
+                    done = over_after(done && !took, &evs);
+                    if done {
+                        pace.rest();
+                    }
+                } else {
+                    done = done_after(done, &evs);
+                }
+                // HT-187: what a subagent in the background calls between two turns counts for neither
+                let calls = if kept && done && was { 0 } else { evs.iter().filter(|e| E::is_tool_call(e)).count() as u32 };
                 for e in evs {
                     let _ = tx.send(e).await;
                 }
-                // While the agent is done, each line starts the quiet time again.
+                // While the agent is done, each line starts the quiet time again. HT-187: not while a background job runs.
                 if done || was {
-                    quiet.send_replace(done.then(Instant::now));
+                    quiet.send_replace((done && !jobs.any()).then(Instant::now));
                 }
-                if calls > caps.max_tool_calls && !capped {
+                if calls > 0 && pace.called(calls) && !capped {
                     capped = true;
                     let _ = tx.send(E::other("cap_exceeded:tools".into())).await;
                     let _ = why.set(WHY_TOOL_CAP);
@@ -738,8 +943,9 @@ pub fn spawn_exec<E: StreamEvent, W: Wire<E>>(exec: &Exec, cwd: &Path, log_path:
         let tx = tx.clone();
         let stop = stop.clone();
         let why = why.clone();
+        let pace = pace.clone();
         tokio::spawn(async move {
-            tokio::time::sleep(caps.max_time).await;
+            pace.time_is_up().await;
             let _ = tx.send(E::other("cap_exceeded:time".into())).await;
             let _ = why.set(WHY_TIME_CAP);
             stop.notify_one();
@@ -824,5 +1030,5 @@ pub fn spawn_exec<E: StreamEvent, W: Wire<E>>(exec: &Exec, cwd: &Path, log_path:
         });
     }
 
-    Ok(RunHandle { pid, events: rx, stop: StopHandle { notify: stop, tree, scope, why }, answers })
+    Ok(RunHandle { pid, events: rx, stop: StopHandle { notify: stop, tree, scope, why }, answers, pace })
 }

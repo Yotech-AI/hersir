@@ -192,6 +192,21 @@ pub fn finish_chat(db: &Db, run_id: &str, status: &str, cost_usd_micros: i64, in
     })
 }
 
+/// HT-187: what a chat turn that has ended cost after all, in place of what `finish_chat` recorded: Claude Code held its result
+/// line back while a background job ran, and it came after the answer had ended. Its status and its end stay.
+pub fn correct_chat(db: &Db, run_id: &str, cost_usd_micros: i64, input_tokens: i64, output_tokens: i64) -> Result<()> {
+    db.write(None, |w| {
+        let n = w.conn().execute(
+            "UPDATE runs SET cost_usd_micros=?2, input_tokens=?3, output_tokens=?4, updated_at=?5, version=version+1
+             WHERE id=?1 AND trigger='chat' AND ended_at IS NOT NULL",
+            rusqlite::params![run_id, cost_usd_micros, input_tokens, output_tokens, ids::now_ms()])?;
+        if n == 0 {
+            return Err(Error::NotFound(format!("ended chat run {run_id}")));
+        }
+        w.update("runs", run_id, serde_json::json!({"cost_usd_micros": cost_usd_micros}))
+    })
+}
+
 /// The session the CLI started, when the CLI picks it (Codex names its thread once it runs). GA-344: logged, as what a
 /// run records shows on its card (`feed`).
 pub fn set_session(db: &Db, run_id: &str, session_id: &str) -> Result<()> {

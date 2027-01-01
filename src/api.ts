@@ -728,6 +728,10 @@ export const approvePendingActions = (ids: string[]) => invoke<T.PendingAction[]
 /** Discard: nothing runs; the chat gets a note with what was discarded. */
 export const discardPendingAction = (id: string) => invoke<T.PendingAction>("discard_pending_action", { id });
 export const chatLive = () => invoke<T.ChatStatus[]>("chat_live");
+/** HT-187: the commands that run in the background in every chat, the oldest first; `chat-changed` comes with each change. */
+export const chatJobs = () => invoke<T.ChatJob[]>("chat_jobs");
+/** HT-187: stops one of them, not the answer under way nor the others. No error when it has ended already. */
+export const stopChatJob = (threadId: string, jobId: string) => invoke<void>("stop_chat_job", { threadId, jobId });
 export const chatAgent = () => invoke<T.Member | null>("chat_agent");
 /** Each event of a chat's answer, one call per event: they come in batches (`chat-events`, at most one every 50 ms per
  *  chat, pieces of text one after the other joined into one). */
