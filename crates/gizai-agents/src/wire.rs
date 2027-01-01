@@ -81,6 +81,10 @@ pub trait Wire<E = ChatEvent>: Send + 'static {
     fn answer(&mut self, request_id: &str, answer: Answer) -> Option<String>;
     /// A message written during the answer (HT-63); None when this CLI takes none, and the message waits in the queue.
     fn say(&mut self, uuid: &str, text: &str) -> Option<String>;
+    /// HT-187: the line that stops the background job `id`; None when this CLI has none to stop.
+    fn stop_job(&mut self, _id: &str) -> Option<String> {
+        None
+    }
     /// What to write to stop the turn, before the process gets a signal.
     fn stop(&mut self) -> Vec<String>;
     /// The output ended: the events still due.
@@ -93,6 +97,7 @@ impl<E: 'static> Wire<E> for Box<dyn Wire<E>> {
     fn line(&mut self, line: &str) -> Out<E> { (**self).line(line) }
     fn answer(&mut self, request_id: &str, answer: Answer) -> Option<String> { (**self).answer(request_id, answer) }
     fn say(&mut self, uuid: &str, text: &str) -> Option<String> { (**self).say(uuid, text) }
+    fn stop_job(&mut self, id: &str) -> Option<String> { (**self).stop_job(id) }
     fn stop(&mut self) -> Vec<String> { (**self).stop() }
     fn finish(&mut self) -> Vec<E> { (**self).finish() }
 }

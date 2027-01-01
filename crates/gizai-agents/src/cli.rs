@@ -79,7 +79,7 @@ impl Kind {
 }
 
 /// One CLI as Gizai starts it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliSpec {
     pub kind: Kind,
     pub bin: PathBuf,

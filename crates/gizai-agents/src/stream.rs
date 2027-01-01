@@ -180,6 +180,7 @@ pub fn run_events(ev: &crate::chat_stream::ChatEvent) -> Vec<RunEvent> {
         }],
         C::Other { raw_type } => vec![RunEvent::Other { raw_type: raw_type.clone() }],
         C::Text { .. } | C::BlockStart | C::Delta { .. } | C::Context { .. } | C::ThinkingStart | C::ToolStart { .. } | C::Compacting
-        | C::Compacted | C::Retrying | C::Replayed { .. } => vec![],
+        | C::Compacted | C::Retrying | C::Replayed { .. } | C::Jobs { .. } | C::JobStarted { .. } | C::JobUpdated { .. } | C::JobEnded { .. }
+        | C::TurnStart | C::TurnEnd | C::Usage { .. } | C::ResultOf { .. } => vec![],
     }
 }
