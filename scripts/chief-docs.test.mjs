@@ -233,3 +233,31 @@ describe("no Team Lead over two lines either (GA-300)", () => {
     expect(left).toEqual([]);
   });
 });
+
+describe("background jobs (HT-187)", () => {
+  const doc = read("docs/features/chief.md");
+  const section = (title) => new RegExp(`^## ${title}\n([\\s\\S]*?)(?=^## )`, "m").exec(doc)?.[1].trim() ?? "";
+
+  it("Limits per answer says that waiting for a background job doesn't count", () => {
+    expect(section("Limits per answer")).toContain("A change counts from the next answer, and an answer that stops at a limit says which one. " +
+      "Time that only waits for a background job doesn't count.");
+  });
+
+  it("Background jobs, right after it, says what happens with one, word for word", () => {
+    expect(doc.indexOf("## Background jobs")).toBe(doc.indexOf("## ", doc.indexOf("## Limits per answer") + 3));
+    expect(section("Background jobs")).toBe(`On Claude Code, the Chief and the Coordinators can start a command that goes on in the background, such as a long build. Their answer is done when its text is done, also while that job still runs:
+
+- your next message, or a request the Chief hands on, goes into the same session right away, as a new answer with its own time and tool calls, and the job goes on;
+- when the job ends, they may write a new answer about it. A Coordinator's goes to the main chat too when the job came from a request the Chief handed on;
+- when your message can't go into that session (you changed Runs on, say, or it doesn't react within 10 seconds), Hersir stops the job and answers in a resumed session. The chat says "The background job was stopped to answer your message.";
+- a job can run for at most 4 hours after the last answer. Then Hersir stops it, and the chat says so.
+
+Stop during an answer also ends the jobs that answer's session runs. Quitting Hersir ends them too.`);
+  });
+
+  it("the line it quotes is the one the chat gets", () => {
+    const kept = read("src-tauri/src/chat/kept.rs");
+    expect(kept).toContain('pub const JOB_STOPPED: &str = "The background job was stopped to answer your message.";');
+    expect(kept).toContain('pub const JOB_TOO_LONG: &str = "A background job ran for 4 hours, so Hersir stopped it.";');
+  });
+});
