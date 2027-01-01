@@ -243,12 +243,20 @@ const question = (n: number): Waiting => ({ id: `m${n}`, kind: "question", title
 
 let container: FakeNode;
 let root: ReturnType<typeof createRoot> | null = null;
-async function mount(item?: string) {
+/** Mounts the chat. On a computer Waiting for you above the text box starts closed: then it opens it, as the pill's button
+ *  does, unless `shut`. */
+async function mount(item?: string, shut = false) {
   container = doc.createElement("div");
   body.appendChild(container);
   root = createRoot(container as unknown as HTMLElement);
   await act(async () => { root!.render(<ChatThread threadId="c1" agent={lead} item={item} />); });
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  if (!shut) await open();
+}
+/** Opens Waiting for you above the text box, as the pill's button does, if it is closed. */
+async function open() {
+  const b = pillButton("Show what waits");
+  if (b) await act(async () => { fire(b, "click"); });
 }
 async function unmount() {
   if (!root) return;
@@ -436,6 +444,7 @@ describe("after a restart", () => {
     await mount();
     expect(keptHidden()).toEqual([{ id: "hold:t2", since: 2 }]);
     await waits([hold(1), hold(2), hold(3)]);
+    await open();
     expect(shown()).toEqual(["BILL-1 is on hold", "BILL-3 is on hold"]);
     expect(inPill("wf-count")?.textContent).toBe("3 waiting for you");
     expect(inPill("wf-show")?.textContent).toBe("Show 1 hidden");
@@ -591,6 +600,7 @@ describe("a failed read of what waits (QA round 2)", () => {
     await fails();
     expect(keptHidden()).toEqual([{ id: "hold:t2", since: 2 }]);
     await fails(false);
+    await open();
     expect(shown()).toEqual(["BILL-1 is on hold", "BILL-3 is on hold"]);
     expect(inPill("wf-show")?.textContent).toBe("Show 1 hidden");
   });
@@ -603,6 +613,7 @@ describe("a failed read of what waits (QA round 2)", () => {
     await mount();
     expect(keptHidden()).toEqual([{ id: "hold:t2", since: 2 }]);
     await fails(false);
+    await open();
     expect(shown()).toEqual(["BILL-1 is on hold", "BILL-3 is on hold"]);
   });
 });
@@ -828,9 +839,10 @@ describe("HT-84: the cards to review as one block, in the chat", () => {
   });
 });
 
-// Jeffrey's boss (2026-12-21): on a computer, in the chat's bottom right corner: the pill on top, the block you are at open,
-// every other block one row. Hiding, Show N hidden, up and down and the rows work on it there.
-describe("in the corner (a computer's)", () => {
+// Jeffrey (2026-12-22): on a computer, the pill above the text box, as wide as the box, closed at first; open, over the chat
+// above it: the block you are at open, every other block one row. Hiding, Show N hidden, up and down and the rows work on it
+// there.
+describe("above the text box (a computer's)", () => {
   beforeEach(() => { h.phone = false; });
   /** The blocks open (the one you are at); shown() has the rows too. */
   const opened = () => blocks().map((b) => b.getAttribute("aria-label"));
@@ -839,7 +851,27 @@ describe("in the corner (a computer's)", () => {
   const rowTitles = () => rows().map((r) => r.all().find((x) => x.nodeName === "B")?.textContent);
   const rowOf = (title: string) => rows().find((r) => r.all().find((x) => x.nodeName === "B")?.textContent === title);
 
-  it("is there, outside the conversation, with the pill on top; the block it is at is open, the others are rows", async () => {
+  it("starts closed, in the text box's column: only the pill, whose button opens it", async () => {
+    await mount(undefined, true);
+    expect(corner()!.parentNode).toBe(container.all().find((n) => cls(n).includes("chat-col") && n.closest(".chat-composer")));
+    expect(cls(corner()!)).toContain("folded");
+    expect(section()).toBeUndefined();
+    expect(inPill("wf-count")?.textContent).toBe("3 waiting for you");
+    await click(pillButton("Show what waits"));
+    expect(cls(corner()!)).not.toContain("folded");
+    expect(opened()).toEqual(["BILL-1 is on hold"]);
+  });
+
+  it("is closed again once nothing waits, so what comes next comes closed", async () => {
+    await mount();
+    expect(cls(corner()!)).not.toContain("folded");
+    await waits([]);
+    expect(corner()).toBeUndefined();
+    await waits([hold(1)]);
+    expect(cls(corner()!)).toContain("folded");
+  });
+
+  it("is there, outside the conversation, with the pill; open, the block it is at is open, the others are rows", async () => {
     await mount();
     expect(corner()).toBeDefined();
     expect(corner()!.closest(".chat-scroll")).toBeNull();
@@ -910,15 +942,15 @@ describe("in the corner (a computer's)", () => {
 });
 
 // HT-17: what the Chief's (or a Coordinator's) answer asks before a tool runs holds up that answer ("Waiting for your OK below"):
-// it is the sheet above the text box, before the Chief's questions, and the corner folds to its pill while it waits, so one
-// thing with buttons is in front of you. An agent run's question, about its card, waits with the rest.
+// it is the sheet above the text box, before the Chief's questions, and Waiting for you closes to its pill when it comes, so
+// one thing with buttons is in front of you. An agent run's question, about its card, waits with the rest.
 describe("what an answer asks before a tool runs", () => {
   const corner = () => container.all().find((n) => cls(n).includes("waiting-corner"));
   const sheets = () => container.all().filter((n) => n.nodeName === "SECTION" && (cls(n).includes("waiting-sheet") || cls(n).includes("ask-sheet")));
   const sheet = () => sheets()[0];
   const rows = () => container.all().filter((n) => n.nodeName === "BUTTON" && cls(n).includes("wf-row"));
 
-  it("on a computer: the sheet above the text box, before the question; the corner folds while it waits and opens once it is gone", async () => {
+  it("on a computer: the sheet above the text box, before the question; Waiting for you closes when it comes and stays closed", async () => {
     h.phone = false;
     h.list = [hold(1), question(2)];
     await mount();
@@ -936,10 +968,10 @@ describe("what an answer asks before a tool runs", () => {
     await click(pillButton("Show what waits"));
     expect(current()).toEqual(["BILL-1 is on hold"]);
     expect(rows()).toHaveLength(1);
-    // answered: it leaves, the question takes the sheet again, and the corner is as before
+    // answered: it leaves, the question takes the sheet again, and Waiting for you is closed, as at first
     await waits([hold(1), question(2)]);
     expect(sheet()!.getAttribute("aria-label")).toBe("The Chief asks 2");
-    expect(cls(corner()!)).not.toContain("folded");
+    expect(cls(corner()!)).toContain("folded");
   });
 
   it("folds the corner when it comes, also after you opened the corner yourself", async () => {
@@ -952,7 +984,7 @@ describe("what an answer asks before a tool runs", () => {
     expect(cls(corner()!)).toContain("folded");
   });
 
-  it("an agent run's question before a tool runs stays in the corner, open", async () => {
+  it("an agent run's question before a tool runs waits with the rest, above the text box", async () => {
     h.phone = false;
     h.list = [runAsk(1), hold(2)];
     await mount();

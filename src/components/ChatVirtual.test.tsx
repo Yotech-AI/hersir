@@ -1740,6 +1740,8 @@ describe("the asks under the chat's last answer (HT-82)", () => {
     h.chat = { ...h.chat, messages: asking() };
     waits([asked("m4", "Which format?", 1), hold(2), asked("m10", "Which database?", 9)]);
     await mount(<ChatThread threadId="c1" agent={lead} />);
+    // Waiting for you above the text box starts closed: open it
+    await click(pillButton("Show what waits"));
     // the older ask is in the sheet above the text box (Claude's), and one line in the chat; the last answer's is only in the chat
     expect(labels(askBlocks(section()!))).toEqual([]);
     expect(labels(byClass(container, "ask-sheet"))).toEqual(["Which format?"]);

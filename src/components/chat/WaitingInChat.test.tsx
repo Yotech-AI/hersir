@@ -1,10 +1,9 @@
-// HT-12 QA: Waiting for you in the chat you write in. Jeffrey's boss (2026-12-21, changed on purpose): on a computer it floats
-// in the chat's bottom right corner, over the chat and outside the conversation: the pill on top, whose count is the number
-// of blocks, then a row per block and the block up and down are at open; up and down, or a click on a row, go to the block
-// they step to (its data-waiting place) there. On a phone it is as before: at the end of the conversation a block per entry
-// of waiting(), the pill above the text box, and up and down scroll the chat. With nothing waiting there is no section and
-// no count; an earlier chat has neither, and doesn't ask for them. A ready answer on a block goes as the answer to its item,
-// and leaves what you typed.
+// HT-12 QA: Waiting for you in the chat you write in. Jeffrey (2026-12-22, changed on purpose): on a computer it is the pill
+// above the text box, as wide as the box, closed at first; open, what waits lies over the chat above it: a row per block and
+// the block up and down are at open; up and down, or a click on a row, go to the block they step to (its data-waiting place)
+// there. On a phone it is as before: at the end of the conversation a block per entry of waiting(). With nothing waiting
+// there is no section and no count; an earlier chat has neither, and doesn't ask for them. A ready answer on a block goes
+// as the answer to its item, and leaves what you typed.
 // Rendered to HTML on the server. The chat's scroll box and its page are a stand-in, given to their refs as the elements are
 // made (React's JSX runtime is wrapped), so a step can be followed to the block it goes to.
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -88,76 +87,69 @@ beforeEach(() => {
   layout.phone = false;
 });
 
-describe("Waiting for you in the chat you write in, on a computer: in the bottom right corner", () => {
-  it("floats over the chat, outside the conversation: the pill with the count on top, then a row per block and the one it is at open", () => {
+describe("Waiting for you in the chat you write in, on a computer: the pill above the text box", () => {
+  it("is first in the text box's column, so it is as wide as the box, and starts closed: the pill with the count, no blocks", () => {
     const html = thread();
     expect(h.asked).toEqual([true]);
-    expect(blocks(html)).toBe(1);
-    expect(rows(html)).toBe(2);
     expect(html).toContain('<button type="button" class="wf-count">3 waiting for you</button>');
     expect(html).toContain('<span class="wf-step" aria-live="polite">1 of 3</span>');
-    // after the conversation, at the top of the box's part of the page; the pill, then the section, then the box
-    const composer = html.indexOf('<div class="chat-composer">'), corner = html.indexOf('<div class="waiting-corner">');
-    const pill = html.indexOf('class="waiting-pill"'), section = html.indexOf('<section class="waiting-for-you"'), editor = html.indexOf("data-editor");
+    // after the conversation, the first thing in the box's column; then the box
+    const composer = html.indexOf('<div class="chat-composer"><div class="chat-col">'), corner = html.indexOf('<div class="waiting-corner folded">');
+    const pill = html.indexOf('class="waiting-pill"'), editor = html.indexOf("data-editor");
     expect(composer).toBeGreaterThan(html.indexOf('class="chat-scroll"'));
-    expect(corner).toBe(composer + '<div class="chat-composer">'.length);
+    expect(corner).toBe(composer + '<div class="chat-composer"><div class="chat-col">'.length);
     expect(pill).toBeGreaterThan(corner);
-    expect(section).toBeGreaterThan(pill);
-    expect(editor).toBeGreaterThan(section);
-    // the first block is the one the pill is at, open; it starts open without a measured window (a test's)
-    expect(html).toContain('<section class="waiting-block current" data-waiting="0"');
-    expect(h.pill!.count).toBe(h.section!.list.length);
-    expect(h.pill!.folded).toBe(false);
+    expect(editor).toBeGreaterThan(pill);
+    // closed: what waits shows once you open it, over the chat
+    expect(blocks(html)).toBe(0);
+    expect(rows(html)).toBe(0);
+    expect(html).not.toContain('<section class="waiting-for-you"');
+    expect(h.pill!.count).toBe(3);
+    expect(h.pill!.folded).toBe(true);
     expect(typeof h.pill!.onFold).toBe("function");
   });
 
-  it("the count is always the number of blocks: the one open and the rows", () => {
+  it("the count is always the number of blocks", () => {
     for (const n of [1, 2, 5, 12]) {
       h.list = Array.from({ length: n }, (_, i) => entry(i + 1));
       const html = thread();
-      expect(blocks(html)).toBe(1);
-      expect(rows(html)).toBe(n - 1);
       expect(html).toContain(`>${n} waiting for you</button>`);
       expect(html).toContain(`>1 of ${n}</span>`);
     }
   });
 
-  it("up and down, and a click on a row, go to the block they step to, and stop at the ends", () => {
+  it("up and down go to the block they step to, and stop at the ends", () => {
     thread();
     const pill = h.pill!;
-    expect(h.section!.onStep).toBe(pill.onStep);
     pill.onStep(1);
     pill.onStep(2);
     pill.onStep(5);
     pill.onStep(-1);
     expect(h.asks).toEqual(['[data-waiting="1"]', '[data-waiting="2"]', '[data-waiting="2"]', '[data-waiting="0"]']);
     expect(h.scrolled.map(([, o]) => o)).toEqual(Array(4).fill({ block: "nearest", behavior: "smooth" }));
-    // each place asked for is a block's or a row's
-    const html = thread();
-    for (const sel of new Set(h.asks)) expect(html).toContain(sel.slice(1, -1));
   });
 });
 
-// On a phone the corner isn't there: Waiting for you is at the end of the chat, every block open (HT-152 below has the rest:
+// On a phone the pill isn't there: Waiting for you is at the end of the chat, every block open (HT-152 below has the rest:
 // no pill, no Hide for later).
-// HT-142 in the corner: with Teams on, the shared cards assigned to you are at the top of Waiting for you, also when nothing
-// else waits; then the corner holds them alone, open, as the pill (which unfolds it) shows nothing
-describe("Teams' cards to take, in the corner", () => {
+// HT-142 above the text box: with Teams on, the shared cards assigned to you are at the top of Waiting for you, also when
+// nothing else waits; then it holds them alone, open and in the column's flow, as there is no pill to open or close it
+describe("Teams' cards to take, above the text box", () => {
   it("is there with them alone, open; with other things too, they go to Waiting for you", () => {
     h.takes = [{ workspace: "Acme", cards: [] }];
     h.list = [];
     let html = thread();
-    expect(html).toContain('<div class="waiting-corner"');
-    expect(html).not.toContain("waiting-corner folded");
+    expect(html).toContain('<div class="waiting-corner takes"');
+    expect(h.sectionTakes).toEqual([h.takes]);
     h.list = [entry(1)];
     html = thread();
-    expect(h.sectionTakes).toEqual([h.takes, h.takes]);
-    // what an answer asks before a tool runs is in the sheet, which folds the corner, but not one holding only these
+    expect(html).toContain('<div class="waiting-corner folded"');
+    // what an answer asks before a tool runs is in the sheet, which the pill doesn't count: these alone again
     h.list = [entry(1, { id: "permission:chat-run-1:req-1", kind: "permission", card: undefined, title: "The Chief asks to use Read" })];
     html = thread();
     expect(html).toContain("waiting-sheet");
-    expect(html).toContain('<div class="waiting-corner"');
-    expect(html).not.toContain("waiting-corner folded");
+    expect(html).toContain('<div class="waiting-corner takes"');
+    expect(h.sectionTakes).toEqual([h.takes, h.takes]);
     h.takes = [];
     h.list = [];
     expect(thread()).not.toContain("waiting-corner");
@@ -197,7 +189,9 @@ describe("Waiting for you, wherever it is", () => {
     expect(h.asked).toEqual([false, false]);
   });
 
+  // on a phone, where every block is open (a computer's are once you open the pill; WaitingHide.test.tsx)
   it("a ready answer on a block goes as the answer to its item, in this chat", async () => {
+    layout.phone = true;
     thread();
     await h.section!.onAnswer("m1", "Keep them, take the links out");
     expect(h.calls).toEqual([["sendChat", ["c1", "Keep them, take the links out", null, [], "m1"]]]);
@@ -223,9 +217,10 @@ describe("HT-152: on a phone, no pill above the text box", () => {
     expect(html).not.toContain("waiting-block current");
   });
 
-  it("on the desktop the pill and Hide for later stay", () => {
+  // Hide for later is in the blocks, which show once the pill is opened (WaitingHide.test.tsx)
+  it("on the desktop the pill stays, with its button that opens what waits", () => {
     const html = thread();
     expect(html).toContain('class="waiting-pill"');
-    expect(html).toContain("Hide for later");
+    expect(html).toContain('aria-label="Show what waits"');
   });
 });

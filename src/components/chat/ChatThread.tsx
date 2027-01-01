@@ -43,7 +43,7 @@ import { PendingActions } from "./PendingActions";
 import { RunsOnPanel } from "./RunsOnPanel";
 import { useHeldCards } from "./useHeldCards";
 import { Answering } from "./Answering";
-import { answeringItem, blockAttr, blockOf, cornerWidth, fromCoordinator, holdsAnswer, isChiefItem, nextStep, shownOf, useHiddenWaits, useWaitingItems, useWaitingRead, waitBlocks } from "../../lib/waiting";
+import { answeringItem, blockAttr, blockOf, fromCoordinator, holdsAnswer, isChiefItem, nextStep, shownOf, useHiddenWaits, useWaitingItems, useWaitingRead, waitBlocks } from "../../lib/waiting";
 import { WaitingAsk, WaitingForYou, WaitingPill, WaitingSheet } from "./WaitingForYou";
 import { useWaitingTakes } from "../../lib/useTeams";
 import { AskContext, type AskPlaces } from "./AskBlock";
@@ -202,18 +202,18 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
   // another height is the page's (a group measured, the box clamping), not yours: at the end, the chat stays there.
   const seen = useRef(-1);
   const paused = agent.status !== "active";
-  // Jeffrey's boss (2026-12-21): on a computer what waits floats in the chat's bottom right corner instead of at its end, so
-  // the chat stays in sight: the pill on top, a row per block, the block up and down are at open. It is as wide as the room
-  // beside the chat's column, and starts folded to the pill when that is too little (cornerWidth), and while the sheet holds
-  // what an answer asks before a tool runs, so one thing with buttons is in front; the pill's last button folds and unfolds it.
+  // Jeffrey (2026-12-22): on a computer what waits is the pill above the text box, as wide as the box, instead of at the
+  // chat's end; closed at first. Open, a row per block and the block up and down are at lie over the chat above it, so the
+  // conversation doesn't move. The pill's last button opens and closes it.
   const corner = !phone;
   const [fold, setFold] = useState<boolean | null>(null);
-  // its width (null: too little room) and the height the conversation leaves it, so its top stays in the window; null: not measured
-  const [room, setRoom] = useState<{ width: number | null; max: number } | null>(null);
-  // HT-142: with only shared cards to take it doesn't fold: the pill, which unfolds it, shows nothing then
-  const folded = pillCount > 0 && (fold ?? (room?.width === null || !!sheetTool));
-  // a new one in the sheet folds it again, and once it is gone it is as before
-  useEffect(() => { setFold(null); }, [sheetTool?.id]);
+  // the height the conversation leaves it open, so its top stays in the window; null: not measured
+  const [room, setRoom] = useState<number | null>(null);
+  // HT-142: with only shared cards to take it doesn't close: the pill, which opens it, shows nothing then
+  const folded = pillCount > 0 && (fold ?? true);
+  // closed again when the sheet takes what an answer asks before a tool runs (one thing with buttons in front), and once
+  // nothing waits, so what comes next comes closed
+  useEffect(() => { setFold(null); }, [sheetTool?.id, pillCount === 0]);
   // HT-12: the block of Waiting for you that up and down above the text box are at
   const [waitStep, setWaitStep] = useState(0);
   const waitAt = Math.min(waitStep, Math.max(0, waitBlockList.length - 1));
@@ -227,7 +227,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     const scroll = (b: HTMLElement | null | undefined) => { if (b && typeof b.scrollIntoView === "function") b.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
     keptAt.current = null;
     stickMessage.current = false;
-    // in the corner the block opens in its row's place (or once the corner unfolds) at the next render, and only the corner
+    // above the text box the block opens in its row's place (or once it opens) at the next render, and only its list
     // scrolls, to the whole of it: the chat goes on following its end
     if (corner && !skipAsks.has(waitBlockList[at]?.id ?? "")) { requestAnimationFrame(() => scroll(find())); return; }
     const block = find();
@@ -382,12 +382,11 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     watch.observe(c);
     return () => watch.disconnect();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // whether the corner has room beside the chat's column, and how tall it may be: as the window and the box's part change
+  // how tall Waiting for you may be open: the conversation's height, as the window and the box's part change
   useEffect(() => {
-    const z = zone.current, c = content.current, s = scroller.current;
-    if (!corner || !z || !c || !s || typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(() => setRoom({ width: cornerWidth(z.clientWidth, c.offsetWidth), max: s.clientHeight - 16 }));
-    watch.observe(z);
+    const s = scroller.current;
+    if (!corner || !s || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => setRoom(s.clientHeight - 16));
     watch.observe(s);
     return () => watch.disconnect();
   }, [corner]);
@@ -951,7 +950,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
                 <>{WAITS_FOR_CONNECTION} · <button type="button" className="msg-state-cancel" onClick={() => dropWaiting(host, w.key)}>Cancel</button></>
               ) : waitsForHost(ws.shown?.name ?? "your computer")} />
           ))}
-          {/* on a phone; a computer has it in the corner */}
+          {/* on a phone; a computer has it above the text box */}
           {!corner && <WaitingForYou list={listedWaits} step={pillAt} you={youId} onAnswer={answerItem} onHide={phone ? undefined : hiding.hide} skip={skipAsks}
             takes={takes} />}
         </div>
@@ -963,16 +962,16 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
       )}
       {!readOnly && (
         <div className="chat-composer">
-          {corner && (pillCount > 0 || takes.length > 0) && (
-            <div className={`waiting-corner${folded ? " folded" : ""}`}
-              style={room === null ? undefined : { "--corner-max": `${room.max}px`, "--corner-w": room.width === null ? undefined : `${room.width}px` } as React.CSSProperties}>
-              <WaitingPill count={pillCount} shown={waitBlockList.length} hidden={waits.length - shownWaits.length} step={waitAt} onStep={toWaiting}
-                onShowHidden={showHidden} folded={folded} onFold={() => setFold(!folded)} />
-              {!folded && <WaitingForYou list={listedWaits} step={waitAt} you={youId} onAnswer={answerItem} onHide={hiding.hide} skip={skipAsks} onStep={toWaiting}
-                takes={takes} />}
-            </div>
-          )}
           <div className="chat-col">
+            {corner && (pillCount > 0 || takes.length > 0) && (
+              <div className={`waiting-corner${folded ? " folded" : ""}${pillCount === 0 ? " takes" : ""}`}
+                style={room === null ? undefined : { "--corner-max": `${room}px` } as React.CSSProperties}>
+                <WaitingPill count={pillCount} shown={waitBlockList.length} hidden={waits.length - shownWaits.length} step={waitAt} onStep={toWaiting}
+                  onShowHidden={showHidden} folded={folded} onFold={() => setFold(!folded)} />
+                {!folded && <WaitingForYou list={listedWaits} step={waitAt} you={youId} onAnswer={answerItem} onHide={hiding.hide} skip={skipAsks} onStep={toWaiting}
+                  takes={takes} />}
+              </div>
+            )}
             {paused && (
               <div className="chat-banner"><span>{agent.name} is paused, so it can't answer.</span>
                 <button className="btn sm" onClick={() => setAgentStatus(agent.actorId, "active").catch((e) => setSendError(String(e)))}>Resume</button></div>
@@ -988,8 +987,8 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
             )}
             {answering && <Answering item={answering} disabled={paused || busy} onAnswer={(a) => { void send(undefined, a); }} onError={setSendError} />}
             {follow.away && <JumpToLatest onJump={follow.jump} />}
-            {/* the pill is the corner's on a computer; HT-152: on a phone, Waiting's count is in the Places bar and Waiting for you
-                a place of its own: no pill here */}
+            {/* the pill is Waiting for you's, above; HT-152: on a phone, Waiting's count is in the Places bar and Waiting for you
+                a place of its own: no pill there */}
             {sheetTool && <WaitingSheet key={sheetTool.id} w={sheetTool} you={youId} onHide={hiding.hide} />}
             {sheetAsk && <WaitingAsk key={sheetAsk.id} w={sheetAsk} onAnswer={answerItem} onHide={hiding.hide} more={sheetAsks.length - 1} />}
             <Composer key={draftKey} box={box} draftKey={draftKey} words={boxWords} takesAsked picks

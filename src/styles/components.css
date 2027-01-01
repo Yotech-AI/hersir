@@ -975,17 +975,17 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .waiting-pill .wf-step::before { content: "·"; margin-right: 6px; }
 /* HT-62: Show 2 hidden, quiet, after up and down */
 .waiting-pill .wf-show { color: var(--text-2); }
-/* Jeffrey's boss (2026-12-21): on a computer what waits floats in the chat's bottom right corner, over the chat, just above
-   the text box's part of the page: the pill is its head, then a row per block and the block you are at, open. Its list
-   scrolls on its own. Folded, only the pill shows. As wide as the room beside the chat's column (--corner-w, 300 to 360). */
-.chat-composer { position: relative; }
-.waiting-corner { position: absolute; z-index: 4; right: 16px; bottom: calc(100% + 8px); display: flex; flex-direction: column;
-  width: min(var(--corner-w, 360px), calc(100% - 32px)); max-height: min(64vh, 620px, var(--corner-max, 100vh)); border: 1px solid var(--line-2); border-radius: var(--radius-xl);
-  background: var(--raised); box-shadow: 0 16px 40px -16px rgb(0 0 0 / 60%); }
-.waiting-corner.folded { width: auto; border-radius: var(--radius-pill); }
-.waiting-corner .waiting-pill { flex: none; align-self: stretch; width: auto; height: 40px; margin: 0; padding: 0 6px 0 14px; border: 0; background: none; }
+/* Jeffrey (2026-12-22): on a computer Waiting for you is the pill above the text box, first in the box's column, as wide as
+   the box. Closed at first; open, the rows and the block you are at lie over the chat above it, as wide, never above the
+   conversation's top (--corner-max), and scroll on their own. Over Jump to the latest, too. With only Teams' cards to take
+   there is no pill to open it: they stay in the column's flow. */
+.waiting-corner { position: relative; margin-bottom: 8px; }
+.waiting-corner .waiting-pill { width: 100%; height: 40px; margin: 0; padding: 0 6px 0 14px; border-radius: 16px; }
 .waiting-corner .waiting-pill .wf-fold { margin-left: auto; }
-.waiting-corner .waiting-for-you { gap: 6px; min-height: 0; margin: 0; padding: 4px 8px 8px; border-top: 1px solid var(--line); overflow-y: auto; }
+.waiting-corner .waiting-for-you { position: absolute; z-index: 6; right: 0; bottom: calc(100% + 8px); left: 0; gap: 6px; max-height: var(--corner-max, 60vh);
+  margin: 0; padding: 8px; border: 1px solid var(--line-2); border-radius: 16px; background: var(--raised); box-shadow: 0 16px 40px -16px rgb(0 0 0 / 60%);
+  overflow-y: auto; }
+.waiting-corner.takes .waiting-for-you { position: static; max-height: 40vh; box-shadow: none; }
 .waiting-corner .wf-title { display: none; }
 .waiting-corner .waiting-block, .waiting-corner .ask-block { flex: none; background: var(--bg); }
 .wf-row { display: flex; align-items: center; gap: 10px; flex: none; width: 100%; padding: 7px 8px; border: 0; border-radius: var(--radius); background: none;
