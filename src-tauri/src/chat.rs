@@ -2735,7 +2735,11 @@ async fn read_answer(st: &AppState, p: &mut Proc, a: &Answering<'_>, showing: &S
         let until = over.as_ref().and_then(|o| o.until(p, a));
         let ev = match p.next(until).await {
             Got::Event(ev) => ev,
-            Got::Ended => break,
+            Got::Ended => {
+                // its turn was over, though no result line came before Hersir ended it for being quiet
+                r.done_text |= over.is_some();
+                break;
+            }
             Got::Time if p.jobs.any() => {
                 // a message written just now still waits for its echo
                 p.unread = a.next.is_none() && p.handle.answers.lines_waiting();

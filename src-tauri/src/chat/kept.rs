@@ -405,15 +405,13 @@ async fn mind(st: AppState, thread_id: String, mut p: Box<Proc>, mut takes: mpsc
     let mut stopped = false;
     let mut wakes_by: Option<Instant> = None;
     loop {
-        if p.woke() {
-            if !crate::runs::is_closing(&st) && super::take_thread(&st, &thread_id) {
-                // from here on it writes an answer, as when a turn takes it
-                if let Some(k) = st.chat.kept.lock().unwrap().get_mut(&thread_id) {
-                    k.take = None;
-                }
-                return wake(&st, &thread_id, p).await;
+        // while a board check runs in the chat, or its next turn is about to take this over, what it writes waits for that
+        if p.woke() && !crate::runs::is_closing(&st) && super::take_thread(&st, &thread_id) {
+            // from here on it writes an answer, as when a turn takes it
+            if let Some(k) = st.chat.kept.lock().unwrap().get_mut(&thread_id) {
+                k.take = None;
             }
-            // a board check runs in the chat, or its next turn is about to take this over: what it writes waits for that
+            return wake(&st, &thread_id, p).await;
         }
         let woke = p.woke();
         wakes_by = if p.jobs.any() || woke { None } else { wakes_by.or_else(|| Some(Instant::now() + WAKES_WITHIN)) };
