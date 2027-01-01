@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use gizai_agents::chat_stream::{ChatEvent, Job, Jobs};
 use gizai_agents::process::{self, Answers, Caps, RunHandle, StopHandle};
-use gizai_core::chat::{self, ChatThread, SessionState, Totals};
+use gizai_core::chat::{self, ChatThread, Totals};
 use gizai_core::{ids, runs as core_runs, tokens};
 use serde::Serialize;
 use serde_json::json;
@@ -87,6 +87,8 @@ pub(super) struct Held {
     ids: Vec<String>,
     /// Its last text, which its result line repeats.
     text: String,
+    /// Its tokens, by its calls to the model (`Read::used`): they stand when the line gives none (Claude Code was interrupted).
+    used: (i64, i64),
     /// It was its Claude Code's first answer (`Proc::cost`).
     first: bool,
 }
@@ -204,8 +206,8 @@ impl Proc {
     }
 
     /// The answer `run_id` ended without its result line, which may still come (`settle`).
-    pub fn hold(&mut self, run_id: &str, ids: Vec<String>, text: String) {
-        self.held.push(Held { run_id: run_id.to_string(), ids, text, first: self.answers == 0 });
+    pub fn hold(&mut self, run_id: &str, ids: Vec<String>, text: String, used: (i64, i64)) {
+        self.held.push(Held { run_id: run_id.to_string(), ids, text, used, first: self.answers == 0 });
     }
 
     /// Whether a result line is that of an answer that ended before (`hold`) and not of the one under way, which answers the
@@ -508,8 +510,12 @@ pub(super) fn settle(st: &AppState, thread_id: &str, p: &mut Proc, uuids: &[Stri
     let at = p.held.iter().position(|h| uuids.iter().any(|u| h.ids.contains(u)))
         .or_else(|| p.held.iter().position(|h| !text.trim().is_empty() && h.text.trim() == text.trim())).unwrap_or(0);
     let held = p.held.remove(at);
-    let (own, after) = p.cost(super::totals_of(*cost_usd, *input_tokens, *output_tokens), held.first);
+    let counted = *input_tokens + *output_tokens > 0;
+    let (mut own, after) = p.cost(super::totals_of(*cost_usd, *input_tokens, *output_tokens), held.first);
     p.totals = after;
+    if !counted {
+        (own.input_tokens, own.output_tokens) = held.used;
+    }
     if let Err(e) = core_runs::correct_chat(&st.db, &held.run_id, own.cost_usd_micros, own.input_tokens, own.output_tokens) {
         eprintln!("hersir: recording what a chat answer cost failed: {e}");
     }
@@ -523,7 +529,7 @@ pub(super) fn settle(st: &AppState, thread_id: &str, p: &mut Proc, uuids: &[Stri
 /// Ends `p`, with the jobs it runs, as Stop does, and waits until it has. `say`: the chat's next message needs another Claude Code,
 /// so the chat says that a job that ran was stopped for it.
 async fn end(st: &AppState, thread_id: &str, mut p: Box<Proc>, say: bool) {
-    let ran = p.jobs.any();
+    let ran = p.jobs.any() && !p.ended;
     p.handle.stop.stop_for(WHY_MESSAGE);
     while let Got::Event(ev) = p.next(None).await {
         between(st, thread_id, &mut p, ev);
@@ -564,7 +570,9 @@ async fn answer_again(st: &AppState, thread: &ChatThread, p: &mut Proc, a: Again
     }
     let showing = Showing::open(st, &run_id);
     p.handle.answers.go_on();
-    let mut answering = Answering { thread, run_id, caps: a.caps, started: Instant::now(), told: a.told, ids: a.ids, next: a.next };
+    // its own line, which Claude Code echoed already, is in `ids`
+    let taken_before = p.handle.answers.taken().len();
+    let mut answering = Answering { thread, run_id, caps: a.caps, started: Instant::now(), told: a.told, ids: a.ids, taken_before, next: a.next };
     super::under_way(st, p, &answering);
     // only now: a call of Hersir's tools finds the answer and its stream
     crate::mcp::turn_now(st, &p.first_run, Now::Answers(answering.run_id.clone()));
@@ -788,9 +796,4 @@ pub fn end_left_behind(data_dir: &Path) {
         }
         let _ = std::fs::remove_file(&path);
     }
-}
-
-/// What a session was told, for an answer nobody wrote a message for: as it was after the answer before.
-pub(super) fn told_before(st: &AppState, thread_id: &str) -> SessionState {
-    chat::session_state(&st.db, thread_id).unwrap_or_default()
 }

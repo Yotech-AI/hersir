@@ -342,7 +342,7 @@ pub struct TurnLines {
 impl TurnLines {
     pub fn add(&mut self, line: &str, events: Vec<ChatEvent>) -> Vec<ChatEvent> {
         // most lines are pieces of text inside a turn, which say nothing here
-        if !self.over && !["message_start", "message_delta", "end_turn", "\"result\"", "\"assistant\""].iter().any(|w| line.contains(w)) {
+        if !self.over && !["message_start", "content_block_start", "message_delta", "end_turn", "\"result\"", "\"assistant\""].iter().any(|w| line.contains(w)) {
             return events;
         }
         let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { return events };

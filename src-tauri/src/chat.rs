@@ -902,6 +902,10 @@ fn say_now(st: &AppState, msg: &ChatMessage, input: &process::Answers, copies: &
     (st.notify)(Note::ChatChanged);
     st.chat.changed.notify_waiters();
     let text = with_files(&joined_text(st, std::slice::from_ref(msg)), &files_text(st, &msg.files, copies, chief));
+    // HT-187: that answer's end has sent it on already (copying its files took long), and the next one runs in the same Claude Code
+    if !st.chat.live.lock().unwrap().get(&msg.thread_id).is_some_and(|l| l.said.contains(&msg.id)) {
+        return;
+    }
     // an error: the answer is done or has ended, and its end sends the message on
     let _ = input.say(&msg.id, &text);
 }
@@ -2524,6 +2528,8 @@ struct Answering<'a> {
     told: Option<&'a Told>,
     /// The messages it answers that were written as lines of their own, by id.
     ids: Vec<String>,
+    /// How many lines its CLI had taken in before it (`process::Answers::taken`).
+    taken_before: usize,
     /// A message (its id and text) written while this answer was about to start: it is for the next one, unless this one takes it
     /// in (`Read::took_next`).
     next: Option<(String, String)>,
@@ -2548,6 +2554,8 @@ struct Read {
     used: (i64, i64),
     /// HT-187: its last text, which its result line repeats.
     last_text: String,
+    /// HT-187: the messages written into it that it took in, by id.
+    taken: Vec<String>,
     /// HT-187: it took in the message meant for the next answer (`Answering::next`).
     took_next: bool,
 }
@@ -2658,7 +2666,7 @@ async fn attempt_once(st: &AppState, thread: &ChatThread, plan: &Plan, prompt: &
         ahead: Default::default(), result_of: vec![], held: vec![], last_run: run_id.clone(), asking: vec![], exit: String::new(), ended: false,
         unread: false, bin_override: bin_override.map(str::to_string), marker: None, cleaned: false,
     });
-    let a = Answering { thread, run_id, caps, started, told: Some(told), ids: vec![], next: None };
+    let a = Answering { thread, run_id, caps, started, told: Some(told), ids: vec![], taken_before: 0, next: None };
     under_way(st, &mut p, &a);
     let read = read_answer(st, &mut p, &a, &showing).await;
     let attempt = finish_answer(st, &mut p, &a, read, showing);
@@ -2721,9 +2729,11 @@ async fn read_answer(st: &AppState, p: &mut Proc, a: &Answering<'_>, showing: &S
     // HT-187: its turn is over, and it wrote something
     let mut over: Option<Over> = None;
     let mut began = false;
+    let taken = |p: &Proc| p.handle.answers.taken().split_off(a.taken_before);
     let base = |role: &str| NewMessage { thread_id: thread.id.clone(), role: role.into(), author_id: Some(agent.clone()), run_id: Some(run_id.clone()), ..Default::default() };
     loop {
-        let ev = match p.next(over.as_ref().and_then(|o| o.until(p, a))).await {
+        let until = over.as_ref().and_then(|o| o.until(p, a));
+        let ev = match p.next(until).await {
             Got::Event(ev) => ev,
             Got::Ended => break,
             Got::Time if p.jobs.any() => {
@@ -2733,6 +2743,10 @@ async fn read_answer(st: &AppState, p: &mut Proc, a: &Answering<'_>, showing: &S
                     p.handle.answers.rest_anyway();
                 } else if !p.handle.answers.rest() {
                     continue;
+                }
+                // its result line is still to come, also when one came before for a part of it (a message it took in after that)
+                if over.is_some_and(|o| !o.result) {
+                    r.result = None;
                 }
                 r.over = true;
                 break;
@@ -2805,7 +2819,7 @@ async fn read_answer(st: &AppState, p: &mut Proc, a: &Answering<'_>, showing: &S
             }
             ChatEvent::Result { is_error, ref text, .. } => {
                 let uuids = std::mem::take(&mut p.result_of);
-                let mine: Vec<String> = a.ids.iter().cloned().chain(p.handle.answers.taken()).collect();
+                let mine: Vec<String> = a.ids.iter().cloned().chain(taken(p)).collect();
                 // HT-187: the result line an answer before this one ended without
                 if p.of_held(&uuids, text, is_error, &mine, began, &r.last_text) {
                     kept::settle(st, &thread.id, p, &uuids, &ev);
@@ -2855,6 +2869,7 @@ async fn read_answer(st: &AppState, p: &mut Proc, a: &Answering<'_>, showing: &S
         }
     }
     r.draft = draft;
+    r.taken = taken(p);
     r
 }
 
@@ -2863,7 +2878,7 @@ async fn read_answer(st: &AppState, p: &mut Proc, a: &Answering<'_>, showing: &S
 /// result line says comes later when it was held back (`Proc::hold`), and `p` stays as it is for the next answer.
 fn finish_answer(st: &AppState, p: &mut Proc, a: &Answering<'_>, r: Read, showing: Showing<'_>) -> Attempt {
     let (thread, run_id, caps) = (a.thread, a.run_id.clone(), a.caps);
-    let Read { result, capped, after_result, done_text, draft, context, over, used, last_text, .. } = r;
+    let Read { result, capped, after_result, done_text, draft, context, over, used, last_text, taken: its_own, .. } = r;
     if p.ended {
         // HT-17: no question of its waits any more
         for run in std::mem::take(&mut p.asking) {
@@ -2951,7 +2966,7 @@ fn finish_answer(st: &AppState, p: &mut Proc, a: &Answering<'_>, r: Read, showin
             _ => (context, None),
         };
         // HT-187: an answer to no message told it nothing: it knows what it knew
-        let before = kept::told_before(st, &thread.id);
+        let before = chat::session_state(&st.db, &thread.id).unwrap_or_default();
         let state = chat::SessionState { at: Some(ids::now_ms()), context_tokens: context.or(before.context_tokens.filter(|_| a.told.is_none())),
                                          window: Some(window.unwrap_or_else(|| context_window(&p.model))), ..before };
         let state = match a.told {
@@ -2966,7 +2981,7 @@ fn finish_answer(st: &AppState, p: &mut Proc, a: &Answering<'_>, r: Read, showin
     if result.is_some() {
         p.held.clear();
     } else if over {
-        p.hold(&run_id, a.ids.iter().cloned().chain(taken).collect(), last_text);
+        p.hold(&run_id, a.ids.iter().cloned().chain(its_own).collect(), last_text, used);
     }
     p.answers += 1;
     // Claude Code says so when the account hit its usage limit: in its result, else on stderr.

@@ -893,13 +893,13 @@ fn spawn_with<E: StreamEvent, W: Wire<E>>(exec: &Exec, cwd: &Path, log_path: &Pa
                 let was = done;
                 if kept {
                     // HT-187: a turn starts: the message the CLI takes in after its last one, or a job that ended and woke it.
-                    // Time counts from here (`Pace::begin` says when it is a next answer's); once the turn is over and a job
-                    // still runs, no time counts.
+                    // Time counts from here (`Pace::begin` says when it is a next answer's) until the turn is over. Then no time
+                    // counts: it waits for a job, or, without one, ends or is ended for being quiet.
                     if evs.iter().any(E::turn_starts) || (took && done) {
                         pace.go_on();
                     }
                     done = over_after(done && !took, &evs);
-                    if done && jobs.any() {
+                    if done {
                         pace.rest();
                     }
                 } else {
