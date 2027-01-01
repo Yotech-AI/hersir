@@ -14,6 +14,8 @@
 // the Chief does and for how long ("Thinking · 12 s"), and once it had more than one step the whole answer's time (StepWords).
 // HT-55: a Coordinator at work on what the Chief handed on has no line here (it made the Chief look stuck): its answer comes in
 // by itself when it is done (HT-45), its own conversation shows it working, and so do the side panel and the status bar.
+// HT-188: an answer that is done looks done, also while a command it started goes on in the background: that job has a row of its
+// own at the end of the conversation (ChatJobs), not a working line.
 // HT-85: what you type in the box, and the files you add, stay there until you send them: also on another page and after a
 // restart (the box's draft, lib/drafts.ts).
 // HT-71: the box (Composer.tsx) and the queue (ChatQueue.tsx) are components of their own, which a Coordinator's
@@ -61,6 +63,7 @@ import { usePhoneLayout } from "../phone/usePhone";
 import { isWebApp } from "../../lib/webApp";
 import { answerWords, chiefWords, Composer, useFileCheck, type ChatButtons, type ComposerText } from "./Composer";
 import { ChatQueue } from "./ChatQueue";
+import { ChatJobs } from "./ChatJobs";
 import { StatusDot } from "../../web/StatusDot";
 import { addWaiting, dropWaiting, lostConnection, useKeptChat, type WaitingMessage } from "../phone/outbox";
 import mark from "../../assets/hersir-mark.svg?raw";
@@ -354,7 +357,8 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
     if (!viewOk) { atEnd(); return; }
     const view = s.getBoundingClientRect();
     const last = s.querySelectorAll<HTMLElement>(".chat-group");
-    const group = last[last.length - 1];
+    // HT-188: the background jobs' rows, right under it, stay in sight with it
+    const group = s.querySelectorAll<HTMLElement>(".chat-jobs")[0] ?? last[last.length - 1];
     if (view.height <= 0 || !group || typeof group.getBoundingClientRect !== "function") { atEnd(); return; }
     const box = group.getBoundingClientRect();
     if (box.height <= 0) { atEnd(); return; }
@@ -951,6 +955,7 @@ export function ChatThread({ threadId, agent, youId, onCreated, item, at: shownA
                 <>{WAITS_FOR_CONNECTION} · <button type="button" className="msg-state-cancel" onClick={() => dropWaiting(host, w.key)}>Cancel</button></>
               ) : waitsForHost(ws.shown?.name ?? "your computer")} />
           ))}
+          <ChatJobs threadId={threadId} onError={fail} />
           {/* on a phone; a computer has it in the corner */}
           {!corner && <WaitingForYou list={listedWaits} step={pillAt} you={youId} onAnswer={answerItem} onHide={phone ? undefined : hiding.hide} skip={skipAsks}
             takes={takes} />}

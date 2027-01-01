@@ -40,6 +40,9 @@
 //! `/account?email=<address>` makes another account (no computer on it), which signs in with `/signin`'s password and code. HT-10: `/earlier?word=<w>` makes an earlier chat ("Earlier chat
 //! <w>", after the chat you write in is kept) and `/item?word=<w>[&thread=<id>]` has the Chief ask "Question <w>" in a chat
 //! (the one you write in by default), an item that waits for you; `/settle` dismisses every item that waits.
+//! HT-188: `/jobs?on=true` puts PC's chats on the fake whose answers leave background jobs running
+//! (`crates/gizai-agents/tests/fake-claude-jobs.py`: `JOB <id>` in a message starts one), `on=false[&since=<on=true's since>]` on the usual one again, without the main chat's messages since then, and
+//! `/end-job?id=<id>[&wake=<words>]` ends a job; with `wake` the chat then gets an answer of its own about it.
 //!
 //! HT-137, Teams on app.hersir.dev (values percent-decoded): `POST /teams/workspace?name=<n>[&status=none|active|past_due|
 //! read_only|lapsed][&seats=<n>][&owner=<email>]` (the account owns it, or that email's account; active, 5 seats by default;
@@ -109,6 +112,8 @@ mod harness {
 
     const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
     const FAKE_CHAT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-chat.py");
+    /// HT-188: the fake whose answers leave background jobs running (`POST /jobs?on=true`).
+    const FAKE_JOBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/gizai-agents/tests/fake-claude-jobs.py");
     const HOST_NAME: &str = "PC";
     const DEVICE_NAME: &str = "Browser";
 
@@ -383,6 +388,34 @@ mod harness {
                 };
                 let added = gizai_core::chat::add_item(&pc.db, &chief.actor_id, &thread, &new).map_err(|e| e.to_string())?;
                 Ok(json!({ "id": added.item.id, "thread": thread }))
+            }
+            // HT-188 QA: PC's chats run on the fake whose answers leave background jobs (`JOB <id>` in a message starts one),
+            // or on the usual one again (`on=false`, once no job runs: the jobs' process ends with the last one). `on=true`
+            // answers with the time; given back as `since`, the main chat's messages from then on go, so the specs that
+            // share that chat find it as it was.
+            "/jobs" => {
+                let on = query.get("on").map(String::as_str) != Some("false");
+                let bin = if on { FAKE_JOBS } else { FAKE_CHAT };
+                gizai_core::settings::set(&pc.db, "claude_bin", &bin.to_string()).map_err(|e| e.to_string())?;
+                if let Some(since) = query.get("since").and_then(|s| s.parse::<i64>().ok()).filter(|_| !on) {
+                    let main = gizai_lib::chat::main_chat(pc)?.id;
+                    pc.db.write(None, |w| {
+                        w.conn().execute("DELETE FROM chat_messages WHERE thread_id = ?1 AND created_at >= ?2", (&main, since))?;
+                        Ok(())
+                    }).map_err(|e| e.to_string())?;
+                }
+                Ok(json!({ "on": on, "since": gizai_core::ids::now_ms() }))
+            }
+            // HT-188 QA: the job `id` ends; with `wake`, the chat then gets an answer of its own about it, which does what
+            // those words say ("SLOW 3", percent-decoded).
+            "/end-job" => {
+                let id = query.get("id").ok_or("?id=<a job's id> is needed")?;
+                let how = param(query, "wake").map(|w| format!("wake {w}")).unwrap_or_default();
+                // moved into place, so the fake never reads half of it
+                let dir = pc.data_dir.join("chat");
+                std::fs::write(dir.join("end-job.tmp"), how).map_err(|e| e.to_string())?;
+                std::fs::rename(dir.join("end-job.tmp"), dir.join(format!("end-{id}"))).map_err(|e| e.to_string())?;
+                Ok(json!({ "ended": id }))
             }
             // Every item that waits is dismissed: the specs share one chat, and a question a spec before this one left
             // open is in the sheet above a computer's text box, whose hint is then "Type your own answer".

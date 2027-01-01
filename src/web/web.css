@@ -423,6 +423,13 @@ html.kb-open .web-app.phone .phone-island:has(+ .places) { margin-bottom: var(--
   background: none; color: var(--accent-text); font: inherit; letter-spacing: inherit; cursor: pointer; }
 .web-app.phone .msg-state-cancel:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 4px; }
 
+/* HT-188: a background job's row under the conversation, in Meta; Stop job, and "and 2 more", 44 high to tap. The button's
+   padding reaches past the column, so more of what the job is fits before it */
+.web-app.phone .chat-jobs { font: var(--type-meta); letter-spacing: var(--type-meta-spacing); }
+.web-app.phone .chat-job { gap: 0; }
+.web-app.phone .chat-job .btn { height: var(--tap); margin-right: calc(-1 * var(--pwa-space-3)); padding: 0 var(--pwa-space-3); font: inherit; letter-spacing: inherit; }
+.web-app.phone .chat-jobs-more { min-height: var(--tap); padding: 0 var(--pwa-space-3) 0 0; letter-spacing: inherit; }
+
 /* HT-150 (C6, C7): the chat's band under the top bar, 16 from the screen's sides: a notice on raised with radius 12, its
    18 px icon (wifi-off) or the asleep ring in text-2, and its words in Meta text; C7's Switch in accent-text. The chat
    under it stays as it was. */

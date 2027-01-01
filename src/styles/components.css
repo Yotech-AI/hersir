@@ -1235,6 +1235,17 @@ button.label-pill[aria-pressed="true"] { border-color: var(--accent); color: var
 .chat-queue .q-edit { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
 .chat-queue .q-meta { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 2px; font-size: var(--fs-xs); color: var(--text-3); }
 .chat-queue .q-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* HT-188: a chat's background jobs, at the end of its conversation: a quiet line each in --text-3, as the working line's words,
+   cut with an ellipsis before its time and Stop job. Not teal (no agent works now) and not gold (it asks nothing). */
+.chat-jobs { display: flex; flex-direction: column; align-items: flex-start; margin: 0 0 18px; color: var(--text-3); font-size: 13px; line-height: 19px; }
+.chat-job { display: flex; align-items: center; gap: 6px; max-width: 100%; }
+.chat-job-words { display: flex; min-width: 0; }
+.chat-job-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-job-time { flex: none; font-variant-numeric: tabular-nums; white-space: pre; }
+.chat-job .btn { flex: none; }
+.chat-jobs-more { padding: 3px 0; border: 0; border-radius: var(--radius-s); background: none; color: inherit; font: inherit; cursor: pointer; }
+.chat-jobs-more:hover { color: var(--text); text-decoration: underline; }
+.chat-jobs-more:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .chat-note.has-actions { margin-bottom: 8px; }
 .chat-note-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 auto 18px; }
 /* GA-102: the Team Lead's calls that wait for your OK, under the answer that tried them. T3 Code's approval card: a quiet
